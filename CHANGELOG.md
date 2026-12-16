@@ -58,3 +58,11 @@ Dev7 laptop review found two wallpaper highlights. Mouse movement and clicks now
 Added calendar navigation, media transport and seeking, tray menus and mock volume, six power actions, single dismissal and replayable notification bursts. Added stable configurable identities, floating resize handling and an optional Lua example. No dependency changes.
 
 40 unit tests, one separate offscreen GLES test, strict Clippy, rustfmt, locked release build and eleven TOML files passed. The Lua example produced nine entries against a stub. No live compositor or target GPU was available.
+
+## Rev 0.1-dev8a · 2026-12-16
+
+Dev8 on the Intel laptop produced about four intermittent unresponsive warnings. One dialog named hyprshell.media. Wait restored responsiveness. Dismissing a burst card coincided with one incident. Repeated burst clicks alone did not reproduce it. Workspace switching is a possible trigger.
+
+Dev8a limits each surface to one outstanding frame callback. Hidden surfaces can accumulate a single redraw request while other surfaces continue. The client requests EGL swap interval zero on Wayland, honors suspension when advertised and dispatches queued events after rendering. Media progress ticks no longer redraw bars. No TOML or dependency changes.
+
+43 unit tests and the separate Mesa offscreen GLES test passed. The scheduling tests simulated a withheld media callback for 100 bar and burst updates, suspension and resumption, and stale callbacks after reopening. Live Hyprland reproduction is still pending.

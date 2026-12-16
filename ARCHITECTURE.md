@@ -1,6 +1,6 @@
 # Active architecture — Rev 0.1
 
-## Implemented through dev8
+## Implemented through dev8a
 
 | Boundary | Ownership |
 |---|---|
@@ -22,9 +22,11 @@ The launcher accepts edits only during Wayland keyboard focus. The compositor pr
 
 One worker accepts up to eight distinct outstanding image requests. It decodes packaged rasters to a maximum edge of 320 pixels and SVG to 192 pixels with linked images disabled. It signals completion through eventfd. Surfaces awaiting images redraw on completion. The renderer uploads premultiplied RGBA with mipmaps in the current EGL context. It shares 64 least-recently-used cache slots across views, including missing paths. The shader crops to fit and rounds corners. The gallery requests only visible tiles. Selection and scrolling remain in the mock provider.
 
+src/pacing.rs tracks pending frame tokens independently per surface. A callback clears only its own token. Dirty state is retained while blocked. The first configure permits the initial draw. On xdg-shell v6, suspended toplevels wait for an unsuspended configure. Older versions rely on frame callbacks. The GL thread requests swap interval zero once per Wayland window after binding it. Driver waits can still occur. Accumulate decoded results until the next permitted draw. Dispatch pending Wayland events again before polling.
+
 Dev8 keeps eight preview slots in FILES order with playground at index 8. The mock provider owns playback and notification deadlines. Poll waits for the earliest keyboard, mock or reload deadline and also wakes for display and image events. Closing the panels drops their deadlines. src/ui/panels.rs composes the calendar, player, tray menu and burst. Slider regions map horizontal pointer position to typed actions. A 128-entry least-recently-used text cache prevents calendar labels from flushing the entire cache. The wallpaper grid shares one selection across input methods.
 
-Window IDs follow hyprshell.NAME. Layer namespaces follow hyprshell-NAME. The shell reads xdg-shell v2 tiled edges where available and leaves compositor-managed geometry alone on reload. The optional Lua example is never loaded by the program.
+Window IDs follow hyprshell.NAME. Layer namespaces follow hyprshell-NAME. The shell reads xdg-shell tiled edges from v2 onward where available and leaves compositor-managed geometry alone on reload. The optional Lua example is never loaded by the program.
 
 To extend the shell, add data and actions to state.rs, simulate them in mock.rs and define the affected views in ui.rs. Add the view to src/ui and use shared layout and button bounds. Keep pixel and interaction tests independent of real desktop services. The renderer should only change for new drawing primitives.
 

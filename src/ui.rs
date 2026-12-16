@@ -46,7 +46,8 @@ impl SurfaceKind {
             Choose(i, _) => self == Self::Preview(i),
             Toggle(3) | Close(3) | Power => matches!(self, Self::Lab | Self::Bar),
 
-            Media | Track(_) | Seek(_) => matches!(self, Self::Bar | Self::Preview(5)),
+            Seek(_) => self == Self::Preview(5),
+            Media | Track(_) => matches!(self, Self::Bar | Self::Preview(5)),
             Level(_) => matches!(self, Self::Bar | Self::Preview(6)),
             Month(_) => self == Self::Preview(4),
             Menu(_) | Command(_) => self == Self::Preview(6),
@@ -123,6 +124,8 @@ mod tests {
     fn updates_are_scoped_to_affected_views() {
         use SurfaceKind::*;
         assert!(Bar.affected_by(Action::Media));
+        assert!(!Bar.affected_by(Action::Seek(50)));
+        assert!(Preview(5).affected_by(Action::Seek(50)));
         assert!(!Lab.affected_by(Action::Media));
         assert!(!Bar.affected_by(Action::Network));
         assert!(Lab.affected_by(Action::Close(3)));
