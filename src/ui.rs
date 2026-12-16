@@ -48,7 +48,7 @@ fn color<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Color, D::Error> {
     }
     Ok(out)
 }
-#[derive(Deserialize, PartialEq, Debug, Clone, Copy)]
+#[derive(Deserialize, PartialEq, Eq, Hash, Debug, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
 pub enum Module {
     Workspaces,
@@ -77,6 +77,36 @@ pub struct Bar {
     pub edge_padding: u32,
     #[serde(default)]
     pub reserve_space: bool,
+    #[serde(default)]
+    pub widths: std::collections::HashMap<Module, u32>,
+    #[serde(default)]
+    pub brackets: Brackets,
+    #[serde(default)]
+    pub hover: BarHover,
+}
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct Brackets {
+    pub font: Option<String>,
+    pub size: Option<u32>,
+    pub bold: Option<bool>,
+    pub enabled: Option<bool>,
+    #[serde(default, deserialize_with = "optional_color")]
+    pub color: Option<Color>,
+}
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct BarHover {
+    #[serde(default, deserialize_with = "optional_color")]
+    pub background: Option<Color>,
+    #[serde(default, deserialize_with = "optional_color")]
+    pub text: Option<Color>,
+    #[serde(default, deserialize_with = "optional_color")]
+    pub brackets: Option<Color>,
+    #[serde(default, deserialize_with = "optional_color")]
+    pub border: Option<Color>,
+    #[serde(default, deserialize_with = "optional_color")]
+    pub pressed: Option<Color>,
 }
 fn edge() -> u32 {
     10
@@ -227,6 +257,16 @@ impl Config {
             ]
             .iter()
             .any(|v| *v > 60)
+            || bar
+                .widths
+                .iter()
+                .any(|(m, w)| *m == Module::Space || *w > 3840)
+            || bar
+                .brackets
+                .font
+                .as_ref()
+                .is_some_and(|f| f.trim().is_empty())
+            || bar.brackets.size.is_some_and(|s| !(6..=96).contains(&s))
             || bar.modules.is_empty()
             || bar
                 .modules
@@ -234,7 +274,10 @@ impl Config {
                 .enumerate()
                 .any(|(i, m)| bar.modules[..i].contains(m))
         {
-            return Err("Invalid dimensions, font or duplicate/empty modules (see README)".into());
+            return Err(
+                "bar.toml invalid dimensions, font, widths, brackets or module list (see README)"
+                    .into(),
+            );
         }
         Ok(Self { theme, bar, views })
     }
@@ -262,6 +305,7 @@ pub enum Action {
     Reset,
 }
 pub enum Paint {
+    Bracket(Rect, &'static str, f32, Color, String, bool),
     Box(Rect, Color, Color, f32, f32, Color),
     Label(Rect, String, f32, Color),
 }
@@ -364,38 +408,12 @@ pub struct View<'a> {
     pub pressed: Option<Action>,
 }
 impl View<'_> {
-    fn button(&self, s: &mut Scene, r: Rect, text: &str, a: Action, active: bool) {
-        let t = &self.config.theme;
-        let hot = self.hover == Some(a);
-        let down = self.pressed == Some(a) && hot;
-        if hot || down {
-            s.shape(
-                r,
-                if down { t.secondary } else { t.panel },
-                t.panel,
-                t.radius as f32,
-            )
-        }
-        let title = if active || hot {
-            format!("[{text}]")
-        } else {
-            text.into()
-        };
-        s.label(
-            r,
-            &title,
-            t.size as f32,
-            if hot {
-                t.hot()
-            } else if active {
-                t.active()
-            } else {
-                t.foreground
-            },
-        );
-        s.hits.push((r, a))
-    }
-    pub fn bar(&self, w: f32, h: f32) -> Scene {
+    pub fn bar(
+        &self,
+        w: f32,
+        h: f32,
+        mut measure: impl FnMut(&str, f32, &str, bool) -> f32,
+    ) -> Scene {
         let mut s = Scene::default();
         let t = &self.config.theme;
         let b = &self.config.bar;
@@ -410,6 +428,8 @@ impl View<'_> {
         ));
         let mut items = vec![];
         use Module::*;
+        const PLAYING: &str = "II  NoMeansNo - Rags";
+        const PAUSED: &str = ">  Paused";
         for module in &b.modules {
             match module {
                 Workspaces => {
@@ -418,12 +438,7 @@ impl View<'_> {
                     }
                 }
                 Media => items.push((
-                    if m.playing {
-                        "II  NoMeansNo - Rags"
-                    } else {
-                        ">  Paused"
-                    }
-                    .into(),
+                    if m.playing { PLAYING } else { PAUSED }.into(),
                     Some(Action::Media),
                     false,
                 )),
@@ -448,11 +463,31 @@ impl View<'_> {
                 Power => items.push(("PWR".into(), Some(Action::Power), m.open[3])),
             }
         }
-        // Brackets have a fixed slot, so activating a workspace never moves its neighbours.
+        let br = &b.brackets;
+        let font = br.font.as_deref().unwrap_or(&t.font);
+        let size = br.size.unwrap_or(t.size + 2) as f32;
+        let bold = br.bold.unwrap_or(true);
+        let slot = if br.enabled.unwrap_or(true) {
+            measure("[", size, font, bold).max(measure("]", size, font, bold))
+        } else {
+            0.
+        };
+        let mut label_width = |text: &str| measure(text, t.size as f32, &t.font, false);
         let mut row = Vec::new();
         let mut last_workspace = false;
         for (text, action, on) in items {
-            let workspace = matches!(action, Some(Action::Workspace(_)));
+            let module = match action {
+                Some(Action::Workspace(_)) => Workspaces,
+                Some(Action::Media) => Media,
+                Some(Action::Network) => Network,
+                Some(Action::Bluetooth) => Bluetooth,
+                Some(Action::Volume) => Volume,
+                Some(Action::Clock) => Clock,
+                Some(Action::Power) => Power,
+                None => Space,
+                _ => unreachable!(),
+            };
+            let workspace = module == Workspaces;
             let gap = if row.is_empty() {
                 0
             } else if workspace && last_workspace {
@@ -465,22 +500,77 @@ impl View<'_> {
             } else {
                 b.module_padding
             };
-            let width = if action.is_none() {
-                0.
-            } else {
-                (text.len() + 2) as f32 * t.size as f32 * 0.615 + 2. * pad as f32
+            // Reserve both states before laying out the row, independent of hover.
+            let content = match module {
+                Space => 0.,
+                Media => label_width(PLAYING).max(label_width(PAUSED)),
+                _ => label_width(&text),
             };
-            row.push((text, action, on, gap as f32, width));
+            let width = match b.widths.get(&module).copied().unwrap_or(0) {
+                _ if module == Space => 0.,
+                0 => (content + 2. * (slot + pad as f32)).ceil(),
+                pixels => pixels as f32,
+            };
+            row.push((text, action, on, gap as f32, width, content));
             last_workspace = workspace;
         }
         let fixed = row.iter().map(|i| i.3 + i.4).sum::<f32>();
         let mut x = b.edge_padding as f32;
         let available = (w - 2. * x).max(0.);
         let scale = (available / fixed.max(1.)).min(1.);
-        for (text, action, on, gap, width) in row {
+        for (text, action, on, gap, width, content) in row {
             x += gap * scale;
             if let Some(a) = action {
-                self.button(&mut s, Rect(x, 4., width * scale, h - 8.), &text, a, on);
+                let r = Rect(x, 4., width * scale, h - 8.);
+                s.hits.push((r, a));
+                let hot = self.hover == Some(a);
+                let hover = &b.hover;
+                if hot {
+                    let bg = hover.background.unwrap_or(t.panel);
+                    let top = if self.pressed == Some(a) {
+                        hover.pressed.unwrap_or(t.secondary)
+                    } else {
+                        bg
+                    };
+                    s.paint.push(Paint::Box(
+                        r,
+                        top,
+                        bg,
+                        t.radius as f32,
+                        if hover.border.is_some() { 1. } else { 0. },
+                        hover.border.unwrap_or(bg),
+                    ));
+                }
+                let color = if hot {
+                    hover.text.unwrap_or(t.hot())
+                } else if on {
+                    t.active()
+                } else {
+                    t.foreground
+                };
+                // Keep the complete label and both brackets inside even a narrow override.
+                let fit = (r.2 / (content + 2. * slot).max(1.)).min(1.);
+                let side = slot * fit;
+                let inner = Rect(r.0 + side, r.1, (r.2 - 2. * side).max(0.), r.3);
+                s.label(inner, &text, t.size as f32 * fit, color);
+                if (hot || on) && side > 0. {
+                    let tint = if hot {
+                        hover.brackets.unwrap_or(color)
+                    } else {
+                        br.color.unwrap_or(color)
+                    };
+                    let offset = (r.2 - (content * fit + 2. * side)) * 0.5;
+                    for (mark, left) in [("[", x + offset), ("]", x + r.2 - offset - side)] {
+                        s.paint.push(Paint::Bracket(
+                            Rect(left, r.1, side, r.3),
+                            mark,
+                            size * fit,
+                            tint,
+                            font.into(),
+                            bold,
+                        ));
+                    }
+                }
                 x += width * scale;
             } else {
                 x += (available - fixed).max(0.)
@@ -557,7 +647,7 @@ impl View<'_> {
         if l.title {
             s.label(
                 r(0., 0., width, 28.),
-                "S H E L L   /   0.1-dev3a",
+                "S H E L L   /   0.1-dev4",
                 size * 0.88,
                 t.accent,
             );
@@ -874,6 +964,86 @@ impl View<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn measure(text: &str, size: f32, _: &str, _: bool) -> f32 {
+        text.len() as f32 * size * 0.5
+    }
+    #[test]
+    fn media_right_edge_survives_pause() {
+        for width in [0, 210] {
+            let mut c = Config::fixture();
+            c.bar.widths.insert(Module::Media, width);
+            let mut m = Model::default();
+            let scene = |model: &Model| {
+                View {
+                    config: &c,
+                    model,
+                    hover: Some(Action::Media),
+                    pressed: None,
+                }
+                .bar(1440., 38., measure)
+            };
+            let before = scene(&m);
+            let r = before.hits.iter().find(|h| h.1 == Action::Media).unwrap().0;
+            let x = r.0 + r.2 - 0.1;
+            for playing in [false, true] {
+                let current = scene(&m);
+                assert_eq!(current.hit(x, 15.), Some(Action::Media));
+                let rect = current
+                    .hits
+                    .iter()
+                    .find(|h| h.1 == Action::Media)
+                    .unwrap()
+                    .0;
+                assert_eq!((r.0, r.2), (rect.0, rect.2));
+                m.activate(current.hit(x, 15.).unwrap(), &c.theme);
+                assert_eq!(m.playing, playing);
+            }
+        }
+    }
+    #[test]
+    fn hover_width_and_colors() {
+        let mut c = Config::fixture();
+        c.bar.modules = vec![Module::Network];
+        c.bar.widths.insert(Module::Network, 42);
+        let m = Model::default();
+        let v = View {
+            config: &c,
+            model: &m,
+            hover: Some(Action::Network),
+            pressed: None,
+        };
+        let scene = v.bar(1440., 38., measure);
+        assert_eq!(scene.hit(51.9, 15.), Some(Action::Network));
+        assert_eq!(scene.hit(52., 15.), None);
+        assert!(
+            matches!(scene.paint[1],Paint::Box(Rect(10.,_,42.,_),bg,..) if Some(bg)==c.bar.hover.background)
+        );
+        assert!(matches!(scene.paint[2],Paint::Label(_,_,_,fg) if Some(fg)==c.bar.hover.text));
+        assert!(
+            matches!(scene.paint[3],Paint::Bracket(_,_,_,fg,_,true) if Some(fg)==c.bar.hover.brackets)
+        );
+    }
+    #[test]
+    fn auto_width_uses_glyphs_without_hidden_padding() {
+        let mut c = Config::fixture();
+        c.bar.modules = vec![Module::Network];
+        let m = Model::default();
+        for enabled in [false, true] {
+            c.bar.brackets.enabled = Some(enabled);
+            let v = View {
+                config: &c,
+                model: &m,
+                hover: None,
+                pressed: None,
+            };
+            let scene = v.bar(
+                1440.,
+                38.,
+                |text, _, _, _| if text == "WiFi" { 31. } else { 6. },
+            );
+            assert_eq!(scene.hits[0].0.2, if enabled { 43. } else { 31. });
+        }
+    }
     #[test]
     fn reorder_and_hide() {
         let mut c = Config::fixture();
@@ -886,7 +1056,7 @@ mod tests {
             pressed: None,
         };
         for w in [800., 1366., 1920., 2560.] {
-            let scene = v.bar(w, 38.);
+            let scene = v.bar(w, 38., measure);
             assert_eq!(scene.hit(25., 14.), Some(Action::Power));
             assert_eq!(scene.hit(w - 25., 14.), Some(Action::Volume));
             assert_eq!(scene.hit(w / 2., 14.), None);
@@ -972,7 +1142,7 @@ mod tests {
             pressed: None,
         };
         assert_eq!(v.lab(780., 560.).hit(120., 315.), Some(Action::Round));
-        assert_eq!(v.bar(1920., 38.).hit(0., 0.), None);
+        assert_eq!(v.bar(1920., 38., measure).hit(0., 0.), None);
         m.activate(Action::Round, &c.theme);
         assert!(m.round);
         m.activate(Action::Reset, &c.theme);
@@ -1012,6 +1182,9 @@ mod configuration_tests {
     #[test]
     fn rejects_bad_candidates() {
         for (name, from, to) in [
+            ("bar", "network = 0", "network = 4000"),
+            ("bar", "size = 19", "size = 0"),
+            ("bar", "brackets = \"#fabd2f\"", "brackets = \"bad\""),
             ("wallpaper", "columns = 5", "columns = 0"),
             ("notifications", "top-right", "north"),
             ("power", "[style]", "[style]\naccent = \"#zz1234\""),

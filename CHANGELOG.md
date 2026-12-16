@@ -24,3 +24,7 @@ Added five per-view layout files, inherited styles, view placement and atomic va
 ## Rev 0.1-dev3a
 - Added optional per-preview show_close. Hidden controls release their layout space. Existing dev3 config files remain valid and window IDs are unchanged.
 - Locked release, Clippy, config validation, ten unit tests and one Mesa offscreen test passed. Updated captures. Live Hyprland testing pending.
+
+## Rev 0.1-dev4
+- Replaced character estimates with cached Cosmic Text measurements. Added per-module widths, independent bracket typography and hover colors. Default module padding is zero with a two-pixel gap. Media holds its width across play and pause.
+- Kept dev3 Wayland IDs and existing dependencies. Locked release, Clippy, all seven configs, 13 unit tests and one offscreen test passed.
