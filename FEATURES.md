@@ -82,3 +82,6 @@ All earlier parity gates remain open. See README.md for live checks.
 ## Rev 0.1-dev4
 - Tested automatic and fixed media widths through two clicks at the same right edge, narrow WiFi paint and hit bounds, independent colors, measured bracket space and invalid TOML. All 13 unit tests passed.
 - Mesa software EGL readback passed. Compare docs/captures/bar.png and wifi.png. Live pointer behavior, font selection and fractional scaling remain to be checked on Arch.
+
+## Rev 0.1-dev4a
+- The new utility button test checks hover, press, click, pointer departure and unchanged hit regions on all three shortcuts. All 14 unit tests and the separate offscreen Mesa test passed. Live Hyprland input remains unverified.

@@ -1,6 +1,6 @@
 [package]
 name = "shell-lab"
-version = "0.1.0-dev4"
+version = "0.1.0-dev4a"
 edition = "2024"
 
 [dependencies]

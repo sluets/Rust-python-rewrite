@@ -283,6 +283,7 @@ impl Config {
     }
 }
 #[derive(Clone, Copy, Debug, Default)]
+#[cfg_attr(test, derive(PartialEq))]
 pub struct Rect(pub f32, pub f32, pub f32, pub f32);
 impl Rect {
     pub fn contains(self, x: f32, y: f32) -> bool {
@@ -304,6 +305,7 @@ pub enum Action {
     Fade,
     Reset,
 }
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub enum Paint {
     Bracket(Rect, &'static str, f32, Color, String, bool),
     Box(Rect, Color, Color, f32, f32, Color),
@@ -333,9 +335,6 @@ impl Scene {
 pub struct Model {
     workspace: u8,
     playing: bool,
-    wifi: bool,
-    bt: bool,
-    mute: bool,
     date: bool,
     pub open: [bool; 4],
     selected: [usize; 4],
@@ -349,9 +348,6 @@ impl Default for Model {
         Self {
             workspace: 2,
             playing: true,
-            wifi: true,
-            bt: true,
-            mute: false,
             date: true,
             open: [false; 4],
             selected: [0, 2, 0, 0],
@@ -379,9 +375,8 @@ impl Model {
         match a {
             Workspace(n) => self.workspace = n,
             Media => self.playing ^= true,
-            Network => self.wifi ^= true,
-            Bluetooth => self.bt ^= true,
-            Volume => self.mute ^= true,
+            // External utility shortcuts have no persistent selection in the mock.
+            Network | Bluetooth | Volume => {}
             Clock => self.date ^= true,
             Power => self.open[3] ^= true,
             Toggle(i) => self.open[i] ^= true,
@@ -443,13 +438,9 @@ impl View<'_> {
                     false,
                 )),
                 Space => items.push((String::new(), None, false)),
-                Network => items.push(("WiFi".into(), Some(Action::Network), !m.wifi)),
-                Bluetooth => items.push(("BT".into(), Some(Action::Bluetooth), !m.bt)),
-                Volume => items.push((
-                    if m.mute { "Mute" } else { "64%" }.into(),
-                    Some(Action::Volume),
-                    m.mute,
-                )),
+                Network => items.push(("WiFi".into(), Some(Action::Network), false)),
+                Bluetooth => items.push(("BT".into(), Some(Action::Bluetooth), false)),
+                Volume => items.push(("64%".into(), Some(Action::Volume), false)),
                 Clock => items.push((
                     if m.date {
                         "12/16/2026  4:20 PM"
@@ -647,7 +638,7 @@ impl View<'_> {
         if l.title {
             s.label(
                 r(0., 0., width, 28.),
-                "S H E L L   /   0.1-dev4",
+                "S H E L L   /   0.1-dev4a",
                 size * 0.88,
                 t.accent,
             );
@@ -998,6 +989,32 @@ mod tests {
                 m.activate(current.hit(x, 15.).unwrap(), &c.theme);
                 assert_eq!(m.playing, playing);
             }
+        }
+    }
+    #[test]
+    fn utility_buttons_return_to_idle_after_click() {
+        let config = Config::fixture();
+        let mut model = Model::default();
+        let draw = |model: &Model, hover, pressed| {
+            View {
+                config: &config,
+                model,
+                hover,
+                pressed,
+            }
+            .bar(1440., 38., measure)
+        };
+        let idle = draw(&model, None, None);
+        for action in [Action::Network, Action::Bluetooth, Action::Volume] {
+            let target = Some(action);
+            let hover = draw(&model, target, None);
+            assert_ne!(hover.paint, idle.paint);
+            assert_ne!(draw(&model, target, target).paint, hover.paint);
+            model.activate(action, &config.theme);
+            assert_eq!(draw(&model, target, None).paint, hover.paint);
+            let after = draw(&model, None, None);
+            assert_eq!(after.paint, idle.paint);
+            assert_eq!(after.hits, idle.hits);
         }
     }
     #[test]

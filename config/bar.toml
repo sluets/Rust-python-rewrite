@@ -5,7 +5,7 @@ margin = 8
 gap = 2
 # Gaps between workspace buttons and extra padding on each side of labels
 workspace_gap = 1
-workspace_padding = 3
+workspace_padding = 0
 module_padding = 0
 edge_padding = 10
 # Set false to preserve dev1's overlay behavior.
@@ -31,7 +31,7 @@ power = 0
 enabled = true
 font = "DejaVu Sans" # omit to inherit the bar font
 size = 19            # omit for bar size + 2
-bold = false
+bold = true
 # color = "#fabd2f"  # active state, defaults to selected
 
 # All buttons, including workspaces. Colors allow an optional alpha byte.
