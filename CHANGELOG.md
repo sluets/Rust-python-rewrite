@@ -17,3 +17,6 @@ First standalone native Rust source release. Adds xdg playground, per-output lay
 
 ## Rev 0.1-dev2
 Added four mock previews with synchronized switches and close buttons. Full-card playground input, explicit state labels and input redraw independent of animation callbacks. Added bar reservation and separate workspace and module spacing. See FEATURES.md and docs/captures for test evidence.
+
+## Rev 0.1-dev3
+Added five per-view layout files, inherited styles, view placement and atomic validation. Hidden wallpaper and power headings by default. Added --check-config, explicit surface damage, selected borders, stationary-pointer hit refresh and optional playground trace. Local sample actions no longer invalidate every output. No new dependencies, services or production changes. Locked release, lint, nine automated tests and one software EGL test passed. Live presentation remains open.

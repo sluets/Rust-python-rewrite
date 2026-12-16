@@ -69,3 +69,8 @@ All earlier parity gates remain open. See README.md for live checks.
 - Dev1 field report from user — correct placement and working live configuration, windows under the bar, workspace spacing too wide, sample clicks logged without an obvious visual change.
 - Dev2 compiled with the locked dependencies. Five nonvisual tests passed, including all four switches and preview close buttons. One Mesa EGL readback test passed for all six views with over 1,000 changed pixels per interactive sample.
 - Pending on Hyprland — check the visible changes, separate preview lifetimes, reservation on both displays, config reload, scale and monitor events. No desktop actions wired.
+
+## Rev 0.1-dev3
+- Dev2 field report — user liked the mock views and reported about 50 MB of memory usage. Measurement method and workload unspecified. Square and Alpha still showed no visible change. Search intentionally inactive.
+- Nine tests passed for configuration inheritance, invalid edits, zero-duration animation, editor saves, mock controls, module order, grid and pointer layout. A separate surfaceless Mesa readback test passed with six views and before/after playground samples.
+- Pending on Arch — verify editor reload across seven files, layer placement and transitions, visible playground updates, fractional scaling, multiple outputs, Intel/AMD memory and idle cost. Dev2 remains the fallback.

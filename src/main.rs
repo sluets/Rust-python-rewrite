@@ -34,7 +34,7 @@ type Id = u32; // Registry global name for each output. Zero is the playground.
 // Keep the four mock surfaces separate from compositor output names.
 const PREVIEW: Id = u32::MAX - 3;
 enum Role {
-    Notice(layer::ZwlrLayerSurfaceV1),
+    Overlay(layer::ZwlrLayerSurfaceV1),
     Lab(xdg_surface::XdgSurface, xdg_toplevel::XdgToplevel),
     Bar(layer::ZwlrLayerSurfaceV1),
 }
@@ -68,10 +68,25 @@ impl Drop for Surface {
                 t.destroy();
                 x.destroy()
             }
-            Role::Bar(b) | Role::Notice(b) => b.destroy(),
+            Role::Bar(b) | Role::Overlay(b) => b.destroy(),
         }
         self.wl.destroy();
     }
+}
+fn overlay_geometry(surface: &layer::ZwlrLayerSurfaceV1, l: &Layout) {
+    use layer::Anchor as A;
+    let anchor = match l.position {
+        Position::TopLeft => A::Top | A::Left,
+        Position::TopRight => A::Top | A::Right,
+        Position::BottomLeft => A::Bottom | A::Left,
+        Position::BottomRight => A::Bottom | A::Right,
+        _ => A::empty(),
+    };
+    let m = l.margin as i32;
+    surface.set_anchor(anchor);
+    surface.set_margin(m, m, m, m);
+    surface.set_size(l.width, l.height);
+    surface.set_exclusive_zone(0);
 }
 fn geometry(b: &layer::ZwlrLayerSurfaceV1, c: &Bar) {
     b.set_exclusive_zone(if c.reserve_space { c.height as i32 } else { 0 });
@@ -98,6 +113,7 @@ struct App {
     renderer: Option<render::Renderer>,
     config: Config,
     model: Model,
+    pointer_xy: (f32, f32),
     focus: Option<Id>,
     bars: bool,
     software: bool,
@@ -107,21 +123,23 @@ impl App {
     fn create(&mut self, id: Id, q: &Q) {
         let g = &self.globals;
         let wl = g.compositor.as_ref().unwrap().create_surface(q, id);
-        let (role, width, height) = if id == PREVIEW + 2 && g.shell.is_some() {
-            let b = g.shell.as_ref().unwrap().get_layer_surface(
+        let (role, width, height) = if id >= PREVIEW
+            && let Some(shell) = g.shell.as_ref()
+            && self.config.views[(id - PREVIEW) as usize].0.position != Position::Window
+        {
+            let index = (id - PREVIEW) as usize;
+            let layout = &self.config.views[index].0;
+            let b = shell.get_layer_surface(
                 &wl,
                 None,
                 layers::Layer::Overlay,
-                "shell-lab-dev2-notifications".into(),
+                format!("shell-lab-dev3-{}", FILES[index]),
                 q,
                 id,
             );
-            let (w, h) = SIZES[2];
-            b.set_anchor(layer::Anchor::Top | layer::Anchor::Right);
-            b.set_margin(20, 20, 0, 0);
-            b.set_size(w as u32, h as u32);
-            b.set_exclusive_zone(0);
-            (Role::Notice(b), w, h)
+            overlay_geometry(&b, layout);
+            let (w, h) = layout.dimensions();
+            (Role::Overlay(b), w, h)
         } else if id == 0 || id >= PREVIEW {
             let x =
                 g.wm.as_ref()
@@ -129,10 +147,13 @@ impl App {
                     .get_xdg_surface(&wl, q, id);
             let top = x.get_toplevel(q, id);
             let (title, key, w, h) = if id == 0 {
-                ("Rendering playground", "lab", 780, 560)
+                {
+                    let (w, h) = self.config.views[4].0.dimensions();
+                    ("Rendering playground", "lab", w, h)
+                }
             } else {
                 let i = (id - PREVIEW) as usize;
-                let (w, h) = SIZES[i];
+                let (w, h) = self.config.views[i].0.dimensions();
                 (
                     NAMES[i],
                     ["launcher", "wallpaper", "notifications", "power"][i],
@@ -140,16 +161,16 @@ impl App {
                     h,
                 )
             };
-            top.set_app_id(format!("org.shelllab.dev2.{key}"));
+            top.set_app_id(format!("org.shelllab.dev3.{key}"));
             top.set_title(format!("Shell Lab • {title}"));
-            top.set_min_size(w / 2, h / 2);
+            top.set_min_size(160, 80);
             (Role::Lab(x, top), w, h)
         } else {
             let b = g.shell.as_ref().unwrap().get_layer_surface(
                 &wl,
                 Some(&g.outputs[&id]),
                 layers::Layer::Top,
-                "shell-lab-dev2".into(),
+                "shell-lab-dev3".into(),
                 q,
                 id,
             );
@@ -243,7 +264,42 @@ impl App {
             } else {
                 view.bar(size.0, size.1)
             };
-            renderer.draw(&s.scene, w, h, s.scale, &self.config.theme.font);
+            // A configuration edit or resize can move a target under a stationary pointer.
+            let mut rehit = false;
+            if self.focus == Some(id) {
+                let target = s.scene.hit(self.pointer_xy.0, self.pointer_xy.1);
+                rehit = s.hover != target;
+                s.hover = target;
+            }
+            if rehit {
+                let updated = View {
+                    hover: s.hover,
+                    ..view
+                };
+                s.scene = if id == 0 {
+                    updated.lab(size.0, size.1)
+                } else if id >= PREVIEW {
+                    updated.preview((id - PREVIEW) as usize, size.0, size.1)
+                } else {
+                    updated.bar(size.0, size.1)
+                };
+            }
+            let theme = if id == 0 {
+                &self.config.views[4].1
+            } else if id >= PREVIEW {
+                &self.config.views[(id - PREVIEW) as usize].1
+            } else {
+                &self.config.theme
+            };
+            renderer.draw(&s.scene, w, h, s.scale, &theme.font);
+            s.wl.damage_buffer(0, 0, w, h);
+            if id == 0 && std::env::var_os("SHELL_LAB_TRACE").is_some() {
+                eprintln!(
+                    "playground {w}x{h}, animating={} {}",
+                    s.scene.animating,
+                    self.model.samples()
+                );
+            }
             // Input always redraws. Only ongoing animation needs a frame callback.
             if s.scene.animating && !s.pending {
                 s.wl.frame(q, id);
@@ -267,7 +323,25 @@ impl App {
         match Config::read() {
             Err(e) => eprintln!("Reload rejected, keeping last configuration. {e}"),
             Ok(c) => {
-                for s in self.surfaces.values_mut() {
+                // Role changes require a fresh wl_surface. Keep the mock model alive.
+                if self.globals.shell.is_some() {
+                    for index in 0..4 {
+                        if (c.views[index].0.position == Position::Window)
+                            != (self.config.views[index].0.position == Position::Window)
+                        {
+                            let id = PREVIEW + index as u32;
+                            self.surfaces.remove(&id);
+                            if self.focus == Some(id) {
+                                self.focus = None
+                            }
+                        }
+                    }
+                }
+                for (&id, s) in &mut self.surfaces {
+                    if let Role::Overlay(layer) = &s.role {
+                        overlay_geometry(layer, &c.views[(id - PREVIEW) as usize].0);
+                        s.wl.commit();
+                    }
                     if let Role::Bar(b) = &s.role
                         && (c.bar.height, c.bar.margin, c.bar.reserve_space)
                             != (
@@ -289,6 +363,7 @@ impl App {
         }
     }
     fn motion(&mut self, x: f64, y: f64) {
+        self.pointer_xy = (x as f32, y as f32);
         if let Some(s) = self.focus.and_then(|id| self.surfaces.get_mut(&id)) {
             let next = s.scene.hit(x as f32, y as f32);
             s.dirty |= next != s.hover;
@@ -392,13 +467,17 @@ handler!(xdg_wm_base, XdgWmBase, (), |_a, o, e, _id, _q| {
 handler!(xdg_surface, XdgSurface, Id, |a, o, e, id, _q| {
     if let xdg_surface::Event::Configure { serial } = e
         && let Some(s) = a.surfaces.get_mut(id)
+        && matches!(&s.role,Role::Lab(x,_) if x==o)
     {
         o.ack_configure(serial);
         s.ready = true;
         s.dirty = true;
     }
 });
-handler!(xdg_toplevel, XdgToplevel, Id, |a, _o, e, id, _q| {
+handler!(xdg_toplevel, XdgToplevel, Id, |a, o, e, id, _q| {
+    if !matches!(a.surfaces.get(id).map(|s|&s.role),Some(Role::Lab(_,top)) if top==o) {
+        return;
+    }
     match e {
         xdg_toplevel::Event::Configure { width, height, .. } => {
             if let Some(s) = a.surfaces.get_mut(id) {
@@ -421,7 +500,8 @@ handler!(xdg_toplevel, XdgToplevel, Id, |a, _o, e, id, _q| {
     }
 });
 handler!(layer, ZwlrLayerSurfaceV1, Id, |a, o, e, id, _q| {
-    if !a.surfaces.contains_key(id) {
+    if !matches!(a.surfaces.get(id).map(|s|&s.role),Some(Role::Bar(layer)|Role::Overlay(layer)) if layer==o)
+    {
         return;
     }
     match e {
@@ -433,9 +513,13 @@ handler!(layer, ZwlrLayerSurfaceV1, Id, |a, o, e, id, _q| {
             o.ack_configure(serial);
             let s = a.surfaces.get_mut(id).unwrap();
             if *id >= PREVIEW {
-                s.width = if width == 0 { SIZES[2].0 } else { width as i32 };
+                s.width = if width == 0 {
+                    a.config.views[(*id - PREVIEW) as usize].0.width as i32
+                } else {
+                    width as i32
+                };
                 s.height = if height == 0 {
-                    SIZES[2].1
+                    a.config.views[(*id - PREVIEW) as usize].0.height as i32
                 } else {
                     height as i32
                 };
@@ -527,9 +611,16 @@ handler!(wl_pointer, WlPointer, (), |a, _o, e, _id, _q| {
                 } else if let Some(action) = s.pressed.take()
                     && Some(action) == s.hover
                 {
-                    a.model.activate(action, &a.config.theme);
-                    for s in a.surfaces.values_mut() {
-                        s.dirty = true
+                    a.model.activate(action, &a.config.views[4].1);
+                    // Avoid redrawing unrelated outputs when changing a local sample.
+                    for (&id, s) in &mut a.surfaces {
+                        s.dirty |= match action {
+                            Action::Round | Action::Fade | Action::Reset => id == 0,
+                            Action::Choose(i, _) => id == PREVIEW + i as u32,
+                            Action::Toggle(3) | Action::Power => id < PREVIEW,
+                            Action::Toggle(_) => id == 0,
+                            _ => id > 0 && id < PREVIEW,
+                        }
                     }
                 }
             }
@@ -558,13 +649,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 _ => return Err("expected bar or playground".into()),
             },
             "--allow-software" => software = true,
+            "--check-config" => {
+                Config::read()?;
+                println!("All seven configuration files passed validation.");
+                return Ok(());
+            }
             "--help" => {
-                println!("shell-lab [--demo | --app bar | --app playground] [--allow-software]");
+                println!(
+                    "shell-lab [--demo | --app bar | --app playground] [--allow-software] [--check-config]"
+                );
                 return Ok(());
             }
             _ => return Err(format!("Unknown argument {arg}").into()),
         }
     }
+    eprintln!("Shell Lab {}", env!("CARGO_PKG_VERSION"));
     let mut watch = events::Watch::new()?;
     let config = Config::read()?;
     let conn = Connection::connect_to_env()?;
@@ -578,6 +677,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         renderer: None,
         config,
         model: Model::default(),
+        pointer_xy: (0., 0.),
         focus: None,
         bars,
         software,

@@ -15,11 +15,26 @@ pub struct Theme {
     pub accent: Color,
     #[serde(deserialize_with = "color")]
     pub secondary: Color,
+    #[serde(default, deserialize_with = "optional_color")]
+    pub hover: Option<Color>,
+    #[serde(default, deserialize_with = "optional_color")]
+    pub selected: Option<Color>,
     pub font: String,
     pub size: u32,
     pub radius: u32,
     pub border: u32,
     pub animation_ms: u32,
+}
+fn optional_color<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Color>, D::Error> {
+    color(d).map(Some)
+}
+impl Theme {
+    fn hot(&self) -> Color {
+        self.hover.unwrap_or(self.secondary)
+    }
+    fn active(&self) -> Color {
+        self.selected.unwrap_or(self.accent)
+    }
 }
 fn color<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Color, D::Error> {
     let raw = String::deserialize(d)?;
@@ -66,32 +81,140 @@ pub struct Bar {
 fn edge() -> u32 {
     10
 }
+pub const FILES: [&str; 5] = [
+    "launcher",
+    "wallpaper",
+    "notifications",
+    "power",
+    "playground",
+];
+#[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "kebab-case")]
+pub enum Position {
+    Window,
+    Center,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Layout {
+    pub width: u32,
+    pub height: u32,
+    pub padding: u32,
+    pub gap: u32,
+    pub title: bool,
+    pub position: Position,
+    pub margin: u32,
+    pub item_width: u32,
+    pub item_height: u32,
+    #[serde(default)]
+    pub columns: Option<u32>,
+    #[serde(default)]
+    pub rows: Option<u32>,
+    #[serde(default)]
+    pub search_height: Option<u32>,
+    #[serde(default)]
+    pub show_art: Option<bool>,
+    #[serde(default)]
+    pub switch_height: Option<u32>,
+}
+impl Layout {
+    pub fn dimensions(&self) -> (i32, i32) {
+        (self.width as i32, self.height as i32)
+    }
+    fn validate(&self, i: usize) -> Result<(), String> {
+        let valid = match i {
+            0 => matches!(self.rows, Some(1..=6)) && matches!(self.search_height, Some(24..=120)),
+            1 => matches!(self.columns, Some(1..=8)) && matches!(self.rows, Some(1..=6)),
+            2 => self.show_art.is_some(),
+            3 => true,
+            _ => matches!(self.switch_height, Some(32..=130)) && self.position == Position::Window,
+        };
+        if !valid
+            || self.columns.is_some() != (i == 1)
+            || self.rows.is_some() != (i < 2)
+            || self.search_height.is_some() != (i == 0)
+            || self.show_art.is_some() != (i == 2)
+            || self.switch_height.is_some() != (i == 4)
+            || !(200..=3840).contains(&self.width)
+            || !(80..=2160).contains(&self.height)
+            || self.padding > 96
+            || self.gap > 64
+            || self.margin > 300
+            || !(64..=1600).contains(&self.item_width)
+            || !(28..=800).contains(&self.item_height)
+            || self.item_width < [240, 80, 120, 90, 140][i]
+            || self.item_height < [32, 48, 40, 72, 140][i]
+        {
+            return Err("invalid layout or unsupported option. See README.md".into());
+        }
+        Ok(())
+    }
+}
 pub struct Config {
-    pub theme: Theme,
+    pub theme: Theme, // resolved bar style
     pub bar: Bar,
+    pub views: Vec<(Layout, Theme)>,
+}
+fn resolve(mut base: toml::Table, overrides: toml::Table) -> Result<Theme, String> {
+    base.extend(overrides);
+    let t: Theme = base
+        .try_into()
+        .map_err(|e: toml::de::Error| e.to_string())?;
+    if !(10..=32).contains(&t.size)
+        || t.radius > 64
+        || t.border > 6
+        || t.animation_ms > 2000
+        || t.font.trim().is_empty()
+    {
+        return Err("invalid font, size, radius, border or animation duration".into());
+    }
+    Ok(t)
+}
+fn table(source: &str) -> Result<toml::Table, String> {
+    toml::from_str(source).map_err(|e| e.to_string())
+}
+fn split(source: &str, base: &toml::Table) -> Result<(toml::Table, Theme), String> {
+    let mut data = table(source)?;
+    let overrides = match data.remove("style") {
+        None => toml::Table::new(),
+        Some(toml::Value::Table(v)) => v,
+        _ => return Err("expected [style]".into()),
+    };
+    Ok((data, resolve(base.clone(), overrides)?))
 }
 impl Config {
     #[cfg(test)]
     pub fn fixture() -> Self {
-        Self::parse(
-            include_str!("../tests/defaults/theme.toml"),
-            include_str!("../tests/defaults/bar.toml"),
-        )
+        Self::load(|name| {
+            fs::read_to_string(format!("tests/defaults/{name}.toml")).map_err(|e| e.to_string())
+        })
         .unwrap()
     }
     pub fn read() -> Result<Self, String> {
-        let read = |f: &str| fs::read_to_string(f).map_err(|e| format!("{f} {e}"));
-        Self::parse(&read("config/theme.toml")?, &read("config/bar.toml")?)
+        Self::load(|name| {
+            fs::read_to_string(format!("config/{name}.toml"))
+                .map_err(|e| format!("{name}.toml {e}"))
+        })
     }
-    fn parse(theme: &str, bar: &str) -> Result<Self, String> {
-        let theme: Theme = toml::from_str(theme).map_err(|e| format!("theme.toml {e}"))?;
-        let bar: Bar = toml::from_str(bar).map_err(|e| format!("bar.toml {e}"))?;
-        if !(10..=32).contains(&theme.size)
-            || theme.radius > 64
-            || theme.border > 6
-            || theme.animation_ms > 2000
-            || theme.font.trim().is_empty()
-            || !(theme.size + 8..=100).contains(&bar.height)
+    // Build all views before replacing any live state.
+    fn load(read: impl Fn(&str) -> Result<String, String>) -> Result<Self, String> {
+        let base = table(&read("theme")?).map_err(|e| format!("theme.toml {e}"))?;
+        resolve(base.clone(), toml::Table::new()).map_err(|e| format!("theme.toml {e}"))?;
+        let (data, theme) = split(&read("bar")?, &base).map_err(|e| format!("bar.toml {e}"))?;
+        let bar: Bar = data.try_into().map_err(|e| format!("bar.toml {e}"))?;
+        let mut views = Vec::new();
+        for (i, name) in FILES.iter().enumerate() {
+            let error = |e: String| format!("{name}.toml {e}");
+            let (data, style) = split(&read(name)?, &base).map_err(error)?;
+            let layout: Layout = data.try_into().map_err(|e| error(format!("{e}")))?;
+            layout.validate(i).map_err(error)?;
+            views.push((layout, style));
+        }
+        if !(theme.size + 8..=100).contains(&bar.height)
             || !(0..=100).contains(&bar.margin)
             || [
                 bar.gap,
@@ -111,7 +234,7 @@ impl Config {
         {
             return Err("Invalid dimensions, font or duplicate/empty modules (see README)".into());
         }
-        Ok(Self { theme, bar })
+        Ok(Self { theme, bar, views })
     }
 }
 #[derive(Clone, Copy, Debug, Default)]
@@ -194,7 +317,13 @@ impl Default for Model {
     }
 }
 impl Model {
+    pub fn samples(&self) -> String {
+        format!("circle={} faded={}", self.round, self.fade)
+    }
     fn progress(&self, t: &Theme) -> f32 {
+        if t.animation_ms == 0 {
+            return self.round as u8 as f32;
+        }
         let u = (self.start.elapsed().as_secs_f32() * 1000. / t.animation_ms.max(1) as f32).min(1.);
         let target = self.round as u8 as f32;
         target + (self.from - target) * (1. - u).powi(3)
@@ -254,8 +383,10 @@ impl View<'_> {
             r,
             &title,
             t.size as f32,
-            if active || hot {
-                t.accent
+            if hot {
+                t.hot()
+            } else if active {
+                t.active()
             } else {
                 t.foreground
             },
@@ -355,140 +486,6 @@ impl View<'_> {
         }
         s
     }
-    pub fn lab(&self, w: f32, h: f32) -> Scene {
-        let t = &self.config.theme;
-        let mut s = Scene::default();
-        let round = t.radius as f32;
-        let unit = (w / 780.).min(h / 560.).clamp(0.1, 1.5);
-        let rect = |x: f32, y: f32, width: f32, height: f32| {
-            Rect(
-                (w - 780. * unit) / 2. + x * unit,
-                (h - 560. * unit) / 2. + y * unit,
-                width * unit,
-                height * unit,
-            )
-        };
-        let size = t.size as f32 * unit;
-        s.paint.push(Paint::Box(
-            Rect(0., 0., w, h),
-            t.background,
-            t.background,
-            round,
-            t.border as f32,
-            t.panel,
-        ));
-        s.label(
-            rect(28., 22., 724., 32.),
-            "S H E L L   /   0.1-dev2",
-            size,
-            t.accent,
-        );
-        s.label(
-            rect(28., 56., 724., 48.),
-            "Rendering playground",
-            size * 1.75,
-            t.foreground,
-        );
-        let progress = self.model.progress(t);
-        s.animating = (progress - self.model.round as u8 as f32).abs() > 0.0001;
-        for (i, (name, a)) in [
-            (
-                if self.model.round { "Circle" } else { "Square" },
-                Action::Round,
-            ),
-            (
-                if self.model.fade {
-                    "Alpha 15%"
-                } else {
-                    "Alpha 90%"
-                },
-                Action::Fade,
-            ),
-            ("Reset", Action::Reset),
-        ]
-        .iter()
-        .enumerate()
-        {
-            let x = 32. + 244. * i as f32;
-            let card = rect(x, 128., 228., 228.);
-            s.hits.push((card, *a));
-            let border = if self.hover == Some(*a) {
-                t.accent
-            } else {
-                t.panel
-            };
-            s.paint
-                .push(Paint::Box(card, t.panel, t.panel, round, 2. * unit, border));
-            match i {
-                0 => s.paint.push(Paint::Box(
-                    rect(x + 54., 158., 120., 120.),
-                    t.accent,
-                    t.secondary,
-                    unit * (6. + 54. * progress),
-                    3. * unit,
-                    t.foreground,
-                )),
-                1 => {
-                    for j in 0..3 {
-                        let mut c = [t.accent, t.foreground, t.secondary][j];
-                        c[3] = if self.model.fade { 0.15 } else { 0.90 };
-                        s.shape(
-                            rect(x + 26. + j as f32 * 38., 168., 100., 100.),
-                            c,
-                            c,
-                            50. * unit,
-                        )
-                    }
-                }
-                _ => {
-                    s.label(rect(x, 148., 228., 86.), "Ag", size * 3.6, t.foreground);
-                    s.label(
-                        rect(x, 242., 228., 35.),
-                        "Åß  λ  →  0123",
-                        size,
-                        t.secondary,
-                    )
-                }
-            }
-            self.button(
-                &mut s,
-                rect(x + 10., 298., 208., 44.),
-                name,
-                *a,
-                match i {
-                    0 => self.model.round,
-                    1 => self.model.fade,
-                    _ => false,
-                },
-            );
-        }
-        for (i, name) in NAMES.iter().enumerate() {
-            let x = 32. + 364. * (i % 2) as f32;
-            let y = 380. + 76. * (i / 2) as f32;
-            let r = rect(x, y, 352., 64.);
-            let on = self.model.open[i];
-            let action = Action::Toggle(i);
-            let edge = if self.hover == Some(action) {
-                t.accent
-            } else {
-                t.panel
-            };
-            s.paint
-                .push(Paint::Box(r, t.panel, t.panel, round, 2. * unit, edge));
-            s.label(rect(x + 8., y, 242., 64.), name, size, t.foreground);
-            let track = if on { t.accent } else { t.background };
-            s.shape(rect(x + 270., y + 18., 56., 28.), track, track, 14. * unit);
-            let knob = if on { t.background } else { t.secondary };
-            s.shape(
-                rect(x + if on { 301. } else { 273. }, y + 21., 22., 22.),
-                knob,
-                knob,
-                11. * unit,
-            );
-            s.hits.push((r, action));
-        }
-        s
-    }
 }
 pub const NAMES: [&str; 4] = [
     "Launcher",
@@ -496,62 +493,254 @@ pub const NAMES: [&str; 4] = [
     "Notifications",
     "Power menu",
 ];
-pub const SIZES: [(i32, i32); 4] = [(460, 400), (820, 440), (356, 118), (540, 220)];
+// A single transform for paint and input keeps pointer targets aligned as
+// Hyprland tiles a window smaller than the preferred layout.
+struct Canvas {
+    left: f32,
+    top: f32,
+    scale: f32,
+}
+impl Canvas {
+    fn new(l: &Layout, w: f32, h: f32, content_w: f32, content_h: f32) -> Self {
+        let limit_w = w.min(l.width as f32);
+        let limit_h = h.min(l.height as f32);
+        let pad = 2. * l.padding as f32;
+        let scale = (limit_w / (content_w + pad))
+            .min(limit_h / (content_h + pad))
+            .min(1.);
+        Self {
+            left: (w - scale * content_w) * 0.5,
+            top: (h - scale * content_h) * 0.5,
+            scale,
+        }
+    }
+    fn rect(&self, x: f32, y: f32, w: f32, h: f32) -> Rect {
+        Rect(
+            self.left + x * self.scale,
+            self.top + y * self.scale,
+            w * self.scale,
+            h * self.scale,
+        )
+    }
+}
 impl View<'_> {
-    pub fn preview(&self, i: usize, w: f32, h: f32) -> Scene {
-        let t = &self.config.theme;
-        let mut s = Scene::default();
-        let (bw, bh) = SIZES[i];
-        let unit = (w / bw as f32).min(h / bh as f32).min(1.45);
-        let r = |x: f32, y: f32, a: f32, b: f32| {
-            Rect(
-                (w - bw as f32 * unit) * 0.5 + x * unit,
-                (h - bh as f32 * unit) * 0.5 + y * unit,
-                a * unit,
-                b * unit,
-            )
-        };
-        let size = t.size.min(21) as f32 * unit;
-        let radius = t.radius as f32 * unit;
-        let accent = t.accent;
-        let fg = t.foreground;
-        let muted = t.secondary;
-        let panel = t.panel;
-        s.paint.push(Paint::Box(
+    fn frame(&self, w: f32, h: f32, t: &Theme) -> Scene {
+        let mut scene = Scene::default();
+        scene.paint.push(Paint::Box(
             Rect(0., 0., w, h),
             t.background,
             t.background,
-            radius,
+            t.radius as f32,
             t.border as f32,
-            accent,
+            t.accent,
         ));
-        let close = r(bw as f32 - 49., 9., 40., 40.);
-        s.hits.push((close, Action::Toggle(i)));
-        s.label(
-            close,
-            "×",
-            size * 1.35,
-            if self.hover == Some(Action::Toggle(i)) {
-                accent
-            } else {
-                fg
-            },
+        scene
+    }
+    pub fn lab(&self, w: f32, h: f32) -> Scene {
+        let (l, t) = &self.config.views[4];
+        let mut s = self.frame(w, h, t);
+        let (cw, ch, gap, sh) = (
+            l.item_width as f32,
+            l.item_height as f32,
+            l.gap as f32,
+            l.switch_height.unwrap() as f32,
         );
+        let width = cw * 3. + gap * 2.;
+        let head = if l.title { 80. + gap } else { 0. };
+        let canvas = Canvas::new(l, w, h, width, head + ch + 2. * (gap + sh));
+        let unit = canvas.scale;
+        let r = |x, y, a, b| canvas.rect(x, y, a, b);
+        let size = t.size as f32 * unit;
+        let radius = t.radius as f32 * unit;
+        if l.title {
+            s.label(
+                r(0., 0., width, 28.),
+                "S H E L L   /   0.1-dev3",
+                size * 0.88,
+                t.accent,
+            );
+            s.label(
+                r(0., 28., width, 52.),
+                "Rendering playground",
+                size * 1.65,
+                t.foreground,
+            );
+        }
+        let progress = self.model.progress(t);
+        s.animating = (progress - self.model.round as u8 as f32).abs() > 0.0001;
+        for (i, action) in [Action::Round, Action::Fade, Action::Reset]
+            .into_iter()
+            .enumerate()
+        {
+            let x = (cw + gap) * i as f32;
+            let card = r(x, head, cw, ch);
+            let on = match i {
+                0 => self.model.round,
+                1 => self.model.fade,
+                _ => false,
+            };
+            let color = if self.hover == Some(action) {
+                t.hot()
+            } else if on {
+                t.active()
+            } else {
+                t.panel
+            };
+            s.hits.push((card, action));
+            s.paint
+                .push(Paint::Box(card, t.panel, t.panel, radius, 2. * unit, color));
+            let cx = x + cw / 2.;
+            let cy = head + (ch - 45.) / 2.;
+            let d = (cw * 0.55).min((ch - 45.) * 0.7);
+            let label = match i {
+                0 => {
+                    let tint = if on { t.active() } else { t.secondary };
+                    s.paint.push(Paint::Box(
+                        r(cx - d / 2., cy - d / 2., d, d),
+                        tint,
+                        if on { t.secondary } else { t.accent },
+                        d * unit * (0.04 + 0.46 * progress),
+                        3. * unit,
+                        t.foreground,
+                    ));
+                    if on { "Circle" } else { "Square" }
+                }
+                1 => {
+                    for j in 0..3 {
+                        let mut c = [t.accent, t.foreground, t.secondary][j];
+                        c[3] = if on { 0.15 } else { 0.9 };
+                        s.shape(
+                            r(
+                                cx + (j as f32 - 1.) * d * 0.31 - d * 0.4,
+                                cy - d * 0.4,
+                                d * 0.8,
+                                d * 0.8,
+                            ),
+                            c,
+                            c,
+                            d * unit * 0.4,
+                        );
+                    }
+                    if on { "Alpha 15%" } else { "Alpha 90%" }
+                }
+                _ => {
+                    s.label(
+                        r(x, cy - d * 0.54, cw, d * 0.78),
+                        "Ag",
+                        size.min(d * unit / 6.) * 3.4,
+                        t.foreground,
+                    );
+                    s.label(
+                        r(x, cy + d * 0.26, cw, d * 0.3),
+                        "Åß  λ  →  0123",
+                        size * 0.92,
+                        t.secondary,
+                    );
+                    "Reset"
+                }
+            };
+            s.label(
+                r(x, head + ch - 49., cw, 40.),
+                label,
+                size,
+                if on { t.active() } else { t.foreground },
+            );
+        }
+        let sw = (width - gap) / 2.;
+        for (i, name) in NAMES.iter().enumerate() {
+            let x = (sw + gap) * (i % 2) as f32;
+            let y = head + ch + gap + (sh + gap) * (i / 2) as f32;
+            let row = r(x, y, sw, sh);
+            let on = self.model.open[i];
+            let action = Action::Toggle(i);
+            let edge = if self.hover == Some(action) {
+                t.hot()
+            } else {
+                t.panel
+            };
+            s.paint
+                .push(Paint::Box(row, t.panel, t.panel, radius, 2. * unit, edge));
+            s.label(r(x, y, sw - 82., sh), name, size, t.foreground);
+            let track = if on { t.active() } else { t.background };
+            s.shape(
+                r(x + sw - 74., y + sh / 2. - 14., 56., 28.),
+                track,
+                track,
+                14. * unit,
+            );
+            let knob = if on { t.background } else { t.secondary };
+            s.shape(
+                r(
+                    x + sw - if on { 43. } else { 71. },
+                    y + sh / 2. - 11.,
+                    22.,
+                    22.,
+                ),
+                knob,
+                knob,
+                11. * unit,
+            );
+            s.hits.push((row, action));
+        }
+        s
+    }
+    pub fn preview(&self, i: usize, w: f32, h: f32) -> Scene {
+        let (l, t) = &self.config.views[i];
+        let mut s = self.frame(w, h, t);
+        let (a, b, g) = (l.item_width as f32, l.item_height as f32, l.gap as f32);
+        let rows = l.rows.unwrap_or(1) as usize;
+        let cols = l.columns.unwrap_or(1) as usize;
+        let search = l.search_height.unwrap_or(0) as f32;
+        let art = if l.show_art.unwrap_or(false) {
+            b + g
+        } else {
+            0.
+        };
+        let head = if l.title {
+            40. + g
+        } else if i == 1 || i == 3 {
+            28. + g
+        } else {
+            0.
+        };
+        let (width, height) = match i {
+            0 => (a, search + rows as f32 * (b + g)),
+            1 => (cols as f32 * (a + g) - g, rows as f32 * (b + g) - g),
+            2 => (art + a + 36., b),
+            _ => (3. * a + 2. * g, b),
+        };
+        let canvas = Canvas::new(l, w, h, width, height + head);
+        let unit = canvas.scale;
+        let r = |x, y, w, h| canvas.rect(x, y + head, w, h);
+        let size = t.size as f32 * unit;
+        let radius = t.radius as f32 * unit;
+        let fg = t.foreground;
+        let muted = t.secondary;
+        let panel = t.panel;
+        let accent = t.accent;
+        if l.title {
+            s.label(
+                canvas.rect(15., 0., width - 48., 40.),
+                NAMES[i],
+                size * 1.16,
+                fg,
+            )
+        }
         let selected = |j| self.model.selected[i] == j;
         let outline = |j| {
-            if selected(j) {
-                accent
-            } else if self.hover == Some(Action::Choose(i, j)) {
-                muted
+            if self.hover == Some(Action::Choose(i, j)) {
+                t.hot()
+            } else if selected(j) {
+                t.active()
             } else {
                 panel
             }
         };
         match i {
             0 => {
-                let search = r(18., 16., 386., 48.);
-                s.shape(search, panel, panel, radius);
-                s.label(search, "Search applications…", size, muted);
+                let field = r(0., 0., a - 44., search);
+                s.shape(field, panel, panel, radius);
+                s.label(field, "Search applications…", size, muted);
                 for (j, (app, kind)) in [
                     ("Kitty", "Terminal"),
                     ("Firefox", "Browser"),
@@ -561,35 +750,29 @@ impl View<'_> {
                     ("Calculator", "Utility"),
                 ]
                 .iter()
+                .take(rows)
                 .enumerate()
                 {
-                    let y = 80. + 51. * j as f32;
-                    let row = r(18., y, 424., 46.);
-                    let color = if selected(j) { panel } else { t.background };
-                    s.paint.push(Paint::Box(
-                        row,
-                        color,
-                        color,
-                        radius,
-                        1.5 * unit,
-                        outline(j),
-                    ));
-                    let tile = r(30., y + 7., 32., 32.);
-                    let tint = if selected(j) { accent } else { muted };
+                    let y = search + g + (b + g) * j as f32;
+                    let row = r(0., y, a, b);
+                    let fill = if selected(j) { panel } else { t.background };
+                    s.paint
+                        .push(Paint::Box(row, fill, fill, radius, 1.5 * unit, outline(j)));
+                    let d = (b - 10.).min(36.);
+                    let tile = r(10., y + (b - d) * 0.5, d, d);
+                    let tint = if selected(j) { t.active() } else { muted };
                     s.shape(tile, tint, tint, 7. * unit);
                     s.label(tile, &app[..1], size, t.background);
-                    s.label(r(66., y, 180., 46.), app, size, fg);
-                    s.label(r(286., y, 144., 46.), kind, size * 0.84, muted);
+                    s.label(r(d + 14., y, a * 0.57 - d - 14., b), app, size, fg);
+                    s.label(r(a * 0.58, y, a * 0.4, b), kind, size * 0.84, muted);
                     s.hits.push((row, Action::Choose(i, j)));
                 }
             }
             1 => {
-                s.label(r(0., 12., 820., 48.), "Wallpapers", size * 1.25, fg);
-                // Procedural swatches stand in for the private wallpaper collection.
-                for j in 0..15 {
-                    let x = 20. + 157. * (j % 5) as f32;
-                    let y = 76. + 116. * (j / 5) as f32;
-                    let tile = r(x, y, 150., 100.);
+                for j in 0..rows * cols {
+                    let x = (a + g) * (j % cols) as f32;
+                    let y = (b + g) * (j / cols) as f32;
+                    let tile = r(x, y, a, b);
                     let hue = j as f32 * 2.4;
                     let channel = |offset: f32| 0.49 + 0.29 * (hue + offset).cos();
                     let sky = [channel(0.), channel(2.), channel(4.), 1.];
@@ -601,18 +784,24 @@ impl View<'_> {
                         3. * unit,
                         outline(j),
                     ));
+                    let d = b.min(a) * 0.3;
                     let sun = r(
-                        x + 18. + (j * 29 % 82) as f32,
-                        y + 15. + (j * 7 % 22) as f32,
-                        30.,
-                        30.,
+                        x + (a - d) * (0.14 + (j * 29 % 72) as f32 * 0.01),
+                        y + b * (0.14 + (j * 7 % 20) as f32 * 0.01),
+                        d,
+                        d,
                     );
-                    s.shape(sun, fg, accent, 15. * unit);
+                    s.shape(sun, fg, accent, d * unit * 0.5);
                     for k in 0..3 {
                         let c = [0.11, 0.1, 0.14, 0.52];
-                        let width = 55. + ((k * 41 + j * 17) % 65) as f32;
+                        let len = a * (0.35 + ((k * 41 + j * 17) % 46) as f32 * 0.01);
                         s.shape(
-                            r(x + 75. - width / 2., y + 62. + k as f32 * 9., width, 4.),
+                            r(
+                                x + (a - len) * 0.5,
+                                y + b * (0.62 + k as f32 * 0.09),
+                                len,
+                                b * 0.04,
+                            ),
                             c,
                             c,
                             2. * unit,
@@ -622,26 +811,27 @@ impl View<'_> {
                 }
             }
             2 => {
-                let art = r(16., 24., 70., 70.);
-                s.shape(art, muted, panel, radius);
-                s.label(art, "♫", size * 1.85, fg);
-                s.label(r(90., 18., 211., 40.), "NoMeansNo – Rags", size, fg);
+                if art > 0. {
+                    let cover = r(0., 0., b, b);
+                    s.shape(cover, muted, panel, radius);
+                    s.label(cover, "♫", size * 1.85, fg);
+                }
+                s.label(r(art, 0., a, b * 0.54), "NoMeansNo – Rags", size, fg);
                 s.label(
-                    r(90., 57., 211., 36.),
+                    r(art, b * 0.54, a, b * 0.46),
                     "Tauon  /  Now playing",
                     size * 0.76,
                     accent,
                 );
             }
             _ => {
-                s.label(r(0., 16., 540., 42.), "Power menu", size * 1.2, fg);
                 for (j, (icon, name)) in
                     [("⏻", "Power off"), ("↻", "Reboot"), ("↺", "Restart shell")]
                         .iter()
                         .enumerate()
                 {
-                    let x = 18. + 170. * j as f32;
-                    let tile = r(x, 72., 164., 128.);
+                    let x = (a + g) * j as f32;
+                    let tile = r(x, 0., a, b);
                     s.paint.push(Paint::Box(
                         tile,
                         panel,
@@ -651,16 +841,28 @@ impl View<'_> {
                         outline(j),
                     ));
                     s.label(
-                        r(x, 80., 164., 67.),
+                        r(x, b * 0.05, a, b * 0.55),
                         icon,
                         size * 2.,
-                        if selected(j) { accent } else { muted },
+                        if selected(j) { t.active() } else { muted },
                     );
-                    s.label(r(x, 146., 164., 40.), name, size * 0.88, fg);
+                    s.label(r(x, b * 0.56, a, b * 0.4), name, size * 0.88, fg);
                     s.hits.push((tile, Action::Choose(i, j)));
                 }
             }
         }
+        let close = Rect(w - 49., 7., 40., 40.);
+        s.hits.push((close, Action::Toggle(i)));
+        s.label(
+            close,
+            "×",
+            t.size as f32 * 1.35,
+            if self.hover == Some(Action::Toggle(i)) {
+                t.hot()
+            } else {
+                fg
+            },
+        );
         s
     }
 }
@@ -690,7 +892,8 @@ mod tests {
     fn switches_and_close() {
         let c = Config::fixture();
         let mut model = Model::default();
-        for (i, &(w, h)) in SIZES.iter().enumerate() {
+        for (i, (l, _)) in c.views.iter().take(4).enumerate() {
+            let (w, h) = l.dimensions();
             let v = View {
                 config: &c,
                 model: &model,
@@ -719,8 +922,15 @@ mod tests {
     fn invalid() {
         let theme = include_str!("../tests/defaults/theme.toml");
         let bar = include_str!("../tests/defaults/bar.toml");
-        assert!(Config::parse(&theme.replace("fabd2f", "oops"), bar).is_err());
-        assert!(Config::parse(theme, &bar.replace("media", "power")).is_err());
+        assert!(Config::load(|_| Ok(theme.replace("fabd2f", "oops"))).is_err());
+        assert!(
+            Config::load(|n| Ok(if n == "theme" {
+                theme.into()
+            } else {
+                bar.replace("media", "power")
+            }))
+            .is_err()
+        );
     }
     #[test]
     fn interaction() {
@@ -738,5 +948,73 @@ mod tests {
         assert!(m.round);
         m.activate(Action::Reset, &c.theme);
         assert!(!m.round)
+    }
+}
+
+#[cfg(test)]
+mod configuration_tests {
+    use super::*;
+    fn edited(file: &str, from: &str, to: &str) -> Result<Config, String> {
+        Config::load(|name| {
+            let input = fs::read_to_string(format!("tests/defaults/{name}.toml")).unwrap();
+            Ok(if name == file {
+                assert!(input.contains(from));
+                input.replace(from, to)
+            } else {
+                input
+            })
+        })
+    }
+    #[test]
+    fn inherits_global_and_scopes_overrides() {
+        let shared = edited("theme", "size = 17", "size = 19").unwrap();
+        assert!(shared.views.iter().all(|(_, t)| t.size == 19));
+        let isolated = edited(
+            "launcher",
+            "[style]",
+            "[style]\nsize = 20\nhover = \"#ff0000\"",
+        )
+        .unwrap();
+        assert_eq!(isolated.views[0].1.size, 20);
+        assert_eq!(isolated.views[0].1.hot(), [1., 0., 0., 1.]);
+        assert_eq!(isolated.views[1].1.size, 17);
+        assert_eq!(isolated.theme.size, 17);
+    }
+    #[test]
+    fn rejects_bad_candidates() {
+        for (name, from, to) in [
+            ("wallpaper", "columns = 5", "columns = 0"),
+            ("notifications", "top-right", "north"),
+            ("power", "[style]", "[style]\naccent = \"#zz1234\""),
+            ("launcher", "rows = 6", "rows = 7"),
+            ("playground", "gap = 16", "gapp = 16"),
+        ] {
+            assert!(edited(name, from, to).err().unwrap().contains(name));
+        }
+    }
+    #[test]
+    fn grid_and_hit_targets_resize_together() {
+        let c = edited("wallpaper", "columns = 5", "columns = 3").unwrap();
+        let m = Model::default();
+        let v = View {
+            config: &c,
+            model: &m,
+            hover: None,
+            pressed: None,
+        };
+        for (w, h) in [(820., 384.), (350., 250.), (1300., 800.)] {
+            let scene = v.preview(1, w, h);
+            assert_eq!(scene.hits.len(), 10);
+            for (r, a) in &scene.hits {
+                assert_eq!(scene.hit(r.0 + r.2 / 2., r.1 + r.3 / 2.), Some(*a));
+            }
+        }
+    }
+    #[test]
+    fn zero_duration_settles_on_click() {
+        let c = edited("playground", "[style]", "[style]\nanimation_ms = 0").unwrap();
+        let mut m = Model::default();
+        m.activate(Action::Round, &c.views[4].1);
+        assert_eq!(m.progress(&c.views[4].1), 1.);
     }
 }

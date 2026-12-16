@@ -1,4 +1,4 @@
-# Shell Lab · Rev 0.1-dev2
+# Shell Lab · Rev 0.1-dev3
 
 Native GUI experiment for Arch Linux and Hyprland. Everything on the bar is simulated, including power, volume and time. There are no commands behind the buttons, production sockets, D-Bus services, installation steps or Hyprland edits. You can keep the Python shell running. Two reserving bars can stack.
 
@@ -31,25 +31,45 @@ Cargo.lock is authoritative. The system backend of wayland-client 0.31.15 suppli
 
 ## Try the GUI
 
-Click the whole Square card to morph it into a circle. Click Alpha to alternate 90% and 15% opacity. Reset restores the samples. Input requests a redraw independently of animation callbacks.
+The four switches open previews. You can also use PWR on the bar. Click a row or tile to change selection. The search field is illustrative, the thumbnails are generated and no power action executes. Use × or the switch to close a preview. The notification remains open for layout work. Make sure the terminal prints Shell Lab 0.1.0-dev3.
 
-The four switches open independent previews. Launcher, wallpaper picker and power menu use regular xdg windows and may tile. The notification stays in the top-right corner until dismissed. Use × or the switch to close a preview. A compositor close on a preview leaves the playground running. The PWR module also toggles the power preview on Hyprland. Rows and tiles only change selection. The search field is illustrative. Wallpaper samples are procedural. No files are scanned or desktop operations performed.
+## Live configuration
 
-The bar namespace is shell-lab-dev2. The notification namespace is shell-lab-dev2-notifications. App IDs use org.shelllab.dev2 with .lab, .launcher, .wallpaper or .power. The shipped bar requests an exclusive zone equal to its height. Hyprland accounts for the top margin. This applies to normal tiling, not necessarily fullscreen or floating windows. Set reserve_space = false for the previous overlay behavior. If you bring your old bar.toml forward, add reserve_space = true explicitly.
+Start with this revision’s config folder. Keep your original copies. You can bring over dev2 theme.toml and bar.toml. The five new files must be present. Run `./run.sh --check-config` to validate all seven without a Wayland connection. During use, saving a file or renaming one into config triggers a 120 ms debounce. The entire candidate must validate. Errors go to stderr, leaving the previous UI and mock state intact. Keep the directory itself in place.
 
-Edit config/theme.toml or config/bar.toml while running. Saves and editor renames trigger a 120 ms debounce. Both files must validate before either replaces the active configuration. Invalid startup files stop launch. For a recovery test, change accent to "#83a598", save, enter an invalid hex digit, then fix it. Watch stderr. Reorder modules, remove a module or move the flexible space. Save one file at a time or save both together. Keep the config directory in place.
+Edit the existing keys above [style]. Every [style] section can override individual theme.toml keys. Remove or comment out an override to restore inheritance. Colors use quoted RRGGBB or RRGGBBAA, alpha last. For example, try these lines in the existing launcher [style] section.
 
-| Setting | Accepted values |
+```toml
+background = "#282828e0"
+size = 16
+radius = 8
+hover = "#8ec07c"
+selected = "#fe8019"
+```
+
+The hover and selected colors default to secondary and accent. Global keys include font, size (10–32), border (0–6), radius (0–64), animation_ms (0–2000), background, foreground, accent, secondary and panel. Animation timing applies to the playground shape. The bar height must exceed the resolved bar font size by at least 8 pixels.
+
+| File in config/ | Main controls |
 |---|---|
-| Colors | Quoted six or eight hex digits, alpha last |
-| Font and size | Nonempty family, 10–32 logical pixels |
-| radius, border, animation_ms | 0–64, 0–6, 0–2000 |
-| height, margin, gap | size + 8 through 100, 0–100, 0–60 |
-| workspace_gap | 0–60 px between workspace buttons |
-| module_padding, workspace_padding | 0–60 px extra on each side, in addition to bracket slots |
-| edge_padding | 0–60 px inside the bar ends |
-| reserve_space | true or false |
-| modules | Unique entries from the shipped list, at least one |
+| theme.toml | Shared typography, colors, animation and frame defaults |
+| bar.toml | Reorder or remove unique modules. Space absorbs slack. Height up to 100, margin 0–100. gap, workspace_gap, workspace_padding, module_padding and edge_padding accept 0–60. reserve_space defaults to true in the shipped file. Two reserving bars can stack. |
+| launcher.toml | Rows 1–6, search_height 24–120, item dimensions for rows, minimum 240×32 |
+| wallpaper.toml | Columns 1–8 and rows 1–6, item dimensions for thumbnails, minimum 80×48 |
+| notifications.toml | show_art, text block dimensions minimum 120×40, artwork side follows item_height |
+| power.toml | Three buttons, each at least 90×72 |
+| playground.toml | Cards at least 140×140, switch_height 32–130. Use position = "window". |
+
+All five view files use logical pixels. width (200–3840) and height (80–2160) set the preferred size. item_width and item_height are capped at 1600 and 800. padding (0–96) is the minimum inset in the design before scaling. gap (0–64) separates items. Content is centered and shrinks proportionally to fit. Extra space stays around the content. Choose a larger surface or smaller items if text is too small. title controls the in-view heading. The close control retains its own space. Very large fonts can clip.
+
+### Placement
+
+- `position = "window"` gives Hyprland an ordinary xdg toplevel. The compositor controls its actual dimensions and location. The requested size is used at creation when the compositor leaves it unspecified. Live width and height edits change the content bounds. Reopen to request new initial dimensions. The playground always uses this mode.
+- Previews can also use `"center"`, `"top-left"`, `"top-right"`, `"bottom-left"` or `"bottom-right"` for a layer-shell overlay. The compositor chooses the output. Corner placements use margin (0–300). Changing placement between window and overlay recreates the surface while retaining selection. Overlays can cover the playground, so use × to dismiss. The notification starts at top-right. Without layer-shell, previews fall back to normal windows in playground-only mode.
+- The bar uses shell-lab-dev3. Overlay namespaces append the view name. Window IDs use org.shelllab.dev3 with .lab, .launcher, .wallpaper, .notifications or .power. No rules are installed.
+
+### Playground diagnostic
+
+Click anywhere on Square and Alpha. Look for selected borders, a circle, reversed gradient and 15% opacity. Reset restores both samples. If the visible frame stays unchanged, run `env SHELL_LAB_TRACE=1 ./run.sh --app playground` and compare the circle, faded and animating flags with docs/captures/lab.png and after.png. Set animation_ms = 0 in the playground [style] section to skip interpolation. The trace reports client-side state before presentation. It does not prove the compositor displayed a frame.
 
 ## Implementation and safety
 
@@ -61,10 +81,10 @@ Unsafe calls are confined to egl.rs, render.rs and events.rs. All EGL/GL operati
 
 ## Validation and limitations
 
-The locked release built on Debian x86_64 with Rust 1.90.0. ldd confirmed libwayland-client, libwayland-egl and libEGL. Five automated tests and one explicit offscreen test passed. See FEATURES.md and docs/captures for actual Mesa llvmpipe GLES 3.2 output with fallback fonts. The build environment had no target GPU or live Hyprland session. Offscreen tests check switch hit regions, close actions and pixel differences in both samples. Verify compositor events, redraw, closing, scaling and reservation on Arch.
+The locked release built on Debian x86_64 with Rust 1.90.0. ldd confirmed libwayland-client, libwayland-egl and libEGL. Nine automated tests and one explicit offscreen test passed. See FEATURES.md and docs/captures for actual Mesa llvmpipe GLES 3.2 output with fallback fonts. The build environment had no target GPU or live Hyprland session. Unit tests check configuration, hit regions and close actions. Offscreen readback checks both sample changes using deterministic fixtures in tests/defaults. Verify compositor events, redraw, closing, scaling and reservation on Arch.
 
 1. Start on the Intel laptop first. Confirm Intel graphics in stderr, crisp small text, aligned clicks, idle CPU and smooth radius transitions. Check the display at native scale and your usual fractional setting.
-2. Repeat on the Radeon desktop. Inspect `hyprctl layers` for exactly one shell-lab-dev2 per enabled monitor. Confirm tiled windows stop below the bar. Toggle reserve_space to compare the work area. Change the module order and height live.
+2. Repeat on the Radeon desktop. Inspect `hyprctl layers` for exactly one shell-lab-dev3 per enabled monitor. Confirm tiled windows stop below the bar. Toggle reserve_space to compare the work area. Change the module order and height live.
 3. Disconnect and reconnect each display. Check both-off recovery separately. Compare idle CPU, RSS and PSS under matched conditions. No performance targets have been certified.
 
 This is the first subset of Rev 0.1. Single-seat mouse input only. No keyboard navigation, full layout tree, image widgets, real app search, wallpaper changes, keyboard focus handling or system services. Narrow layouts clip labels. Extreme font sizes can clip samples. Cursor shape depends on compositor support. Older compositors without preferred scale or fractional protocols have limited scaling support. No GPU reset recovery or overnight validation yet.

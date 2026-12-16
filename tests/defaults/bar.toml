@@ -10,3 +10,8 @@ module_padding = 2
 edge_padding = 10
 # Set false to preserve dev1's overlay behavior.
 reserve_space = true
+
+[style]
+# size = 17
+# hover = "#8ec07c"
+# selected = "#fe8019"
