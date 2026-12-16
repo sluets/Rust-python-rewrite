@@ -7,6 +7,8 @@ use crate::{
 };
 #[cfg_attr(test, derive(Debug, PartialEq))]
 pub enum Paint {
+    // The optional label remains visible while an image is pending or unavailable.
+    Image(Rect, String, f32, Option<(String, f32, Color)>),
     Input(Rect, String, usize, f32, Color, Color, bool),
     GradientFrame(Rect, Color, f32, f32, BorderGradient),
     Bracket(Rect, &'static str, f32, Color, String, bool),

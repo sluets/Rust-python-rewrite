@@ -46,3 +46,7 @@ Added five per-view layout files, inherited styles, view placement and atomic va
 ## Rev 0.1-dev6 · 2026-12-16
 - Added standalone launcher mode and 50 fake entries, live search, selection, wheel scrolling, keyboard repeat and mock activation. A focused launcher accepts text directly. Escape dismisses focused previews.
 - Linked the system libxkbcommon ABI. Existing TOML and Rust dependencies remain compatible. Preserved dev5 as the preceding architecture baseline.
+
+## Rev 0.1-dev7 · 2026-12-16
+
+Added asynchronous PNG, WebP, JPEG and SVG decoding, a shared bounded GLES texture cache, 72 wallpaper samples, gallery navigation, configurable launcher icons and notification artwork. Existing TOML remains valid. Desktop actions remain simulated.

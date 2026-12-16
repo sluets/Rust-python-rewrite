@@ -1,12 +1,12 @@
-# Shell Lab · Rev 0.1-dev6
+# Shell Lab · Rev 0.1-dev7
 
 Native GUI experiment for Arch Linux and Hyprland. Everything on the bar is simulated, including power, volume and time. There are no commands behind the buttons, production sockets, D-Bus services, installation steps or Hyprland edits. You can keep the Python shell running. Two reserving bars can stack.
 
 WiFi, BT and volume show hover and press feedback only. Their future targets are nmtui, Blueman and pavucontrol. This build launches nothing and tracks no utility windows.
 
-## Dev6 scope
+## Dev7 scope
 
-This release adds keyboard and pointer interaction to the launcher. All seven dev5 TOML files work unchanged. Keep the old folder intact for rollback. See [the checklist](REV_0.1_CHECKLIST.md) and [architecture](ARCHITECTURE.md). Use [the evidence ledger](FEATURES.md) for comparison details. Historical links and original Python references are available in the separate project packet.
+This release adds a shared image cache, launcher icons, notification artwork and an interactive wallpaper gallery. All seven dev6 TOML files work unchanged. Keep the old folder intact for rollback. See [the checklist](REV_0.1_CHECKLIST.md) and [architecture](ARCHITECTURE.md). Use [the evidence ledger](FEATURES.md) for comparison details. Historical links and original Python references are available in the separate project packet.
 
 ## First run
 
@@ -21,6 +21,7 @@ The playground is a normal xdg toplevel. Hyprland may tile it. Close it with you
 
 | Command | Purpose |
 |---|---|
+| ./run.sh --app wallpaper | Open only the sample gallery |
 | ./run.sh --app launcher | Open only the mock launcher and exit on dismissal |
 | ./run.sh --app playground | Just the playground |
 | ./run.sh --app bar | Just the bars |
@@ -32,13 +33,21 @@ The scripts resolve their own directory. run.sh builds only if the binary is abs
 
 ## Dependencies
 
-Use rustup with 1.90.0, rustfmt and Clippy, a linker (Arch base-devel), pkgconf, wayland with wayland-client and wayland-egl, libffi, libglvnd with EGL, Mesa and a working GLES 3 driver. Install fonts separately if needed. JetBrains Mono matches the Python CSS. Cosmic Text uses system fallback. The protocol crates supply XML bindings. No GTK, Qt, Vulkan, Quickshell or COSMIC session needed. Dev6 links the system libxkbcommon.so.0 (Arch package libxkbcommon). The keyboard test reads the US layout from xkeyboard-config. No new Rust crates.
+Use rustup with 1.90.0, rustfmt and Clippy, a linker (Arch base-devel), pkgconf, wayland with wayland-client and wayland-egl, libffi, libglvnd with EGL, Mesa and a working GLES 3 driver. Install fonts separately if needed. JetBrains Mono matches the Python CSS. Cosmic Text uses system fallback. The protocol crates supply XML bindings. No GTK, Qt, Vulkan, Quickshell or COSMIC session needed. The shell links the system libxkbcommon.so.0 (Arch package libxkbcommon). The keyboard test reads the US layout from xkeyboard-config. Image decoding uses image 0.25.8 and resvg 0.45.1. No additional system image libraries are required.
 
 Cargo.lock is authoritative. The system backend of wayland-client 0.31.15 supplies the native handles to EGL. wayland-protocols 0.32.13 includes staging fractional scaling and cursor shape with its tablet protocol dependency. wayland-protocols-wlr 0.3.12 supplies layer-shell. Direct EGL and wayland-egl bindings cover a small API. glow 0.16.0 loads GLES entry points, cosmic-text 0.14.2 shapes and rasterizes, serde and toml 0.8 handle configuration. Linux poll and inotify use libc. No shell IPC in this build.
 
 ## Try the GUI
 
-The four switches open previews. You can also use PWR on the bar. The launcher logs a simulated choice and closes. Wallpaper thumbnails are generated and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. The notification remains open for layout work. Make sure the terminal prints Shell Lab 0.1.0-dev6.
+The four switches open previews. You can also use PWR on the bar. The launcher logs a simulated choice and closes. Wallpaper thumbnails come from bundled samples and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. The notification remains open for layout work. Make sure the terminal prints Shell Lab 0.1.0-dev6.
+
+### Gallery and image checks
+
+Run `./run.sh --app wallpaper`. Scroll through the 72 samples. Click to select and log a path while keeping the grid open. Use arrows, Page Up, Page Down, Home and End to navigate. Enter logs the selection and closes the picker. Escape dismisses it. The desktop wallpaper stays unchanged. Try changing the grid dimensions in config/wallpaper.toml while the last item is selected.
+
+In config/launcher.toml set `enabled = false` under `[icons]` to restore letter tiles. Set it back to true and edit `size = 36` to compare sizes. The 17 sample designs represent categories. Desktop entry and icon theme lookup come later. Toggle show_art in config/notifications.toml to compare notification layouts.
+
+Only bundled paths are read. Missing images use the fallback until cache eviction or restart. Restart after replacing an asset. TOML reload remains live.
 
 ### Launcher check
 
@@ -71,7 +80,7 @@ The hover and selected colors default to secondary and accent. Global keys inclu
 |---|---|
 | theme.toml | Shared typography, colors, animation and frame defaults |
 | bar.toml | Reorder or remove unique modules. Space absorbs slack. Height up to 100, margin 0–100. gap, workspace_gap, workspace_padding, module_padding and edge_padding accept 0–60. reserve_space defaults to true in the shipped file. Two reserving bars can stack. |
-| launcher.toml | Rows 1–6, search_height 24–120, item dimensions for rows, minimum 240×32 |
+| launcher.toml | Rows 1–6, search_height 24–120, item dimensions for rows, minimum 240×32. [icons] enabled and size 12–96, capped to fit |
 | wallpaper.toml | Columns 1–8 and rows 1–6, item dimensions for thumbnails, minimum 80×48 |
 | notifications.toml | show_art, text block dimensions minimum 120×40, artwork side follows item_height |
 | power.toml | Three buttons, each at least 90×72 |
@@ -114,20 +123,20 @@ Click anywhere on Square and Alpha. Look for selected borders, a circle, reverse
 
 ## Implementation and safety
 
-src/main.rs owns the Wayland registry, configure acknowledgments, frame pacing, resizing and pointer dispatch. Each output global gets its own bar. Removed outputs drop their native window before the role and wl_surface. A closed bar stays retired until that output global is replaced. Fractional scale plus viewporter take precedence over integer buffer scaling. src/events.rs waits on the Wayland and inotify fds with no polling timer at idle.
+src/main.rs owns the Wayland registry, configure acknowledgments, frame pacing, resizing and pointer dispatch. Each output global gets its own bar. Removed outputs drop their native window before the role and wl_surface. A closed bar stays retired until that output global is replaced. Fractional scale plus viewporter take precedence over integer buffer scaling. src/events.rs waits on the Wayland, inotify and image completion fds with no polling timer at idle.
 
 src/ui.rs routes read-only snapshots to the views in src/ui/. The mock provider owns the data and handles actions. Shared widgets produce paint commands and hit regions. A flexible row arranges bar modules. The playground scales a three-card layout to the window. src/render.rs batches triangles and clips glyph quads to widget boundaries. A 128-entry shaping cache and one 1024×1024 RGBA8 glyph atlas serve all windows. On atlas exhaustion, pending geometry is submitted before reuse. Coverage and color glyphs share storage with separate shader paths. GLSL uses premultiplied alpha, distance-based edges and vertical gradients.
 
-Unsafe calls are confined to egl.rs, render.rs and events.rs. All EGL/GL operations are single-threaded. The connection outlives the display, each native window retains its display, and the shared context is current before drawing. GPU objects live until context destruction. A fatal EGL error stops the demo. Known software renderers are rejected by name unless explicitly allowed. Check the reported driver yourself.
+Unsafe calls are confined to egl.rs, render.rs, events.rs, keyboard.rs and images.rs. All EGL/GL operations are single-threaded. The connection outlives the display, each native window retains its display, and the shared context is current before drawing. Eviction deletes image textures while the context is current. A fatal EGL error stops the demo. Known software renderers are rejected by name unless explicitly allowed. Check the reported driver yourself.
 
 ## Validation and limitations
 
-The locked release built on Debian x86_64 with Rust 1.90.0. ldd confirmed libwayland-client, libwayland-egl and libEGL. Twenty-nine automated tests and one explicit offscreen test passed. See FEATURES.md and docs/captures for actual Mesa llvmpipe GLES 3.2 output with fallback fonts. The build environment had no target GPU or live Hyprland session. Unit tests check configuration, hit regions and close actions. Offscreen readback checks both sample changes using deterministic fixtures in tests/defaults. Verify compositor events, redraw, closing, scaling and reservation on Arch.
+The locked release built on Debian x86_64 with Rust 1.90.0. ldd confirmed libwayland-client, libwayland-egl and libEGL. 32 unit tests and one explicit offscreen test passed. See FEATURES.md and docs/captures for actual Mesa llvmpipe GLES 3.2 output with fallback fonts. The build environment had no target GPU or live Hyprland session. Unit tests check configuration, hit regions and close actions. Offscreen readback checks both sample changes using deterministic fixtures in tests/defaults. Verify compositor events, redraw, closing, scaling and reservation on Arch.
 
 1. Start on the Intel laptop first. Confirm Intel graphics in stderr, crisp small text, aligned clicks, idle CPU and smooth radius transitions. Check the display at native scale and your usual fractional setting.
 2. Repeat on the Radeon desktop. Inspect `hyprctl layers` for exactly one shell-lab-dev3 per enabled monitor. Confirm tiled windows stop below the bar. Toggle reserve_space to compare the work area. Change the module order and height live.
 3. Disconnect and reconnect each display. Check both-off recovery separately. Compare idle CPU, RSS and PSS under matched conditions. No performance targets have been certified.
 
-Rev 0.1 remains in development. Single-seat mouse and keyboard. Launcher navigation is implemented. Other widgets still need general focus traversal. No full layout tree, image widgets, real app discovery, wallpaper changes or system services. Narrow layouts clip labels. Extreme font sizes can clip samples. Cursor shape depends on compositor support. Older compositors without preferred scale or fractional protocols have limited scaling support. No GPU reset recovery or overnight validation yet.
+Rev 0.1 remains in development. Single-seat mouse and keyboard. Launcher and gallery navigation is implemented. Other widgets still need general focus traversal. No full layout tree, real app discovery, wallpaper changes or system services. Narrow layouts clip labels. Extreme font sizes can clip samples. Cursor shape depends on compositor support. Older compositors without preferred scale or fractional protocols have limited scaling support. No GPU reset recovery or overnight validation yet.
 
 The original active planning documents are preserved under docs/rev0b for context. Historical links there refer to the separate baseline archive. Python code and private assets are intentionally excluded.

@@ -11,7 +11,7 @@ flat in vec4 edge;
 out vec4 pixel;
 vec4 premul(vec4 c){return vec4(c.rgb*c.a,c.a);}
 void main(){
- if(params.z>0.5){
+ if(params.z>0.5 && params.z<2.5){
    vec4 sample_color=texture(atlas,uv);
    pixel=params.z>1.5 ? premul(sample_color) : premul(a)*sample_color.a;
    return;
@@ -21,6 +21,11 @@ void main(){
  vec2 q=abs(local-half_size)-half_size+r;
  float d=length(max(q,0.))+min(max(q.x,q.y),0.)-r;
  float outer=clamp(.5-d,0.,1.);
+ if(params.z>2.5){
+   // Raster and vector uploads are both premultiplied before mip generation.
+   pixel=texture(atlas,uv)*outer;
+   return;
+ }
  float inner=clamp(.5-d-params.y,0.,1.);
  if(params.z < -0.5){
    vec4 stroke=mix(premul(edge),premul(b),clamp(uv.x,0.,1.));

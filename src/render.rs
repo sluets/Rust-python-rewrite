@@ -15,7 +15,19 @@ struct Glyph {
     top: i32,
     kind: f32,
 }
+use crate::images::{Loader, MAX_TEXTURES, Pixels};
+#[derive(Clone, Copy)]
+struct Texture {
+    handle: gl::Texture,
+    aspect: f32,
+}
 pub struct Renderer {
+    glyph_texture: gl::Texture,
+    textures: HashMap<String, (Option<Texture>, u64)>,
+    tick: u64,
+    loader: Option<Loader>,
+    ready: Vec<(String, Option<Pixels>)>,
+    pub waiting: bool,
     gl: gl::Context,
     fonts: FontSystem,
     raster: SwashCache,
@@ -80,7 +92,8 @@ impl Renderer {
                 g.enable_vertex_attrib_array(i);
                 g.vertex_attrib_pointer_f32(i, 4, gl::FLOAT, false, 96, i as i32 * 16)
             }
-            g.bind_texture(gl::TEXTURE_2D, Some(g.create_texture().unwrap()));
+            let glyph_texture = g.create_texture().unwrap();
+            g.bind_texture(gl::TEXTURE_2D, Some(glyph_texture));
             g.tex_storage_2d(gl::TEXTURE_2D, 1, gl::RGBA8, SIDE, SIDE);
             for param in [gl::TEXTURE_MIN_FILTER, gl::TEXTURE_MAG_FILTER] {
                 g.tex_parameter_i32(gl::TEXTURE_2D, param, gl::NEAREST as i32)
@@ -88,6 +101,12 @@ impl Renderer {
             g.enable(gl::BLEND);
             g.blend_func(gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
             Self {
+                glyph_texture,
+                textures: HashMap::new(),
+                tick: 0,
+                loader: None,
+                ready: Vec::new(),
+                waiting: false,
                 labels: HashMap::new(),
                 screen: g.get_uniform_location(program, "screen").unwrap(),
                 gl: g,
@@ -269,6 +288,113 @@ impl Renderer {
             }
         }
     }
+    pub fn image_fd(&self) -> i32 {
+        self.loader.as_ref().map_or(-1, Loader::fd)
+    }
+    /// No GL operations until the next surface has a current context.
+    pub fn collect_images(&mut self) -> bool {
+        let Some(loader) = self.loader.as_mut() else {
+            return false;
+        };
+        let batch = loader.collect();
+        let changed = !batch.is_empty();
+        if changed {
+            self.ready = batch;
+        }
+        changed
+    }
+    fn upload(&mut self) {
+        // SAFETY: draw has made this renderer's context current. The previous
+        // frame is flushed. Each upload owns a tightly packed RGBA8 buffer.
+        unsafe {
+            for (path, pixels) in self.ready.drain(..) {
+                if self.textures.len() >= MAX_TEXTURES {
+                    let oldest = self
+                        .textures
+                        .iter()
+                        .min_by_key(|(_, (_, age))| *age)
+                        .unwrap()
+                        .0
+                        .clone();
+                    if let Some((Some(t), _)) = self.textures.remove(&oldest) {
+                        self.gl.delete_texture(t.handle)
+                    }
+                }
+                let tex = pixels.and_then(|p| {
+                    let g = &self.gl;
+                    let handle = g.create_texture().ok()?;
+                    g.bind_texture(gl::TEXTURE_2D, Some(handle));
+                    for param in [gl::TEXTURE_WRAP_S, gl::TEXTURE_WRAP_T] {
+                        g.tex_parameter_i32(gl::TEXTURE_2D, param, gl::CLAMP_TO_EDGE as i32);
+                    }
+                    g.tex_parameter_i32(
+                        gl::TEXTURE_2D,
+                        gl::TEXTURE_MIN_FILTER,
+                        gl::LINEAR_MIPMAP_LINEAR as i32,
+                    );
+                    g.tex_parameter_i32(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, gl::LINEAR as i32);
+                    g.tex_image_2d(
+                        gl::TEXTURE_2D,
+                        0,
+                        gl::RGBA8 as i32,
+                        p.width as i32,
+                        p.height as i32,
+                        0,
+                        gl::RGBA,
+                        gl::UNSIGNED_BYTE,
+                        gl::PixelUnpackData::Slice(Some(&p.bytes)),
+                    );
+                    g.generate_mipmap(gl::TEXTURE_2D);
+                    Some(Texture {
+                        handle,
+                        aspect: p.width as f32 / p.height as f32,
+                    })
+                });
+                self.tick += 1;
+                self.textures.insert(path, (tex, self.tick));
+            }
+            self.gl
+                .bind_texture(gl::TEXTURE_2D, Some(self.glyph_texture));
+        }
+    }
+    fn image(&mut self, path: &str, r: Rect, radius: f32) -> bool {
+        let Some((texture, age)) = self.textures.get_mut(path) else {
+            let loader = self
+                .loader
+                .get_or_insert_with(|| Loader::new().expect("image worker"));
+            loader.request(path);
+            self.waiting = true;
+            return false;
+        };
+        self.tick += 1;
+        *age = self.tick;
+        let Some(t) = *texture else { return false };
+        if r.2 <= 0. || r.3 <= 0. {
+            return false;
+        }
+        let ratio = r.2 / r.3 / t.aspect;
+        let u = ratio.min(1.);
+        let v = ratio.recip().min(1.);
+        let side = SIDE as f32;
+        // quad normalizes UV coordinates against the glyph atlas side.
+        let uv = Rect(
+            (1. - u) * 0.5 * side,
+            (1. - v) * 0.5 * side,
+            u * side,
+            v * side,
+        );
+        self.flush();
+        // SAFETY: both handles belong to this current context. Flush the image
+        // before restoring the atlas used for subsequent glyph uploads.
+        unsafe { self.gl.bind_texture(gl::TEXTURE_2D, Some(t.handle)) }
+        self.quad(r, uv, [radius, 0., 3., 0.], [[0.; 4]; 3]);
+        self.flush();
+        unsafe {
+            self.gl
+                .bind_texture(gl::TEXTURE_2D, Some(self.glyph_texture))
+        }
+        true
+    }
     pub fn draw(&mut self, commands: &[Paint], w: i32, h: i32, scale: f32, font: &str) {
         unsafe {
             let g = &self.gl;
@@ -277,9 +403,20 @@ impl Renderer {
             g.clear(gl::COLOR_BUFFER_BIT);
             g.uniform_2_f32(Some(&self.screen), w as f32, h as f32);
         }
+        self.waiting = false;
+        if !self.ready.is_empty() {
+            self.upload();
+        }
         let physical = |r: Rect| Rect(r.0 * scale, r.1 * scale, r.2 * scale, r.3 * scale);
         for p in commands {
             match p {
+                Paint::Image(rect, path, radius, fallback) => {
+                    if !self.image(path, physical(*rect), radius * scale)
+                        && let Some((label, size, color)) = fallback
+                    {
+                        self.text(physical(*rect), label, size * scale, font, *color, false)
+                    }
+                }
                 // Negative kind selects a solid fill with two stroke colors.
                 Paint::GradientFrame(r, fill, radius, border, g) => self.quad(
                     physical(*r),
@@ -346,6 +483,18 @@ impl Renderer {
 mod tests {
     use super::*;
     use crate::{config::Config, mock::MockProvider, state::Action, ui::View};
+    fn settle(renderer: &mut Renderer, paint: &[Paint], w: i32, h: i32, font: &str, name: &str) {
+        renderer.draw(paint, w, h, 1., font);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while renderer.waiting {
+            assert!(std::time::Instant::now() < until, "image timeout: {name}");
+            if renderer.collect_images() {
+                renderer.draw(paint, w, h, 1., font);
+            } else {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
+    }
     #[test]
     #[ignore = "requires Mesa surfaceless EGL"]
     fn pixels() {
@@ -434,7 +583,8 @@ mod tests {
                 .bar(1440., 38., |s, z, f, b| renderer.measure(s, z, f, b)),
             ),
         ] {
-            renderer.draw(&scene.paint, w, h, 1., &cfg.theme.font);
+            settle(&mut renderer, &scene.paint, w, h, &cfg.theme.font, name);
+            assert!(renderer.textures.values().all(|(tex, _)| tex.is_some()));
             let mut bytes = vec![0; (w * h * 4) as usize];
             unsafe {
                 renderer.gl.read_pixels(
@@ -481,5 +631,41 @@ mod tests {
                 std::fs::write(format!("{dir}/{name}.rgba"), bytes).unwrap()
             }
         }
+
+        let paths = &model.snapshot().wallpapers;
+        let tiles: Vec<_> = paths
+            .iter()
+            .map(|p| Paint::Image(Rect(0., 0., 48., 32.), p.clone(), 3., None))
+            .collect();
+        let font = &cfg.theme.font;
+        for page in tiles.chunks(15) {
+            renderer.draw(page, 64, 64, 1., font);
+        }
+        for page in tiles.chunks(15) {
+            settle(&mut renderer, page, 64, 64, font, "scroll");
+            assert!(renderer.textures.len() <= MAX_TEXTURES);
+            assert!(renderer.textures.values().all(|(tex, _)| tex.is_some()));
+        }
+        assert_eq!(renderer.textures.len(), MAX_TEXTURES);
+        assert!(!renderer.textures.contains_key(&paths[0]));
+        let last = paths.last().unwrap();
+        let handle = renderer.textures[last].0.unwrap().handle;
+        renderer.draw(&tiles[60..], 64, 64, 1., font);
+        assert!(!renderer.waiting);
+        assert_eq!(handle, renderer.textures[last].0.unwrap().handle);
+        settle(&mut renderer, &tiles[..1], 64, 64, font, "reload");
+        assert!(renderer.textures[&paths[0]].0.is_some());
+        let bad = "assets/missing.png";
+        settle(
+            &mut renderer,
+            &[Paint::Image(Rect(0., 0., 48., 32.), bad.into(), 3., None)],
+            64,
+            64,
+            font,
+            "missing",
+        );
+        assert!(renderer.textures[bad].0.is_none());
+        // SAFETY: the offscreen context remains current throughout the test.
+        assert_eq!(unsafe { renderer.gl.get_error() }, gl::NO_ERROR);
     }
 }

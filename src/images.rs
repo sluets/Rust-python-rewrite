@@ -1,0 +1,201 @@
+//! Bounded file decoding. No Wayland or GL objects cross the thread boundary.
+use resvg::{tiny_skia, usvg};
+use std::{
+    collections::HashSet,
+    fs::File,
+    io::{Cursor, Read, Write},
+    os::fd::{AsRawFd, FromRawFd},
+    path::Path,
+    sync::{Arc, mpsc},
+    thread,
+};
+
+pub const MAX_PENDING: usize = 8;
+pub const MAX_TEXTURES: usize = 64;
+const MAX_BYTES: u64 = 16 * 1024 * 1024;
+pub struct Pixels {
+    pub width: u32,
+    pub height: u32,
+    pub bytes: Vec<u8>,
+}
+fn decode(path: &str) -> Option<Pixels> {
+    let mut bytes = Vec::new();
+    let file = File::open(path).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    file.take(MAX_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return None;
+    }
+    if Path::new(path).extension()?.eq_ignore_ascii_case("svg") {
+        // Vector assets are local, self-contained paths. Never resolve linked files.
+        if bytes.len() > 512 * 1024 {
+            return None;
+        }
+        let options = usvg::Options {
+            image_href_resolver: usvg::ImageHrefResolver {
+                resolve_data: Box::new(|_, _, _| None),
+                resolve_string: Box::new(|_, _| None),
+            },
+            ..Default::default()
+        };
+        let tree = usvg::Tree::from_str(std::str::from_utf8(&bytes).ok()?, &options).ok()?;
+        let size = tree.size();
+        let scale = 192. / size.width().max(size.height());
+        let width = (size.width() * scale).round().clamp(1., 192.) as u32;
+        let height = (size.height() * scale).round().clamp(1., 192.) as u32;
+        let mut pix = tiny_skia::Pixmap::new(width, height)?;
+        resvg::render(
+            &tree,
+            tiny_skia::Transform::from_scale(scale, scale),
+            &mut pix.as_mut(),
+        );
+        return Some(Pixels {
+            width,
+            height,
+            bytes: pix.take(),
+        });
+    }
+    let mut reader = image::ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(96 * 1024 * 1024);
+    reader.limits(limits);
+    let mut rgba = reader.decode().ok()?.into_rgba8();
+    // Premultiply before resampling to avoid fringes around transparent pixels.
+    for pixel in rgba.pixels_mut() {
+        let alpha = u16::from(pixel[3]);
+        if alpha < 255 {
+            for v in &mut pixel.0[..3] {
+                *v = ((u16::from(*v) * alpha + 127) / 255) as u8;
+            }
+        }
+    }
+    let thumb = if rgba.width() > 320 || rgba.height() > 320 {
+        image::DynamicImage::ImageRgba8(rgba)
+            .thumbnail(320, 320)
+            .into_rgba8()
+    } else {
+        rgba
+    };
+    Some(Pixels {
+        width: thumb.width(),
+        height: thumb.height(),
+        bytes: thumb.into_raw(),
+    })
+}
+
+type Reply = (String, Option<Pixels>);
+pub struct Loader {
+    wake: Arc<File>,
+    jobs: mpsc::SyncSender<String>,
+    done: mpsc::Receiver<Reply>,
+    pending: HashSet<String>,
+}
+impl Loader {
+    pub fn new() -> std::io::Result<Self> {
+        // SAFETY: eventfd returns a fresh descriptor, transferred exactly once to File.
+        let fd = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) };
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let wake = Arc::new(unsafe { File::from_raw_fd(fd) });
+        let signal = wake.clone();
+        let (jobs, requests) = mpsc::sync_channel::<String>(MAX_PENDING);
+        let (tx, done) = mpsc::sync_channel(MAX_PENDING);
+        thread::Builder::new()
+            .name("shell-thumbnails".into())
+            .spawn(move || {
+                for path in requests {
+                    let pixels = std::panic::catch_unwind(|| decode(&path)).unwrap_or_default();
+                    if pixels.is_none() {
+                        eprintln!("Image unavailable: {path}")
+                    }
+                    if tx.send((path, pixels)).is_err() {
+                        break;
+                    }
+                    if (&*signal).write_all(&1u64.to_ne_bytes()).is_err() {
+                        break;
+                    }
+                }
+            })?;
+        Ok(Self {
+            wake,
+            jobs,
+            done,
+            pending: HashSet::new(),
+        })
+    }
+    pub fn fd(&self) -> i32 {
+        self.wake.as_raw_fd()
+    }
+    pub fn request(&mut self, path: &str) {
+        if self.pending.len() < MAX_PENDING
+            && !self.pending.contains(path)
+            && self.jobs.try_send(path.to_owned()).is_ok()
+        {
+            self.pending.insert(path.to_owned());
+        }
+    }
+    pub fn collect(&mut self) -> Vec<Reply> {
+        let _ = (&*self.wake).read(&mut [0; 8]);
+        self.done
+            .try_iter()
+            .inspect(|(path, _)| {
+                self.pending.remove(path);
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn all_sample_formats_and_alpha() {
+        for name in [
+            "assets/wallpapers/00.webp",
+            "assets/wallpapers/01.png",
+            "assets/wallpapers/02.jpg",
+            "assets/icons/Terminal.svg",
+        ] {
+            let p = decode(name).unwrap();
+            assert!(p.width <= 320 && p.height <= 320);
+            assert_eq!(p.bytes.len(), (p.width * p.height * 4) as usize);
+            if name.ends_with("svg") {
+                assert_eq!(p.bytes[3], 0);
+                assert!(
+                    p.bytes
+                        .chunks_exact(4)
+                        .all(|p| p[..3].iter().all(|&c| c <= p[3]))
+                );
+            }
+        }
+        assert!(decode("Cargo.toml").is_none());
+        assert!(decode("assets/missing.png").is_none());
+    }
+    #[test]
+    fn bounded_and_deduplicated() {
+        let mut l = Loader::new().unwrap();
+        for _ in 0..50 {
+            l.request("assets/record.svg");
+        }
+        assert_eq!(l.pending.len(), 1);
+        for i in 0..50 {
+            l.request(&format!("assets/wallpapers/{i:02}.webp"));
+        }
+        assert_eq!(l.pending.len(), MAX_PENDING);
+        let mut fd = libc::pollfd {
+            fd: l.fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: the descriptor and one-element buffer remain live during poll.
+        assert_eq!(unsafe { libc::poll(&mut fd, 1, 5000) }, 1);
+        assert!(l.collect().first().unwrap().1.is_some());
+    }
+}

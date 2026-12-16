@@ -121,7 +121,11 @@ mod tests {
     }
     #[test]
     fn view_reads_alternate_snapshot_without_platform() {
-        let c = Config::fixture();
+        let mut c = Config::fixture();
+        c.views[0].0.icons = Some(Icons {
+            enabled: Some(false),
+            size: None,
+        });
         let mut snapshot = Snapshot::default();
         snapshot.apps.clear();
         snapshot.apps.push(("Éditeur".into(), "Text".into()));
@@ -449,6 +453,7 @@ mod configuration_tests {
             ("wallpaper", "columns = 5", "columns = 0"),
             ("notifications", "top-right", "north"),
             ("power", "[style]", "[style]\naccent = \"#zz1234\""),
+            ("launcher", "size = 36", "size = 200"),
             ("launcher", "rows = 6", "rows = 7"),
             ("playground", "gap = 16", "gapp = 16"),
         ] {

@@ -142,7 +142,14 @@ pub enum Position {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct Icons {
+    pub size: Option<u32>,
+    pub enabled: Option<bool>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Layout {
+    pub icons: Option<Icons>,
     pub width: u32,
     pub height: u32,
     pub padding: u32,
@@ -177,6 +184,13 @@ impl Layout {
             3 => true,
             _ => matches!(self.switch_height, Some(32..=130)) && self.position == Position::Window,
         };
+        if self
+            .icons
+            .as_ref()
+            .is_some_and(|icons| i != 0 || icons.size.is_some_and(|s| !(12..=96).contains(&s)))
+        {
+            return Err("icons belongs to launcher.toml and size must be 12–96".into());
+        }
         if !valid
             || self.columns.is_some() != (i == 1)
             || self.rows.is_some() != (i < 2)

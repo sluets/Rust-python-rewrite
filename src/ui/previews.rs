@@ -101,61 +101,72 @@ impl View<'_> {
                     let fill = if selected(j) { panel } else { t.background };
                     s.button(row, Action::Choose(i, j), self.pointer(), selected(j))
                         .panel(&mut s, t, [fill, fill], radius, 1.5 * unit);
-                    let d = (b - 10.).min(36.);
+                    let enabled = l
+                        .icons
+                        .as_ref()
+                        .and_then(|icons| icons.enabled)
+                        .unwrap_or(true);
+                    let requested =
+                        l.icons.as_ref().and_then(|icons| icons.size).unwrap_or(36) as f32;
+                    let d = (b - 10.).min(a * 0.38).min(requested);
                     let tile = r(10., y + (b - d) * 0.5, d, d);
-                    let tint = if selected(j) { t.active() } else { muted };
-                    s.shape(tile, tint, tint, 7. * unit);
-                    s.label(
-                        tile,
-                        app.get(..app.chars().next().map_or(0, char::len_utf8))
-                            .unwrap_or_default(),
-                        size,
-                        t.background,
-                    );
+                    let letter = app
+                        .chars()
+                        .next()
+                        .map(|c| c.to_string())
+                        .unwrap_or_default();
+                    if enabled {
+                        s.paint.push(Paint::Image(
+                            tile,
+                            format!("assets/icons/{kind}.svg"),
+                            7. * unit,
+                            Some((letter, size, t.active())),
+                        ));
+                    } else {
+                        let tint = if selected(j) { t.active() } else { muted };
+                        s.shape(tile, tint, tint, 7. * unit);
+                        s.label(tile, &letter, size, t.background);
+                    }
                     s.label(r(d + 14., y, a * 0.57 - d - 14., b), app, size, fg);
                     s.label(r(a * 0.58, y, a * 0.4, b), kind, size * 0.84, muted);
                 }
             }
             1 => {
                 let grid = Grid::new(Rect(0., 0., a, b), g, cols);
-                for j in 0..rows * cols {
-                    let Rect(x, y, _, _) = grid.cell(j);
+                let start = self.model.first_wall_row * cols;
+                for (slot, path) in self
+                    .model
+                    .wallpapers
+                    .iter()
+                    .skip(start)
+                    .take(rows * cols)
+                    .enumerate()
+                {
+                    let j = start + slot;
+                    let Rect(x, y, _, _) = grid.cell(slot);
                     let tile = r(x, y, a, b);
-                    let hue = j as f32 * 2.4;
-                    let channel = |offset: f32| 0.49 + 0.29 * (hue + offset).cos();
-                    let sky = [channel(0.), channel(2.), channel(4.), 1.];
-                    s.button(tile, Action::Choose(i, j), self.pointer(), selected(j))
-                        .panel(&mut s, t, [sky, t.background], radius, 3. * unit);
-                    let d = b.min(a) * 0.3;
-                    let sun = r(
-                        x + (a - d) * (0.14 + (j * 29 % 72) as f32 * 0.01),
-                        y + b * (0.14 + (j * 7 % 20) as f32 * 0.01),
-                        d,
-                        d,
-                    );
-                    s.shape(sun, fg, accent, d * unit * 0.5);
-                    for k in 0..3 {
-                        let c = [0.11, 0.1, 0.14, 0.52];
-                        let len = a * (0.35 + ((k * 41 + j * 17) % 46) as f32 * 0.01);
-                        s.shape(
-                            r(
-                                x + (a - len) * 0.5,
-                                y + b * (0.62 + k as f32 * 0.09),
-                                len,
-                                b * 0.04,
-                            ),
-                            c,
-                            c,
-                            2. * unit,
-                        );
-                    }
+                    let button = s.button(tile, Action::Choose(i, j), self.pointer(), selected(j));
+                    let stroke = 3. * unit;
+                    button.panel(&mut s, t, [panel, t.background], radius, stroke);
+                    let inner = r(x + 3., y + 3., a - 6., b - 6.);
+                    s.paint.push(Paint::Image(
+                        inner,
+                        path.clone(),
+                        (radius - stroke).max(0.),
+                        Some((format!("{:02}", j + 1), size, muted)),
+                    ));
                 }
             }
             2 => {
                 if art > 0. {
                     let cover = r(0., 0., b, b);
                     s.shape(cover, muted, panel, radius);
-                    s.label(cover, "♫", size * 1.85, fg);
+                    s.paint.push(Paint::Image(
+                        cover,
+                        self.model.artwork.clone(),
+                        radius,
+                        Some(("♫".into(), size * 1.85, fg)),
+                    ));
                 }
                 s.label(
                     r(art, 0., a, b * 0.54),

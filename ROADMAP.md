@@ -4,8 +4,9 @@
 - [x] Rev 0b — native Rust architecture and mock GUI scope.
 - [x] Rev 0.1-dev4c — visual baseline with six surfaces and shared gradient styling.
 - [x] Rev 0.1-dev5 — mock provider and reusable GUI foundations.
-- [x] Rev 0.1-dev6 — launcher input, mock search and scrolling. Live keyboard and pointer verification pending.
-- [ ] Rev 0.1 — finish interactive mock views and verify both hardware targets. Follow [the living checklist](REV_0.1_CHECKLIST.md) for detailed status and proposed dev7 through RC1 sequencing.
+- [x] Rev 0.1-dev6 — launcher input, mock search and scrolling. Positive user feedback.
+- [x] Rev 0.1-dev7 — shared textures, sample icons, artwork and navigable gallery. Live verification pending.
+- [ ] Rev 0.1 — finish interactive mock views and verify both hardware targets. Follow [the living checklist](REV_0.1_CHECKLIST.md) for detailed status and proposed dev8 through RC1 sequencing.
 - [ ] After GUI approval — begin native Hyprland IPC, shared monitor, workspace and window state, move/focus behavior and real bar and clock services. Rev 0.2 is a proposed label.
 - [ ] Integrate media, notifications, tray, launcher parity, wallpaper, power and confirmed utilities separately. Retain mock mode.
 - [ ] Before production cutover — matched benchmarks, regression ledger, overnight zero-output and stress tests, rollback rehearsal and optional startup integration.

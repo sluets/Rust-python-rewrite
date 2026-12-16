@@ -39,6 +39,7 @@ impl Watch {
         &mut self,
         conn: &Connection,
         repeat: Option<Instant>,
+        image_fd: i32,
     ) -> Result<bool, Box<dyn std::error::Error>> {
         let Some(guard) = conn.prepare_read() else {
             return Ok(false);
@@ -64,6 +65,11 @@ impl Watch {
                 events: libc::POLLIN,
                 revents: 0,
             },
+            libc::pollfd {
+                fd: image_fd,
+                events: libc::POLLIN,
+                revents: 0,
+            },
         ];
         let timeout = self
             .deadline
@@ -73,7 +79,7 @@ impl Watch {
             .map_or(-1, |d| {
                 d.saturating_duration_since(Instant::now()).as_millis() as i32 + 1
             });
-        if unsafe { libc::poll(fds.as_mut_ptr(), 2, timeout) } < 0 {
+        if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, timeout) } < 0 {
             let e = io::Error::last_os_error();
             if e.kind() == io::ErrorKind::Interrupted {
                 return Ok(false);

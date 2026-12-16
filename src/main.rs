@@ -1,6 +1,7 @@
 mod config;
 mod egl;
 mod events;
+mod images;
 mod input;
 mod keyboard;
 mod layout;
@@ -45,6 +46,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
 type Q = QueueHandle<App>;
 type Id = u32; // Registry global name for each output. Zero is the playground.
 // Keep the four mock surfaces separate from compositor output names.
+const WALL: Id = PREVIEW + 1;
 const PREVIEW: Id = u32::MAX - 3;
 enum Role {
     Overlay(layer::ZwlrLayerSurfaceV1),
@@ -63,6 +65,7 @@ struct Surface {
     ready: bool,
     dirty: bool,
     pending: bool,
+    waiting_images: bool,
     scene: Scene,
     hover: Option<Action>,
     pressed: Option<Action>,
@@ -132,8 +135,8 @@ struct App {
     focus: Option<Id>,
     keyboard_focus: Option<Id>,
     keyboard: keyboard::Keyboard,
-    launcher_only: bool,
-    suppress_hover: bool,
+    standalone: Option<usize>,
+    suppress_hover: [bool; 2],
     wheel: f64,
     bars: bool,
     software: bool,
@@ -165,7 +168,7 @@ impl App {
                 id,
             );
             overlay_geometry(&b, layout);
-            if index == 0 && b.version() >= 4 {
+            if index < 2 && b.version() >= 4 {
                 b.set_keyboard_interactivity(layer::KeyboardInteractivity::OnDemand);
             }
             let (w, h) = layout.dimensions();
@@ -230,6 +233,7 @@ impl App {
                 ready: false,
                 dirty: true,
                 pending: false,
+                waiting_images: false,
                 window: None,
                 scene: Scene::default(),
                 hover: None,
@@ -296,7 +300,7 @@ impl App {
             s.scene = build(view);
             // A configuration edit or resize can move a target under a stationary pointer.
             let mut rehit = false;
-            if self.focus == Some(id) && !(id == PREVIEW && self.suppress_hover) {
+            if self.focus == Some(id) && !Self::suppressed(self.suppress_hover, id) {
                 let target = s.scene.hit(self.pointer_xy.0, self.pointer_xy.1);
                 rehit = s.hover != target;
                 s.hover = target;
@@ -310,6 +314,7 @@ impl App {
             }
             let theme = surface.theme(&self.config);
             renderer.draw(&s.scene.paint, w, h, s.scale, &theme.font);
+            s.waiting_images = renderer.waiting;
             s.wl.damage_buffer(0, 0, w, h);
             if id == 0 && std::env::var_os("SHELL_LAB_TRACE").is_some() {
                 eprintln!(
@@ -338,9 +343,16 @@ impl App {
             s.dirty = true;
         }
     }
-    fn suppress_launcher_hover(&mut self) {
-        self.suppress_hover = true;
-        if let Some(s) = self.surfaces.get_mut(&PREVIEW) {
+    fn grid(&self) -> (usize, usize) {
+        let l = &self.config.views[1].0;
+        (l.columns.unwrap() as usize, l.rows.unwrap() as usize)
+    }
+    fn suppressed(flags: [bool; 2], id: Id) -> bool {
+        (PREVIEW..=WALL).contains(&id) && flags[(id - PREVIEW) as usize]
+    }
+    fn suppress_pointer(&mut self, id: Id) {
+        self.suppress_hover[(id - PREVIEW) as usize] = true;
+        if let Some(s) = self.surfaces.get_mut(&id) {
             s.hover = None;
             s.pressed = None;
             s.dirty = true;
@@ -349,9 +361,19 @@ impl App {
     fn on_key(&mut self, key: Key) {
         match self.keyboard_focus {
             Some(PREVIEW) => {
-                self.suppress_launcher_hover();
+                self.suppress_pointer(PREVIEW);
                 if let Some(action) = self.model.search_key(key, self.rows()) {
                     self.dispatch(action);
+                }
+            }
+            Some(WALL) if key != Key::Escape => {
+                self.suppress_pointer(WALL);
+                if key == Key::Enter {
+                    self.dispatch(Action::Choose(1, self.model.snapshot().selected[1]));
+                    self.dispatch(Action::Close(1));
+                } else {
+                    let (cols, rows) = self.grid();
+                    self.model.move_grid(key, cols, rows);
                 }
             }
             Some(id) if id > PREVIEW && key == Key::Escape => {
@@ -360,16 +382,24 @@ impl App {
             _ => (),
         }
     }
-    fn scroll_launcher(&mut self, value: f64) {
-        if self.focus != Some(PREVIEW) || !self.model.snapshot().open[0] {
+    fn scroll_view(&mut self, value: f64) {
+        let Some(id @ (PREVIEW | WALL)) = self.focus else {
+            return;
+        };
+        if !self.model.snapshot().open[(id - PREVIEW) as usize] {
             return;
         }
         self.wheel += value;
         let steps = (self.wheel / 10.).trunc();
         if steps != 0. {
             self.wheel -= steps * 10.;
-            self.suppress_launcher_hover();
-            self.model.scroll(steps as isize, self.rows());
+            self.suppress_pointer(id);
+            if id == WALL {
+                let (cols, rows) = self.grid();
+                self.model.scroll_grid(steps as isize, cols, rows);
+            } else {
+                self.model.scroll(steps as isize, self.rows());
+            }
         }
     }
     fn close_preview(&mut self, id: Id) {
@@ -382,18 +412,16 @@ impl App {
     fn dispatch(&mut self, action: Action) {
         self.model
             .activate(action, self.config.views[4].1.animation_ms);
-        if !self.model.snapshot().open[0] {
-            if self.keyboard_focus == Some(PREVIEW) {
-                self.set_keyboard_focus(None);
-            }
-            self.suppress_hover = false;
-            self.wheel = 0.;
-            if self.launcher_only {
-                self.quit = true;
+        for i in 0..2 {
+            if !self.model.snapshot().open[i] {
+                self.suppress_hover[i] = false;
+                if self.standalone == Some(i) {
+                    self.quit = true;
+                }
             }
         }
         if let Some(id) = self.keyboard_focus
-            && id > PREVIEW
+            && id >= PREVIEW
             && !self.model.snapshot().open[(id - PREVIEW) as usize]
         {
             self.set_keyboard_focus(None);
@@ -445,19 +473,23 @@ impl App {
                 }
                 self.config = c;
                 self.model.fit_search(self.rows());
+                let (cols, rows) = self.grid();
+                self.model.fit_grid(cols, rows);
                 eprintln!("Configuration reloaded");
             }
         }
     }
     fn motion(&mut self, x: f64, y: f64, moved: bool) {
         let moved = moved && (x as f32, y as f32) != self.pointer_xy;
-        if self.focus == Some(PREVIEW) && self.suppress_hover {
+        self.pointer_xy = (x as f32, y as f32);
+        if let Some(id) = self.focus
+            && Self::suppressed(self.suppress_hover, id)
+        {
             if !moved {
                 return;
             }
-            self.suppress_hover = false;
+            self.suppress_hover[(id - PREVIEW) as usize] = false;
         }
-        self.pointer_xy = (x as f32, y as f32);
         if let Some(s) = self.focus.and_then(|id| self.surfaces.get_mut(&id)) {
             let next = s.scene.hit(x as f32, y as f32);
             if moved && let Some(Action::Choose(0, id)) = next {
@@ -759,7 +791,7 @@ handler!(wl_keyboard, WlKeyboard, (), |a, k, e, _id, _q| {
             ..
         } if a.keyboard_focus.is_some_and(|id| id >= PREVIEW) => {
             if let Some(event) = a.keyboard.press(key) {
-                if a.keyboard_focus != Some(PREVIEW) {
+                if !matches!(a.keyboard_focus, Some(PREVIEW | WALL)) {
                     a.keyboard.cancel();
                 }
                 a.on_key(event);
@@ -795,7 +827,7 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
             axis: WEnum::Value(wl_pointer::Axis::VerticalScroll),
             value,
             ..
-        } => a.scroll_launcher(value),
+        } => a.scroll_view(value),
         wl_pointer::Event::Leave { .. } => a.leave(),
         wl_pointer::Event::Button {
             button: 0x110,
@@ -805,8 +837,10 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
             if let Some(s) = a.focus.and_then(|id| a.surfaces.get_mut(&id)) {
                 s.dirty = true;
                 if state == wl_pointer::ButtonState::Pressed {
-                    if a.focus == Some(PREVIEW) && a.suppress_hover {
-                        a.suppress_hover = false;
+                    if let Some(id @ (PREVIEW | WALL)) = a.focus
+                        && a.suppress_hover[(id - PREVIEW) as usize]
+                    {
+                        a.suppress_hover[(id - PREVIEW) as usize] = false;
                         s.hover = s.scene.hit(a.pointer_xy.0, a.pointer_xy.1);
                     }
                     s.pressed = s.hover
@@ -821,33 +855,33 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
     }
 });
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut launcher = false;
+    let mut standalone = None;
     let mut args = std::env::args().skip(1);
     let (mut bars, mut lab, mut software) = (true, true, false);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--demo" => {
-                launcher = false;
+                standalone = None;
                 bars = true;
                 lab = true
             }
             "--app" => match args.next().as_deref() {
-                Some("launcher") => {
-                    launcher = true;
+                Some(name @ ("launcher" | "wallpaper")) => {
+                    standalone = Some(usize::from(name == "wallpaper"));
                     bars = false;
                     lab = false;
                 }
                 Some("bar") => {
-                    launcher = false;
+                    standalone = None;
                     lab = false;
                     bars = true
                 }
                 Some("playground") => {
-                    launcher = false;
+                    standalone = None;
                     bars = false;
                     lab = true
                 }
-                _ => return Err("expected bar, launcher or playground".into()),
+                _ => return Err("expected bar, launcher, wallpaper or playground".into()),
             },
             "--allow-software" => software = true,
             "--check-config" => {
@@ -857,7 +891,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             "--help" => {
                 println!(
-                    "shell-lab [--demo | --app bar | --app launcher | --app playground] [--allow-software] [--check-config]"
+                    "shell-lab [--demo | --app bar | --app launcher | --app wallpaper | --app playground] [--allow-software] [--check-config]"
                 );
                 return Ok(());
             }
@@ -882,8 +916,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         focus: None,
         keyboard_focus: None,
         keyboard: Default::default(),
-        launcher_only: launcher,
-        suppress_hover: false,
+        standalone,
+        suppress_hover: [false; 2],
         wheel: 0.,
         bars,
         software,
@@ -896,11 +930,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if bars && app.globals.shell.is_none() {
         return Err("layer-shell unavailable. Try --app playground".into());
     }
-    if launcher {
+    if let Some(i) = standalone {
         if app.globals.wm.is_none() {
             return Err("xdg-shell required".into());
         }
-        app.dispatch(Action::Toggle(0));
+        app.dispatch(Action::Toggle(i));
     }
     if lab {
         if app.globals.wm.is_none() {
@@ -916,8 +950,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if app.quit {
             break;
         }
+        if app
+            .renderer
+            .as_mut()
+            .is_some_and(render::Renderer::collect_images)
+        {
+            for s in app.surfaces.values_mut() {
+                s.dirty |= s.waiting_images;
+            }
+        }
         app.draw(&q);
-        if watch.wait(&conn, app.keyboard.deadline())? {
+        if watch.wait(
+            &conn,
+            app.keyboard.deadline(),
+            app.renderer.as_ref().map_or(-1, render::Renderer::image_fd),
+        )? {
             app.reload()
         }
     }
