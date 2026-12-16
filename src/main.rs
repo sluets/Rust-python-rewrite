@@ -31,7 +31,10 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
 };
 type Q = QueueHandle<App>;
 type Id = u32; // Registry global name for each output. Zero is the playground.
+// Keep the four mock surfaces separate from compositor output names.
+const PREVIEW: Id = u32::MAX - 3;
 enum Role {
+    Notice(layer::ZwlrLayerSurfaceV1),
     Lab(xdg_surface::XdgSurface, xdg_toplevel::XdgToplevel),
     Bar(layer::ZwlrLayerSurfaceV1),
 }
@@ -65,12 +68,13 @@ impl Drop for Surface {
                 t.destroy();
                 x.destroy()
             }
-            Role::Bar(b) => b.destroy(),
+            Role::Bar(b) | Role::Notice(b) => b.destroy(),
         }
         self.wl.destroy();
     }
 }
 fn geometry(b: &layer::ZwlrLayerSurfaceV1, c: &Bar) {
+    b.set_exclusive_zone(if c.reserve_space { c.height as i32 } else { 0 });
     b.set_size(0, c.height);
     b.set_margin(c.margin, c.margin, 0, c.margin);
 }
@@ -103,24 +107,54 @@ impl App {
     fn create(&mut self, id: Id, q: &Q) {
         let g = &self.globals;
         let wl = g.compositor.as_ref().unwrap().create_surface(q, id);
-        let (role, width, height) = if id == 0 {
-            let x = g.wm.as_ref().unwrap().get_xdg_surface(&wl, q, id);
+        let (role, width, height) = if id == PREVIEW + 2 && g.shell.is_some() {
+            let b = g.shell.as_ref().unwrap().get_layer_surface(
+                &wl,
+                None,
+                layers::Layer::Overlay,
+                "shell-lab-dev2-notifications".into(),
+                q,
+                id,
+            );
+            let (w, h) = SIZES[2];
+            b.set_anchor(layer::Anchor::Top | layer::Anchor::Right);
+            b.set_margin(20, 20, 0, 0);
+            b.set_size(w as u32, h as u32);
+            b.set_exclusive_zone(0);
+            (Role::Notice(b), w, h)
+        } else if id == 0 || id >= PREVIEW {
+            let x =
+                g.wm.as_ref()
+                    .expect("xdg-shell required")
+                    .get_xdg_surface(&wl, q, id);
             let top = x.get_toplevel(q, id);
-            top.set_app_id("org.shelllab.dev1".into());
-            top.set_title("Shell Lab • Rendering playground".into());
-            top.set_min_size(480, 300);
-            (Role::Lab(x, top), 780, 480)
+            let (title, key, w, h) = if id == 0 {
+                ("Rendering playground", "lab", 780, 560)
+            } else {
+                let i = (id - PREVIEW) as usize;
+                let (w, h) = SIZES[i];
+                (
+                    NAMES[i],
+                    ["launcher", "wallpaper", "notifications", "power"][i],
+                    w,
+                    h,
+                )
+            };
+            top.set_app_id(format!("org.shelllab.dev2.{key}"));
+            top.set_title(format!("Shell Lab • {title}"));
+            top.set_min_size(w / 2, h / 2);
+            (Role::Lab(x, top), w, h)
         } else {
             let b = g.shell.as_ref().unwrap().get_layer_surface(
                 &wl,
                 Some(&g.outputs[&id]),
                 layers::Layer::Top,
-                "shell-lab-dev1".into(),
+                "shell-lab-dev2".into(),
                 q,
                 id,
             );
             b.set_anchor(layer::Anchor::Top | layer::Anchor::Left | layer::Anchor::Right);
-            b.set_exclusive_zone(0);
+
             geometry(&b, &self.config.bar);
             (Role::Bar(b), 0, self.config.bar.height as i32)
         };
@@ -153,6 +187,16 @@ impl App {
         );
     }
     fn draw(&mut self, q: &Q) {
+        for i in 0..4 {
+            let id = PREVIEW + i;
+            if self.model.open[i as usize] && self.globals.wm.is_some() {
+                if !self.surfaces.contains_key(&id) {
+                    self.create(id, q)
+                }
+            } else if self.surfaces.remove(&id).is_some() && self.focus == Some(id) {
+                self.focus = None
+            }
+        }
         if self.bars {
             let missing: Vec<_> = self
                 .globals
@@ -166,7 +210,7 @@ impl App {
             }
         }
         for (&id, s) in &mut self.surfaces {
-            if !s.ready || !s.dirty || s.pending || s.width <= 0 || s.height <= 0 {
+            if !s.ready || !s.dirty || s.width <= 0 || s.height <= 0 {
                 continue;
             }
             let (w, h) = (
@@ -194,14 +238,29 @@ impl App {
             let size = (s.width as f32, s.height as f32);
             s.scene = if id == 0 {
                 view.lab(size.0, size.1)
+            } else if id >= PREVIEW {
+                view.preview((id - PREVIEW) as usize, size.0, size.1)
             } else {
                 view.bar(size.0, size.1)
             };
             renderer.draw(&s.scene, w, h, s.scale, &self.config.theme.font);
-            s.wl.frame(q, id);
-            s.pending = true;
-            s.dirty = s.scene.animating;
+            // Input always redraws. Only ongoing animation needs a frame callback.
+            if s.scene.animating && !s.pending {
+                s.wl.frame(q, id);
+                s.pending = true;
+            }
+            s.dirty = false;
             window.swap();
+        }
+    }
+    fn close_preview(&mut self, id: Id) {
+        self.model.open[(id - PREVIEW) as usize] = false;
+        self.surfaces.remove(&id);
+        if self.focus == Some(id) {
+            self.focus = None
+        }
+        for s in self.surfaces.values_mut() {
+            s.dirty = true
         }
     }
     fn reload(&mut self) {
@@ -210,8 +269,12 @@ impl App {
             Ok(c) => {
                 for s in self.surfaces.values_mut() {
                     if let Role::Bar(b) = &s.role
-                        && (c.bar.height, c.bar.margin)
-                            != (self.config.bar.height, self.config.bar.margin)
+                        && (c.bar.height, c.bar.margin, c.bar.reserve_space)
+                            != (
+                                self.config.bar.height,
+                                self.config.bar.margin,
+                                self.config.bar.reserve_space,
+                            )
                     {
                         geometry(b, &c.bar);
                         s.wl.commit();
@@ -347,7 +410,13 @@ handler!(xdg_toplevel, XdgToplevel, Id, |a, _o, e, id, _q| {
                 }
             }
         }
-        xdg_toplevel::Event::Close => a.quit = true,
+        xdg_toplevel::Event::Close => {
+            if *id == 0 {
+                a.quit = true
+            } else {
+                a.close_preview(*id)
+            }
+        }
         _ => (),
     }
 });
@@ -363,6 +432,17 @@ handler!(layer, ZwlrLayerSurfaceV1, Id, |a, o, e, id, _q| {
         } => {
             o.ack_configure(serial);
             let s = a.surfaces.get_mut(id).unwrap();
+            if *id >= PREVIEW {
+                s.width = if width == 0 { SIZES[2].0 } else { width as i32 };
+                s.height = if height == 0 {
+                    SIZES[2].1
+                } else {
+                    height as i32
+                };
+                s.ready = true;
+                s.dirty = true;
+                return;
+            }
             s.width = if width == 0 { 1024 } else { width as i32 };
             s.height = if height == 0 {
                 a.config.bar.height as i32
@@ -373,6 +453,10 @@ handler!(layer, ZwlrLayerSurfaceV1, Id, |a, o, e, id, _q| {
             s.dirty = true;
         }
         layer::Event::Closed => {
+            if *id >= PREVIEW {
+                a.close_preview(*id);
+                return;
+            }
             a.surfaces.remove(id);
             a.globals.closed.insert(*id);
             if a.focus == Some(*id) {
@@ -384,7 +468,8 @@ handler!(layer, ZwlrLayerSurfaceV1, Id, |a, o, e, id, _q| {
 });
 handler!(wl_callback, WlCallback, Id, |a, _o, _e, id, _q| {
     if let Some(s) = a.surfaces.get_mut(id) {
-        s.pending = false
+        s.pending = false;
+        s.dirty |= s.scene.animating;
     }
 });
 handler!(wl_seat, WlSeat, (), |a, seat, e, _id, q| {

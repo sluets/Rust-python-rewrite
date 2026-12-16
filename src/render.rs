@@ -279,7 +279,7 @@ mod tests {
     fn pixels() {
         let display = egl::Display::new(None);
         let mut win = display.offscreen();
-        win.current(1440, 480);
+        win.current(1440, 560);
         let mut renderer = Renderer::new(true);
         let cfg = Config::fixture();
         let model = Model::default();
@@ -289,8 +289,22 @@ mod tests {
             hover: None,
             pressed: None,
         };
+        let mut changed = Model::default();
+        changed.activate(Action::Round, &cfg.theme);
+        changed.activate(Action::Fade, &cfg.theme);
+        changed.start = std::time::Instant::now() - std::time::Duration::from_secs(3);
+        let after = View {
+            model: &changed,
+            ..view
+        };
+        let mut baseline = vec![];
         for (name, w, h, scene) in [
-            ("lab", 780, 480, view.lab(780., 480.)),
+            ("lab", 780, 560, view.lab(780., 560.)),
+            ("after", 780, 560, after.lab(780., 560.)),
+            ("launcher", 460, 400, view.preview(0, 460., 400.)),
+            ("wallpaper", 820, 440, view.preview(1, 820., 440.)),
+            ("notifications", 356, 118, view.preview(2, 356., 118.)),
+            ("power", 540, 220, view.preview(3, 540., 220.)),
             ("bar", 1440, 38, view.bar(1440., 38.)),
         ] {
             renderer.draw(&scene, w, h, 1., &cfg.theme.font);
@@ -306,6 +320,18 @@ mod tests {
                     gl::PixelPackData::Slice(Some(&mut bytes)),
                 );
                 assert_eq!(renderer.gl.get_error(), gl::NO_ERROR)
+            }
+            if name == "lab" {
+                baseline = bytes.clone()
+            }
+            if name == "after" {
+                for x in [32, 276] {
+                    let diff = (205..430)
+                        .flat_map(|y| (x..x + 228).map(move |col| (y * 780 + col) * 4))
+                        .filter(|&k| bytes[k] != baseline[k])
+                        .count();
+                    assert!(diff > 1000, "sample at {x} changed only {diff} pixels");
+                }
             }
             assert_eq!(bytes[3], 0);
             assert!(bytes.chunks_exact(4).filter(|p| p[0] > 200).count() > 100);

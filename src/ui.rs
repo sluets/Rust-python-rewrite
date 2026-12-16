@@ -52,6 +52,19 @@ pub struct Bar {
     pub height: u32,
     pub margin: i32,
     pub gap: u32,
+    #[serde(default)]
+    pub workspace_gap: u32,
+    #[serde(default)]
+    pub workspace_padding: u32,
+    #[serde(default)]
+    pub module_padding: u32,
+    #[serde(default = "edge")]
+    pub edge_padding: u32,
+    #[serde(default)]
+    pub reserve_space: bool,
+}
+fn edge() -> u32 {
+    10
 }
 pub struct Config {
     pub theme: Theme,
@@ -80,7 +93,15 @@ impl Config {
             || theme.font.trim().is_empty()
             || !(theme.size + 8..=100).contains(&bar.height)
             || !(0..=100).contains(&bar.margin)
-            || bar.gap > 60
+            || [
+                bar.gap,
+                bar.workspace_gap,
+                bar.workspace_padding,
+                bar.module_padding,
+                bar.edge_padding,
+            ]
+            .iter()
+            .any(|v| *v > 60)
             || bar.modules.is_empty()
             || bar
                 .modules
@@ -109,6 +130,8 @@ pub enum Action {
     Volume,
     Clock,
     Power,
+    Toggle(usize),
+    Choose(usize, usize),
     Round,
     Fade,
     Reset,
@@ -145,10 +168,11 @@ pub struct Model {
     bt: bool,
     mute: bool,
     date: bool,
-    power: bool,
+    pub open: [bool; 4],
+    selected: [usize; 4],
     round: bool,
     fade: bool,
-    start: Instant,
+    pub(crate) start: Instant,
     from: f32,
 }
 impl Default for Model {
@@ -160,7 +184,8 @@ impl Default for Model {
             bt: true,
             mute: false,
             date: true,
-            power: false,
+            open: [false; 4],
+            selected: [0, 2, 0, 0],
             round: false,
             fade: false,
             start: Instant::now(),
@@ -183,14 +208,20 @@ impl Model {
             Bluetooth => self.bt ^= true,
             Volume => self.mute ^= true,
             Clock => self.date ^= true,
-            Power => self.power ^= true,
+            Power => self.open[3] ^= true,
+            Toggle(i) => self.open[i] ^= true,
+            Choose(i, j) => self.selected[i] = j,
             Round => {
                 self.from = self.progress(t);
                 self.start = Instant::now();
                 self.round ^= true
             }
             Fade => self.fade ^= true,
-            Reset => *self = Self::default(),
+            Reset => {
+                self.round = false;
+                self.fade = false;
+                self.from = 0.;
+            }
         }
         eprintln!("mock {a:?}");
     }
@@ -281,29 +312,46 @@ impl View<'_> {
                     Some(Action::Clock),
                     false,
                 )),
-                Power => items.push(("PWR".into(), Some(Action::Power), m.power)),
+                Power => items.push(("PWR".into(), Some(Action::Power), m.open[3])),
             }
         }
-        let gap = b.gap as f32;
-        let width = |v: &str| {
-            if v.is_empty() {
+        // Brackets have a fixed slot, so activating a workspace never moves its neighbours.
+        let mut row = Vec::new();
+        let mut last_workspace = false;
+        for (text, action, on) in items {
+            let workspace = matches!(action, Some(Action::Workspace(_)));
+            let gap = if row.is_empty() {
+                0
+            } else if workspace && last_workspace {
+                b.workspace_gap
+            } else {
+                b.gap
+            };
+            let pad = if workspace {
+                b.workspace_padding
+            } else {
+                b.module_padding
+            };
+            let width = if action.is_none() {
                 0.
             } else {
-                (v.len() + 2) as f32 * t.size as f32 * 0.64 + 4.
-            }
-        };
-        let fixed = items.iter().map(|i| width(&i.0)).sum::<f32>();
-        let available = (w - 20. - gap * (items.len() - 1) as f32).max(0.);
-        let mut x = 10.;
-        for (text, a, on) in items {
-            if let Some(a) = a {
-                let len = width(&text) * (available / fixed).min(1.);
-                self.button(&mut s, Rect(x, 4., len, h - 8.), &text, a, on);
-                x += len
+                (text.len() + 2) as f32 * t.size as f32 * 0.615 + 2. * pad as f32
+            };
+            row.push((text, action, on, gap as f32, width));
+            last_workspace = workspace;
+        }
+        let fixed = row.iter().map(|i| i.3 + i.4).sum::<f32>();
+        let mut x = b.edge_padding as f32;
+        let available = (w - 2. * x).max(0.);
+        let scale = (available / fixed.max(1.)).min(1.);
+        for (text, action, on, gap, width) in row {
+            x += gap * scale;
+            if let Some(a) = action {
+                self.button(&mut s, Rect(x, 4., width * scale, h - 8.), &text, a, on);
+                x += width * scale;
             } else {
                 x += (available - fixed).max(0.)
             }
-            x += gap;
         }
         s
     }
@@ -311,11 +359,11 @@ impl View<'_> {
         let t = &self.config.theme;
         let mut s = Scene::default();
         let round = t.radius as f32;
-        let unit = (w / 780.).min(h / 480.).clamp(0.1, 1.5);
+        let unit = (w / 780.).min(h / 560.).clamp(0.1, 1.5);
         let rect = |x: f32, y: f32, width: f32, height: f32| {
             Rect(
                 (w - 780. * unit) / 2. + x * unit,
-                (h - 480. * unit) / 2. + y * unit,
+                (h - 560. * unit) / 2. + y * unit,
                 width * unit,
                 height * unit,
             )
@@ -331,7 +379,7 @@ impl View<'_> {
         ));
         s.label(
             rect(28., 22., 724., 32.),
-            "S H E L L   /   0.1-dev1",
+            "S H E L L   /   0.1-dev2",
             size,
             t.accent,
         );
@@ -344,15 +392,33 @@ impl View<'_> {
         let progress = self.model.progress(t);
         s.animating = (progress - self.model.round as u8 as f32).abs() > 0.0001;
         for (i, (name, a)) in [
-            ("Radius", Action::Round),
-            ("Alpha", Action::Fade),
+            (
+                if self.model.round { "Circle" } else { "Square" },
+                Action::Round,
+            ),
+            (
+                if self.model.fade {
+                    "Alpha 15%"
+                } else {
+                    "Alpha 90%"
+                },
+                Action::Fade,
+            ),
             ("Reset", Action::Reset),
         ]
         .iter()
         .enumerate()
         {
             let x = 32. + 244. * i as f32;
-            s.shape(rect(x, 128., 228., 228.), t.panel, t.panel, round);
+            let card = rect(x, 128., 228., 228.);
+            s.hits.push((card, *a));
+            let border = if self.hover == Some(*a) {
+                t.accent
+            } else {
+                t.panel
+            };
+            s.paint
+                .push(Paint::Box(card, t.panel, t.panel, round, 2. * unit, border));
             match i {
                 0 => s.paint.push(Paint::Box(
                     rect(x + 54., 158., 120., 120.),
@@ -365,7 +431,7 @@ impl View<'_> {
                 1 => {
                     for j in 0..3 {
                         let mut c = [t.accent, t.foreground, t.secondary][j];
-                        c[3] = if self.model.fade { 0.23 } else { 0.73 };
+                        c[3] = if self.model.fade { 0.15 } else { 0.90 };
                         s.shape(
                             rect(x + 26. + j as f32 * 38., 168., 100., 100.),
                             c,
@@ -396,21 +462,209 @@ impl View<'_> {
                 },
             );
         }
-        s.label(
-            rect(20., 380., 740., 32.),
-            "Click Radius or Alpha to change the samples",
-            size,
-            t.foreground,
-        );
-        s.label(
-            rect(20., 418., 740., 28.),
-            "Live TOML   /   EGL + GLES 3   /   Cosmic Text",
-            size * 0.84,
-            t.secondary,
-        );
+        for (i, name) in NAMES.iter().enumerate() {
+            let x = 32. + 364. * (i % 2) as f32;
+            let y = 380. + 76. * (i / 2) as f32;
+            let r = rect(x, y, 352., 64.);
+            let on = self.model.open[i];
+            let action = Action::Toggle(i);
+            let edge = if self.hover == Some(action) {
+                t.accent
+            } else {
+                t.panel
+            };
+            s.paint
+                .push(Paint::Box(r, t.panel, t.panel, round, 2. * unit, edge));
+            s.label(rect(x + 8., y, 242., 64.), name, size, t.foreground);
+            let track = if on { t.accent } else { t.background };
+            s.shape(rect(x + 270., y + 18., 56., 28.), track, track, 14. * unit);
+            let knob = if on { t.background } else { t.secondary };
+            s.shape(
+                rect(x + if on { 301. } else { 273. }, y + 21., 22., 22.),
+                knob,
+                knob,
+                11. * unit,
+            );
+            s.hits.push((r, action));
+        }
         s
     }
 }
+pub const NAMES: [&str; 4] = [
+    "Launcher",
+    "Wallpaper picker",
+    "Notifications",
+    "Power menu",
+];
+pub const SIZES: [(i32, i32); 4] = [(460, 400), (820, 440), (356, 118), (540, 220)];
+impl View<'_> {
+    pub fn preview(&self, i: usize, w: f32, h: f32) -> Scene {
+        let t = &self.config.theme;
+        let mut s = Scene::default();
+        let (bw, bh) = SIZES[i];
+        let unit = (w / bw as f32).min(h / bh as f32).min(1.45);
+        let r = |x: f32, y: f32, a: f32, b: f32| {
+            Rect(
+                (w - bw as f32 * unit) * 0.5 + x * unit,
+                (h - bh as f32 * unit) * 0.5 + y * unit,
+                a * unit,
+                b * unit,
+            )
+        };
+        let size = t.size.min(21) as f32 * unit;
+        let radius = t.radius as f32 * unit;
+        let accent = t.accent;
+        let fg = t.foreground;
+        let muted = t.secondary;
+        let panel = t.panel;
+        s.paint.push(Paint::Box(
+            Rect(0., 0., w, h),
+            t.background,
+            t.background,
+            radius,
+            t.border as f32,
+            accent,
+        ));
+        let close = r(bw as f32 - 49., 9., 40., 40.);
+        s.hits.push((close, Action::Toggle(i)));
+        s.label(
+            close,
+            "×",
+            size * 1.35,
+            if self.hover == Some(Action::Toggle(i)) {
+                accent
+            } else {
+                fg
+            },
+        );
+        let selected = |j| self.model.selected[i] == j;
+        let outline = |j| {
+            if selected(j) {
+                accent
+            } else if self.hover == Some(Action::Choose(i, j)) {
+                muted
+            } else {
+                panel
+            }
+        };
+        match i {
+            0 => {
+                let search = r(18., 16., 386., 48.);
+                s.shape(search, panel, panel, radius);
+                s.label(search, "Search applications…", size, muted);
+                for (j, (app, kind)) in [
+                    ("Kitty", "Terminal"),
+                    ("Firefox", "Browser"),
+                    ("Kate", "Editor"),
+                    ("Tauon", "Music"),
+                    ("Dolphin", "Files"),
+                    ("Calculator", "Utility"),
+                ]
+                .iter()
+                .enumerate()
+                {
+                    let y = 80. + 51. * j as f32;
+                    let row = r(18., y, 424., 46.);
+                    let color = if selected(j) { panel } else { t.background };
+                    s.paint.push(Paint::Box(
+                        row,
+                        color,
+                        color,
+                        radius,
+                        1.5 * unit,
+                        outline(j),
+                    ));
+                    let tile = r(30., y + 7., 32., 32.);
+                    let tint = if selected(j) { accent } else { muted };
+                    s.shape(tile, tint, tint, 7. * unit);
+                    s.label(tile, &app[..1], size, t.background);
+                    s.label(r(66., y, 180., 46.), app, size, fg);
+                    s.label(r(286., y, 144., 46.), kind, size * 0.84, muted);
+                    s.hits.push((row, Action::Choose(i, j)));
+                }
+            }
+            1 => {
+                s.label(r(0., 12., 820., 48.), "Wallpapers", size * 1.25, fg);
+                // Procedural swatches stand in for the private wallpaper collection.
+                for j in 0..15 {
+                    let x = 20. + 157. * (j % 5) as f32;
+                    let y = 76. + 116. * (j / 5) as f32;
+                    let tile = r(x, y, 150., 100.);
+                    let hue = j as f32 * 2.4;
+                    let channel = |offset: f32| 0.49 + 0.29 * (hue + offset).cos();
+                    let sky = [channel(0.), channel(2.), channel(4.), 1.];
+                    s.paint.push(Paint::Box(
+                        tile,
+                        sky,
+                        t.background,
+                        radius,
+                        3. * unit,
+                        outline(j),
+                    ));
+                    let sun = r(
+                        x + 18. + (j * 29 % 82) as f32,
+                        y + 15. + (j * 7 % 22) as f32,
+                        30.,
+                        30.,
+                    );
+                    s.shape(sun, fg, accent, 15. * unit);
+                    for k in 0..3 {
+                        let c = [0.11, 0.1, 0.14, 0.52];
+                        let width = 55. + ((k * 41 + j * 17) % 65) as f32;
+                        s.shape(
+                            r(x + 75. - width / 2., y + 62. + k as f32 * 9., width, 4.),
+                            c,
+                            c,
+                            2. * unit,
+                        );
+                    }
+                    s.hits.push((tile, Action::Choose(i, j)));
+                }
+            }
+            2 => {
+                let art = r(16., 24., 70., 70.);
+                s.shape(art, muted, panel, radius);
+                s.label(art, "♫", size * 1.85, fg);
+                s.label(r(90., 18., 211., 40.), "NoMeansNo – Rags", size, fg);
+                s.label(
+                    r(90., 57., 211., 36.),
+                    "Tauon  /  Now playing",
+                    size * 0.76,
+                    accent,
+                );
+            }
+            _ => {
+                s.label(r(0., 16., 540., 42.), "Power menu", size * 1.2, fg);
+                for (j, (icon, name)) in
+                    [("⏻", "Power off"), ("↻", "Reboot"), ("↺", "Restart shell")]
+                        .iter()
+                        .enumerate()
+                {
+                    let x = 18. + 170. * j as f32;
+                    let tile = r(x, 72., 164., 128.);
+                    s.paint.push(Paint::Box(
+                        tile,
+                        panel,
+                        t.background,
+                        radius,
+                        2. * unit,
+                        outline(j),
+                    ));
+                    s.label(
+                        r(x, 80., 164., 67.),
+                        icon,
+                        size * 2.,
+                        if selected(j) { accent } else { muted },
+                    );
+                    s.label(r(x, 146., 164., 40.), name, size * 0.88, fg);
+                    s.hits.push((tile, Action::Choose(i, j)));
+                }
+            }
+        }
+        s
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -433,6 +687,35 @@ mod tests {
         }
     }
     #[test]
+    fn switches_and_close() {
+        let c = Config::fixture();
+        let mut model = Model::default();
+        for (i, &(w, h)) in SIZES.iter().enumerate() {
+            let v = View {
+                config: &c,
+                model: &model,
+                hover: None,
+                pressed: None,
+            };
+            let hit = v
+                .lab(780., 560.)
+                .hit(80. + 364. * (i % 2) as f32, 400. + 76. * (i / 2) as f32);
+            assert_eq!(hit, Some(Action::Toggle(i)));
+            model.activate(hit.unwrap(), &c.theme);
+            assert!(model.open[i]);
+            let v = View {
+                config: &c,
+                model: &model,
+                hover: None,
+                pressed: None,
+            };
+            let close = v.preview(i, w as f32, h as f32).hit(w as f32 - 30., 27.);
+            assert_eq!(close, hit);
+            model.activate(close.unwrap(), &c.theme);
+            assert!(!model.open[i]);
+        }
+    }
+    #[test]
     fn invalid() {
         let theme = include_str!("../tests/defaults/theme.toml");
         let bar = include_str!("../tests/defaults/bar.toml");
@@ -449,7 +732,7 @@ mod tests {
             hover: None,
             pressed: None,
         };
-        assert_eq!(v.lab(780., 480.).hit(120., 315.), Some(Action::Round));
+        assert_eq!(v.lab(780., 560.).hit(120., 315.), Some(Action::Round));
         assert_eq!(v.bar(1920., 38.).hit(0., 0.), None);
         m.activate(Action::Round, &c.theme);
         assert!(m.round);

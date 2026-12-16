@@ -64,3 +64,8 @@ Letters identify files in SOURCE.md. Numbers after the letter in the source colu
 | Output lifecycle | Compiled Wayland path | Live M1–M4 and no-output soak |
 
 All earlier parity gates remain open. See README.md for live checks.
+
+## Rev 0.1-dev2
+- Dev1 field report from user — correct placement and working live configuration, windows under the bar, workspace spacing too wide, sample clicks logged without an obvious visual change.
+- Dev2 compiled with the locked dependencies. Five nonvisual tests passed, including all four switches and preview close buttons. One Mesa EGL readback test passed for all six views with over 1,000 changed pixels per interactive sample.
+- Pending on Hyprland — check the visible changes, separate preview lifetimes, reservation on both displays, config reload, scale and monitor events. No desktop actions wired.
