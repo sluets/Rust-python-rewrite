@@ -6,7 +6,7 @@ gap = 5
 # Gaps between workspace buttons and extra padding on each side of labels
 workspace_gap = 1
 workspace_padding = 0
-module_padding = 2
+module_padding = 0
 edge_padding = 10
 # Set false to preserve dev1's overlay behavior.
 reserve_space = true

@@ -74,3 +74,7 @@ All earlier parity gates remain open. See README.md for live checks.
 - Dev2 field report — user liked the mock views and reported about 50 MB of memory usage. Measurement method and workload unspecified. Square and Alpha still showed no visible change. Search intentionally inactive.
 - Nine tests passed for configuration inheritance, invalid edits, zero-duration animation, editor saves, mock controls, module order, grid and pointer layout. A separate surfaceless Mesa readback test passed with six views and before/after playground samples.
 - Pending on Arch — verify editor reload across seven files, layer placement and transitions, visible playground updates, fractional scaling, multiple outputs, Intel/AMD memory and idle cost. Dev2 remains the fallback.
+
+## Rev 0.1-dev3a
+- All four previews hide × by default. Tests cover absent labels and hit targets plus enabled close actions. Ten unit tests and the separate Mesa offscreen readback passed.
+- Check live on Hyprland by toggling show_close in one preview, then closing a focused normal window with Super+C and the notification overlay with its playground switch.

@@ -106,6 +106,8 @@ pub struct Layout {
     pub padding: u32,
     pub gap: u32,
     pub title: bool,
+    #[serde(default)]
+    pub show_close: bool,
     pub position: Position,
     pub margin: u32,
     pub item_width: u32,
@@ -555,7 +557,7 @@ impl View<'_> {
         if l.title {
             s.label(
                 r(0., 0., width, 28.),
-                "S H E L L   /   0.1-dev3",
+                "S H E L L   /   0.1-dev3a",
                 size * 0.88,
                 t.accent,
             );
@@ -698,7 +700,7 @@ impl View<'_> {
         };
         let head = if l.title {
             40. + g
-        } else if i == 1 || i == 3 {
+        } else if l.show_close && (i == 1 || i == 3) {
             28. + g
         } else {
             0.
@@ -706,7 +708,7 @@ impl View<'_> {
         let (width, height) = match i {
             0 => (a, search + rows as f32 * (b + g)),
             1 => (cols as f32 * (a + g) - g, rows as f32 * (b + g) - g),
-            2 => (art + a + 36., b),
+            2 => (art + a + if l.show_close { 36. } else { 0. }, b),
             _ => (3. * a + 2. * g, b),
         };
         let canvas = Canvas::new(l, w, h, width, height + head);
@@ -720,7 +722,7 @@ impl View<'_> {
         let accent = t.accent;
         if l.title {
             s.label(
-                canvas.rect(15., 0., width - 48., 40.),
+                canvas.rect(0., 0., if l.show_close { width - 48. } else { width }, 40.),
                 NAMES[i],
                 size * 1.16,
                 fg,
@@ -738,7 +740,7 @@ impl View<'_> {
         };
         match i {
             0 => {
-                let field = r(0., 0., a - 44., search);
+                let field = r(0., 0., if l.show_close { a - 44. } else { a }, search);
                 s.shape(field, panel, panel, radius);
                 s.label(field, "Search applications…", size, muted);
                 for (j, (app, kind)) in [
@@ -851,18 +853,20 @@ impl View<'_> {
                 }
             }
         }
-        let close = Rect(w - 49., 7., 40., 40.);
-        s.hits.push((close, Action::Toggle(i)));
-        s.label(
-            close,
-            "×",
-            t.size as f32 * 1.35,
-            if self.hover == Some(Action::Toggle(i)) {
-                t.hot()
-            } else {
-                fg
-            },
-        );
+        if l.show_close {
+            let close = Rect(w - 49., 7., 40., 40.);
+            s.hits.push((close, Action::Toggle(i)));
+            s.label(
+                close,
+                "×",
+                t.size as f32 * 1.35,
+                if self.hover == Some(Action::Toggle(i)) {
+                    t.hot()
+                } else {
+                    fg
+                },
+            );
+        }
         s
     }
 }
@@ -889,8 +893,33 @@ mod tests {
         }
     }
     #[test]
-    fn switches_and_close() {
+    fn hidden_close_has_no_label_or_hit_area() {
         let c = Config::fixture();
+        let model = Model::default();
+        let view = View {
+            config: &c,
+            model: &model,
+            hover: None,
+            pressed: None,
+        };
+        for (i, (layout, _)) in c.views.iter().take(4).enumerate() {
+            let (w, h) = layout.dimensions();
+            let scene = view.preview(i, w as f32, h as f32);
+            assert!(!scene.hits.iter().any(|(_, a)| *a == Action::Toggle(i)));
+            assert!(
+                !scene
+                    .paint
+                    .iter()
+                    .any(|p| matches!(p,Paint::Label(_,s,_,_) if s=="×"))
+            );
+        }
+    }
+    #[test]
+    fn switches_and_close() {
+        let mut c = Config::fixture();
+        for (layout, _) in c.views.iter_mut().take(4) {
+            layout.show_close = true;
+        }
         let mut model = Model::default();
         for (i, (l, _)) in c.views.iter().take(4).enumerate() {
             let (w, h) = l.dimensions();
@@ -1004,7 +1033,7 @@ mod configuration_tests {
         };
         for (w, h) in [(820., 384.), (350., 250.), (1300., 800.)] {
             let scene = v.preview(1, w, h);
-            assert_eq!(scene.hits.len(), 10);
+            assert_eq!(scene.hits.len(), 9);
             for (r, a) in &scene.hits {
                 assert_eq!(scene.hit(r.0 + r.2 / 2., r.1 + r.3 / 2.), Some(*a));
             }
