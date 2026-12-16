@@ -1,10 +1,10 @@
 # Logical pixels. See README.md for placement and sizing.
-width = 320
-height = 100
+width = 356
+height = 118
 position = "top-right"
 margin = 20
-padding = 0
-gap = 0
+padding = 16
+gap = 10
 title = false
 show_close = false
 item_width = 208

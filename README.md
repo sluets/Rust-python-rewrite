@@ -1,8 +1,12 @@
-# Shell Lab · Rev 0.1-dev4c
+# Shell Lab · Rev 0.1-dev6
 
 Native GUI experiment for Arch Linux and Hyprland. Everything on the bar is simulated, including power, volume and time. There are no commands behind the buttons, production sockets, D-Bus services, installation steps or Hyprland edits. You can keep the Python shell running. Two reserving bars can stack.
 
 WiFi, BT and volume show hover and press feedback only. Their future targets are nmtui, Blueman and pavucontrol. This build launches nothing and tracks no utility windows.
+
+## Dev6 scope
+
+This release adds keyboard and pointer interaction to the launcher. All seven dev5 TOML files work unchanged. Keep the old folder intact for rollback. See [the checklist](REV_0.1_CHECKLIST.md) and [architecture](ARCHITECTURE.md). Use [the evidence ledger](FEATURES.md) for comparison details. Historical links and original Python references are available in the separate project packet.
 
 ## First run
 
@@ -17,6 +21,7 @@ The playground is a normal xdg toplevel. Hyprland may tile it. Close it with you
 
 | Command | Purpose |
 |---|---|
+| ./run.sh --app launcher | Open only the mock launcher and exit on dismissal |
 | ./run.sh --app playground | Just the playground |
 | ./run.sh --app bar | Just the bars |
 | ./test.sh | Formatting, check, strict Clippy, release tests and release build |
@@ -27,13 +32,24 @@ The scripts resolve their own directory. run.sh builds only if the binary is abs
 
 ## Dependencies
 
-Use rustup with 1.90.0, rustfmt and Clippy, a linker (Arch base-devel), pkgconf, wayland with wayland-client and wayland-egl, libffi, libglvnd with EGL, Mesa and a working GLES 3 driver. Install fonts separately if needed. JetBrains Mono matches the Python CSS. Cosmic Text uses system fallback. The protocol crates supply XML bindings. No GTK, Qt, Vulkan, Quickshell, xkbcommon or COSMIC session needed.
+Use rustup with 1.90.0, rustfmt and Clippy, a linker (Arch base-devel), pkgconf, wayland with wayland-client and wayland-egl, libffi, libglvnd with EGL, Mesa and a working GLES 3 driver. Install fonts separately if needed. JetBrains Mono matches the Python CSS. Cosmic Text uses system fallback. The protocol crates supply XML bindings. No GTK, Qt, Vulkan, Quickshell or COSMIC session needed. Dev6 links the system libxkbcommon.so.0 (Arch package libxkbcommon). The keyboard test reads the US layout from xkeyboard-config. No new Rust crates.
 
 Cargo.lock is authoritative. The system backend of wayland-client 0.31.15 supplies the native handles to EGL. wayland-protocols 0.32.13 includes staging fractional scaling and cursor shape with its tablet protocol dependency. wayland-protocols-wlr 0.3.12 supplies layer-shell. Direct EGL and wayland-egl bindings cover a small API. glow 0.16.0 loads GLES entry points, cosmic-text 0.14.2 shapes and rasterizes, serde and toml 0.8 handle configuration. Linux poll and inotify use libc. No shell IPC in this build.
 
 ## Try the GUI
 
-The four switches open previews. You can also use PWR on the bar. Click a row or tile to change selection. The search field is illustrative, the thumbnails are generated and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. The notification remains open for layout work. Make sure the terminal prints Shell Lab 0.1.0-dev4c.
+The four switches open previews. You can also use PWR on the bar. The launcher logs a simulated choice and closes. Wallpaper thumbnails are generated and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. The notification remains open for layout work. Make sure the terminal prints Shell Lab 0.1.0-dev6.
+
+### Launcher check
+
+Run `./run.sh --app launcher` for a single test, or use the Launcher switch in the demo to reopen repeatedly. The mock catalog contains 50 entries. It never scans the desktop or runs a command. The first six entries match dev5.
+
+- Type once the window has keyboard focus. Try `fire`, Down, Enter. Expect `mock launch: Firefox Nightly` in the terminal. A click on the same result uses the same ID. Escape cancels. Reopening starts with an empty query.
+- Use Left, Right, Home, End, Backspace and Delete for editing. Ctrl+A selects the full field. Ctrl+U clears it. Search is a case-insensitive name substring. With no matches, Enter leaves the launcher open.
+- Hold Up or Down to repeat at the compositor rate. Page Up and Page Down move by the configured number of rows. Scroll the wheel and verify that selection stays visible. With the pointer parked over a result, type or move by keyboard. Mouse selection resumes on motion. Change launcher.toml rows from 6 to 3 and back during a search.
+- Move focus away while holding a key. Repeat must stop. Return and verify that the query survives. The normal window relies on compositor focus. In layer mode the launcher requests on-demand keyboard focus with layer-shell v4 and may require a click. Use position = "window" for older layer-shell implementations. Other keyboard-focused previews accept Escape.
+- The field uses a steady caret and a 512-byte limit. Editing moves by Unicode scalar, with basic left-to-right caret positioning. Full bidirectional caret layout, mouse caret placement, partial selection, compose sequences, IME, clipboard and accessibility remain open. Wheel input accumulates vertical axis units into row steps. Check sensitivity with your mouse or touchpad.
+
 
 ## Live configuration
 
@@ -100,18 +116,18 @@ Click anywhere on Square and Alpha. Look for selected borders, a circle, reverse
 
 src/main.rs owns the Wayland registry, configure acknowledgments, frame pacing, resizing and pointer dispatch. Each output global gets its own bar. Removed outputs drop their native window before the role and wl_surface. A closed bar stays retired until that output global is replaced. Fractional scale plus viewporter take precedence over integer buffer scaling. src/events.rs waits on the Wayland and inotify fds with no polling timer at idle.
 
-src/ui.rs builds paint commands and hit regions from the shared model. A flexible row arranges bar modules. The playground scales a three-card layout to the window. src/render.rs batches triangles and clips glyph quads to widget boundaries. A 128-entry shaping cache and one 1024×1024 RGBA8 glyph atlas serve all windows. On atlas exhaustion, pending geometry is submitted before reuse. Coverage and color glyphs share storage with separate shader paths. GLSL uses premultiplied alpha, distance-based edges and vertical gradients.
+src/ui.rs routes read-only snapshots to the views in src/ui/. The mock provider owns the data and handles actions. Shared widgets produce paint commands and hit regions. A flexible row arranges bar modules. The playground scales a three-card layout to the window. src/render.rs batches triangles and clips glyph quads to widget boundaries. A 128-entry shaping cache and one 1024×1024 RGBA8 glyph atlas serve all windows. On atlas exhaustion, pending geometry is submitted before reuse. Coverage and color glyphs share storage with separate shader paths. GLSL uses premultiplied alpha, distance-based edges and vertical gradients.
 
 Unsafe calls are confined to egl.rs, render.rs and events.rs. All EGL/GL operations are single-threaded. The connection outlives the display, each native window retains its display, and the shared context is current before drawing. GPU objects live until context destruction. A fatal EGL error stops the demo. Known software renderers are rejected by name unless explicitly allowed. Check the reported driver yourself.
 
 ## Validation and limitations
 
-The locked release built on Debian x86_64 with Rust 1.90.0. ldd confirmed libwayland-client, libwayland-egl and libEGL. Sixteen automated tests and one explicit offscreen test passed. See FEATURES.md and docs/captures for actual Mesa llvmpipe GLES 3.2 output with fallback fonts. The build environment had no target GPU or live Hyprland session. Unit tests check configuration, hit regions and close actions. Offscreen readback checks both sample changes using deterministic fixtures in tests/defaults. Verify compositor events, redraw, closing, scaling and reservation on Arch.
+The locked release built on Debian x86_64 with Rust 1.90.0. ldd confirmed libwayland-client, libwayland-egl and libEGL. Twenty-nine automated tests and one explicit offscreen test passed. See FEATURES.md and docs/captures for actual Mesa llvmpipe GLES 3.2 output with fallback fonts. The build environment had no target GPU or live Hyprland session. Unit tests check configuration, hit regions and close actions. Offscreen readback checks both sample changes using deterministic fixtures in tests/defaults. Verify compositor events, redraw, closing, scaling and reservation on Arch.
 
 1. Start on the Intel laptop first. Confirm Intel graphics in stderr, crisp small text, aligned clicks, idle CPU and smooth radius transitions. Check the display at native scale and your usual fractional setting.
 2. Repeat on the Radeon desktop. Inspect `hyprctl layers` for exactly one shell-lab-dev3 per enabled monitor. Confirm tiled windows stop below the bar. Toggle reserve_space to compare the work area. Change the module order and height live.
 3. Disconnect and reconnect each display. Check both-off recovery separately. Compare idle CPU, RSS and PSS under matched conditions. No performance targets have been certified.
 
-This is the first subset of Rev 0.1. Single-seat mouse input only. No keyboard navigation, full layout tree, image widgets, real app search, wallpaper changes, keyboard focus handling or system services. Narrow layouts clip labels. Extreme font sizes can clip samples. Cursor shape depends on compositor support. Older compositors without preferred scale or fractional protocols have limited scaling support. No GPU reset recovery or overnight validation yet.
+Rev 0.1 remains in development. Single-seat mouse and keyboard. Launcher navigation is implemented. Other widgets still need general focus traversal. No full layout tree, image widgets, real app discovery, wallpaper changes or system services. Narrow layouts clip labels. Extreme font sizes can clip samples. Cursor shape depends on compositor support. Older compositors without preferred scale or fractional protocols have limited scaling support. No GPU reset recovery or overnight validation yet.
 
 The original active planning documents are preserved under docs/rev0b for context. Historical links there refer to the separate baseline archive. Python code and private assets are intentionally excluded.

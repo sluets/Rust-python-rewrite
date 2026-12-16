@@ -1,0 +1,23 @@
+# Dependency and build policy
+
+## Dev6 build
+
+The Rust archive contains the authoritative Cargo.lock and rust-toolchain.toml. Direct versions below come from that lockfile.
+
+| Component | Decision |
+|---|---|
+| Rust | 1.90.0, edition 2024, rustfmt and Clippy |
+| Wayland | wayland-client 0.31.15 (system), wayland-protocols 0.32.13 (client and staging), wayland-protocols-wlr 0.3.12 (client) |
+| EGL | Native libEGL and libwayland-egl bindings in src/egl.rs |
+| OpenGL ES | glow 0.16.0 and custom GLSL ES 3.00 |
+| Text | cosmic-text 0.14.2 with shared shaping and atlas caches |
+| Configuration | serde 1.0.230 with derive and toml 0.8.23 |
+| Event waiting and file watching | libc 0.2.191 for polling and Linux inotify |
+| Keyboard | Native libxkbcommon.so.0 via src/keyboard.rs on Linux. xkeyboard-config supplies the test layout |
+| Future decisions | Image dependencies remain open. Evaluate serde_json and zbus for later integration |
+| Unix sockets | Rust std, no Hyprland wrapper, no socket2 direct requirement |
+| GTK/Qt/Quickshell/Vulkan | Excluded |
+
+Prefer compiled-in Rust crates, thin standard API bindings and low-level libraries over desktop-specific frameworks. Keep third-party interfaces behind our own abstractions. Cargo.lock committed, build --release --locked; no unattended dependency updates. Preserve source backup via cargo vendor and generated source replacement config; offline build requires vendored sources/caches, toolchain and native libraries. Do not ship bulky vendor tree in every revision unless requested. Review licenses and security fixes deliberately. Cosmic Text is normally compiled into executable and does not require COSMIC; system fonts, Mesa/EGL, Wayland and any dynamically linked native libraries remain runtime dependencies. Verify actual linkage with ldd/readelf.
+
+See [the dev6 build guide](README.md) for setup and commands. Arch prerequisites include base-devel, rustup, pkgconf, wayland, libffi, libglvnd, Mesa, a GLES 3 driver and fonts. The protocol crates provide XML. Dev6 needs libxkbcommon and the keyboard tests use xkeyboard-config. No new Cargo dependencies. Use ./build.sh, ./test.sh --offscreen and ./run.sh --demo from the extracted Rust folder. First builds can require downloads. Preserve the Python environment. Arch validation on both machines is pending.

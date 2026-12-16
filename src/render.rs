@@ -1,6 +1,6 @@
 //! One GL context and atlas for every surface. The platform makes the context
 //! current before construction and each draw. Context destruction frees GPU objects.
-use crate::{egl, ui::*};
+use crate::{config::Color, egl, layout::Rect, widgets::Paint};
 use cosmic_text::{
     Attrs, Buffer, CacheKey, Family, FontSystem, Metrics, Shaping, SwashCache, SwashContent,
 };
@@ -231,10 +231,20 @@ impl Renderer {
         if r.2 < 1. || r.3 < 1. {
             return;
         }
-        let line = size * 1.25;
         let buffer = self.shape(text, size, font, bold);
+        self.draw_buffer(r, buffer, size, c, None);
+    }
+    fn draw_buffer(
+        &mut self,
+        r: Rect,
+        buffer: Rc<Buffer>,
+        size: f32,
+        c: Color,
+        offset: Option<f32>,
+    ) {
+        let line = size * 1.25;
         for run in buffer.layout_runs() {
-            let x = (r.0 + ((r.2 - run.line_w) * 0.5).max(0.)).round();
+            let x = (r.0 + offset.unwrap_or_else(|| ((r.2 - run.line_w) * 0.5).max(0.))).round();
             let y = (r.1 + (r.3 - line) * 0.5 + run.line_y).round();
             for item in run.glyphs {
                 let ph = item.physical((x, y), 1.);
@@ -259,7 +269,7 @@ impl Renderer {
             }
         }
     }
-    pub fn draw(&mut self, scene: &Scene, w: i32, h: i32, scale: f32, font: &str) {
+    pub fn draw(&mut self, commands: &[Paint], w: i32, h: i32, scale: f32, font: &str) {
         unsafe {
             let g = &self.gl;
             g.viewport(0, 0, w, h);
@@ -268,7 +278,7 @@ impl Renderer {
             g.uniform_2_f32(Some(&self.screen), w as f32, h as f32);
         }
         let physical = |r: Rect| Rect(r.0 * scale, r.1 * scale, r.2 * scale, r.3 * scale);
-        for p in &scene.paint {
+        for p in commands {
             match p {
                 // Negative kind selects a solid fill with two stroke colors.
                 Paint::GradientFrame(r, fill, radius, border, g) => self.quad(
@@ -291,6 +301,39 @@ impl Renderer {
                 Paint::Bracket(r, text, size, c, f, bold) => {
                     self.text(physical(*r), text, size * scale, f, *c, *bold)
                 }
+                Paint::Input(bounds, text, caret, size, color, cursor, all) => {
+                    let r = physical(*bounds);
+                    let size = size * scale;
+                    let width = scale.max(1.);
+                    let advance = if *caret == 0 {
+                        0.
+                    } else {
+                        self.measure(&text[..*caret], size, font, false)
+                    };
+                    let shift = (advance + width - r.2).max(0.);
+                    let buffer = self.shape(text, size, font, false);
+                    let height = (size * 1.15).min(r.3);
+                    let y = r.1 + (r.3 - height) * 0.5;
+                    if *all {
+                        let mut tint = *cursor;
+                        tint[3] *= 0.30;
+                        self.quad(
+                            Rect(r.0, y, advance.min(r.2), height),
+                            Rect::default(),
+                            [0.; 4],
+                            [tint; 3],
+                        );
+                    }
+                    self.draw_buffer(r, buffer, size, *color, Some(-shift));
+                    if cursor[3] > 0. {
+                        self.quad(
+                            Rect((r.0 + advance - shift).round(), y, width, height),
+                            Rect::default(),
+                            [0.; 4],
+                            [*cursor; 3],
+                        );
+                    }
+                }
                 Paint::Label(r, text, size, c) => {
                     self.text(physical(*r), text, size * scale, font, *c, false)
                 }
@@ -302,6 +345,7 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{config::Config, mock::MockProvider, state::Action, ui::View};
     #[test]
     #[ignore = "requires Mesa surfaceless EGL"]
     fn pixels() {
@@ -310,27 +354,55 @@ mod tests {
         win.current(1440, 560);
         let mut renderer = Renderer::new(true);
         let cfg = Config::fixture();
-        let model = Model::default();
+        let model = MockProvider::default();
         let view = View {
             config: &cfg,
-            model: &model,
+            model: model.snapshot(),
             hover: None,
             pressed: None,
         };
-        let mut changed = Model::default();
-        changed.activate(Action::Round, &cfg.theme);
-        changed.activate(Action::Fade, &cfg.theme);
-        changed.start = std::time::Instant::now() - std::time::Duration::from_secs(3);
+        let mut changed = MockProvider::default();
+        changed.activate(Action::Round, cfg.theme.animation_ms);
+        changed.activate(Action::Fade, cfg.theme.animation_ms);
+        changed.settle();
         let after = View {
-            model: &changed,
+            model: changed.snapshot(),
             ..view
         };
         let mut vertical = Config::fixture();
         vertical.theme.border_gradient.as_mut().unwrap().angle = 90;
+        let mut launcher = MockProvider::default();
+        launcher.activate(Action::Toggle(0), 0);
+        launcher.focus_search(true);
+        for ch in "fire".chars() {
+            launcher.search_key(crate::input::Key::Text(ch), 6);
+        }
+        launcher.search_key(crate::input::Key::Down, 6);
+        let filtered = View {
+            model: launcher.snapshot(),
+            ..view
+        }
+        .preview(0, 460., 400.);
+        launcher.search_key(crate::input::Key::Text('z'), 6);
+        let empty = View {
+            model: launcher.snapshot(),
+            ..view
+        }
+        .preview(0, 460., 400.);
+        launcher.search_key(crate::input::Key::Clear, 6);
+        launcher.search_key(crate::input::Key::PageDown, 6);
+        let scrolled = View {
+            model: launcher.snapshot(),
+            ..view
+        }
+        .preview(0, 460., 400.);
         let mut baseline = vec![];
         for (name, w, h, scene) in [
             ("lab", 780, 560, view.lab(780., 560.)),
             ("after", 780, 560, after.lab(780., 560.)),
+            ("filtered", 460, 400, filtered),
+            ("empty", 460, 400, empty),
+            ("scrolled", 460, 400, scrolled),
             ("launcher", 460, 400, view.preview(0, 460., 400.)),
             ("wallpaper", 820, 384, view.preview(1, 820., 384.)),
             ("notifications", 356, 118, view.preview(2, 356., 118.)),
@@ -362,7 +434,7 @@ mod tests {
                 .bar(1440., 38., |s, z, f, b| renderer.measure(s, z, f, b)),
             ),
         ] {
-            renderer.draw(&scene, w, h, 1., &cfg.theme.font);
+            renderer.draw(&scene.paint, w, h, 1., &cfg.theme.font);
             let mut bytes = vec![0; (w * h * 4) as usize];
             unsafe {
                 renderer.gl.read_pixels(
@@ -403,7 +475,7 @@ mod tests {
             assert!(bytes.chunks_exact(4).filter(|p| p[0] > 200).count() > 100);
             assert!(renderer.atlas.len() > 10);
             let sizes = (renderer.atlas.len(), renderer.labels.len());
-            renderer.draw(&scene, w, h, 1., &cfg.theme.font);
+            renderer.draw(&scene.paint, w, h, 1., &cfg.theme.font);
             assert_eq!(sizes, (renderer.atlas.len(), renderer.labels.len()));
             if let Ok(dir) = std::env::var("CAPTURE") {
                 std::fs::write(format!("{dir}/{name}.rgba"), bytes).unwrap()

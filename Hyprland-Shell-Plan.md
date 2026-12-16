@@ -1,5 +1,7 @@
-# Hyprland shell | Rev 0b project plan
+# Hyprland shell | Rev 0.1 project plan
 16 December 2026 • Arch Linux • Hyprland 0.55.4+ Lua
+
+Current source — 0.1-dev6. Visual baseline — 0.1-dev4c. See [the checklist](REV_0.1_CHECKLIST.md) before work on the next revision.
 
 ## Goal
 Build a lightweight native Rust desktop shell with a custom GPU-rendered GUI. Design and refine the visual experience first, with simulated data and real GUI interaction. Preserve the existing Python suite until functional parity and stability are proven. Development time and difficulty are not reasons to compromise the GUI foundation.
@@ -8,7 +10,7 @@ Build a lightweight native Rust desktop shell with a custom GPU-rendered GUI. De
 Rust, native Wayland, EGL, OpenGL ES 3.0, custom GLSL, Cosmic Text, our own scene graph/layout/widgets/animation/theme engine, runtime TOML configuration. No GTK, Qt, Quickshell, Vulkan or COSMIC desktop dependency. Use established low-level libraries for standardized interfaces; own Hyprland-specific IPC using std Unix sockets. Keep system integrations separate from GUI. Delegate placement, outer decoration, blur, shadows and window animations to Hyprland rules where supported; use native layer-shell for bar positioning/reservation. Do not edit user rules automatically.
 
 ## GUI-first workflow
-Rev 0.1 is a real native GUI proof of concept for all agreed shell views, using fake data only. See REV_0.1.md for scope. Iterate on appearance, interaction, layout, scaling, typography and rendering quality before wiring real services. Retain mock mode permanently. Test with the Python shell running, using separate identifiers, no exclusive reservation by default and no ownership of production services. Local scripts build/run from the extracted folder without sudo or installation.
+Rev 0.1 is a real native GUI proof of concept for all agreed shell views, using fake data only. See REV_0.1.md for scope. Iterate on appearance, interaction, layout, scaling, typography and rendering quality before wiring real services. Retain mock mode permanently. Test with the Python shell running, using separate identifiers, reserve_space = false for overlay testing alongside the Python bar (dev4c ships with reservation enabled) and no ownership of production services. Local scripts build/run from the extracted folder without sudo or installation.
 
 ## Later functional scope
 Retain the historical parity ledger and launcher acceptance requirements. Implement shared monitor/workspace/window state and direct Hyprland IPC after GUI approval. Preserve wallpaper picker's move-existing-window-to-current-workspace and focus behavior, generalize it to the launcher, and avoid duplicate application windows when that policy applies. Restore MPRIS, notifications, clock, external shortcuts and power actions, then add tray support. Confirm notification replacement and no backlog with zero outputs. Preserve launcher search, keyboard navigation, desktop entries and Terminal=true handling through kitty; planned enhancements include favorites/hiding, recent/frequent ranking, direct HTTP(S) URLs, read-only Firefox bookmarks and local SQLite usage tracking. Preserve per-output wallpaper choices and bad-image recovery; exact wallpaper backend and transition policy to be confirmed later. Calculator/color picker remain optional until source/scope confirmed.

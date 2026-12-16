@@ -1,7 +1,19 @@
+mod config;
 mod egl;
 mod events;
+mod input;
+mod keyboard;
+mod layout;
+use input::Key;
+mod mock;
 mod render;
+mod state;
 mod ui;
+mod widgets;
+use config::{Bar, Config, FILES, Layout, Position};
+use mock::MockProvider;
+use state::Action;
+use widgets::Scene;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -11,7 +23,8 @@ use ui::*;
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop,
     protocol::{
-        wl_callback, wl_compositor, wl_output, wl_pointer, wl_registry, wl_seat, wl_surface,
+        wl_callback, wl_compositor, wl_keyboard, wl_output, wl_pointer, wl_registry, wl_seat,
+        wl_surface,
     },
 };
 use wayland_protocols::{
@@ -105,6 +118,8 @@ struct Globals {
     cursors: Option<cursors::WpCursorShapeManagerV1>,
     cursor: Option<cursor::WpCursorShapeDeviceV1>,
     pointer: Option<wl_pointer::WlPointer>,
+    keyboard: Option<wl_keyboard::WlKeyboard>,
+    seat: Option<(u32, wl_seat::WlSeat)>,
 }
 struct App {
     surfaces: HashMap<Id, Surface>,
@@ -112,12 +127,24 @@ struct App {
     display: Rc<egl::Display>,
     renderer: Option<render::Renderer>,
     config: Config,
-    model: Model,
+    model: MockProvider,
     pointer_xy: (f32, f32),
     focus: Option<Id>,
+    keyboard_focus: Option<Id>,
+    keyboard: keyboard::Keyboard,
+    launcher_only: bool,
+    suppress_hover: bool,
+    wheel: f64,
     bars: bool,
     software: bool,
     quit: bool,
+}
+fn surface_kind(id: Id) -> SurfaceKind {
+    match id {
+        0 => SurfaceKind::Lab,
+        PREVIEW.. => SurfaceKind::Preview((id - PREVIEW) as usize),
+        _ => SurfaceKind::Bar,
+    }
 }
 impl App {
     fn create(&mut self, id: Id, q: &Q) {
@@ -138,6 +165,9 @@ impl App {
                 id,
             );
             overlay_geometry(&b, layout);
+            if index == 0 && b.version() >= 4 {
+                b.set_keyboard_interactivity(layer::KeyboardInteractivity::OnDemand);
+            }
             let (w, h) = layout.dimensions();
             (Role::Overlay(b), w, h)
         } else if id == 0 || id >= PREVIEW {
@@ -210,7 +240,7 @@ impl App {
     fn draw(&mut self, q: &Q) {
         for i in 0..4 {
             let id = PREVIEW + i;
-            if self.model.open[i as usize] && self.globals.wm.is_some() {
+            if self.model.snapshot().open[i as usize] && self.globals.wm.is_some() {
                 if !self.surfaces.contains_key(&id) {
                     self.create(id, q)
                 }
@@ -252,21 +282,21 @@ impl App {
                 .get_or_insert_with(|| render::Renderer::new(self.software));
             let view = View {
                 config: &self.config,
-                model: &self.model,
+                model: self.model.snapshot(),
                 hover: s.hover,
                 pressed: s.pressed,
             };
             let size = (s.width as f32, s.height as f32);
-            s.scene = if id == 0 {
-                view.lab(size.0, size.1)
-            } else if id >= PREVIEW {
-                view.preview((id - PREVIEW) as usize, size.0, size.1)
-            } else {
-                view.bar(size.0, size.1, |s, z, f, b| renderer.measure(s, z, f, b))
+            let surface = surface_kind(id);
+            let mut build = |v: View<'_>| {
+                surface.build(&v, size, |text, size, font, bold| {
+                    renderer.measure(text, size, font, bold)
+                })
             };
+            s.scene = build(view);
             // A configuration edit or resize can move a target under a stationary pointer.
             let mut rehit = false;
-            if self.focus == Some(id) {
+            if self.focus == Some(id) && !(id == PREVIEW && self.suppress_hover) {
                 let target = s.scene.hit(self.pointer_xy.0, self.pointer_xy.1);
                 rehit = s.hover != target;
                 s.hover = target;
@@ -276,28 +306,16 @@ impl App {
                     hover: s.hover,
                     ..view
                 };
-                s.scene = if id == 0 {
-                    updated.lab(size.0, size.1)
-                } else if id >= PREVIEW {
-                    updated.preview((id - PREVIEW) as usize, size.0, size.1)
-                } else {
-                    updated.bar(size.0, size.1, |s, z, f, b| renderer.measure(s, z, f, b))
-                };
+                s.scene = build(updated);
             }
-            let theme = if id == 0 {
-                &self.config.views[4].1
-            } else if id >= PREVIEW {
-                &self.config.views[(id - PREVIEW) as usize].1
-            } else {
-                &self.config.theme
-            };
-            renderer.draw(&s.scene, w, h, s.scale, &theme.font);
+            let theme = surface.theme(&self.config);
+            renderer.draw(&s.scene.paint, w, h, s.scale, &theme.font);
             s.wl.damage_buffer(0, 0, w, h);
             if id == 0 && std::env::var_os("SHELL_LAB_TRACE").is_some() {
                 eprintln!(
                     "playground {w}x{h}, animating={} {}",
                     s.scene.animating,
-                    self.model.samples()
+                    self.model.snapshot().samples()
                 );
             }
             // Input always redraws. Only ongoing animation needs a frame callback.
@@ -309,14 +327,79 @@ impl App {
             window.swap();
         }
     }
+    fn rows(&self) -> usize {
+        self.config.views[0].0.rows.unwrap_or(1) as usize
+    }
+    fn set_keyboard_focus(&mut self, id: Option<Id>) {
+        self.keyboard.cancel();
+        self.keyboard_focus = id;
+        self.model.focus_search(id == Some(PREVIEW));
+        if let Some(s) = self.surfaces.get_mut(&PREVIEW) {
+            s.dirty = true;
+        }
+    }
+    fn suppress_launcher_hover(&mut self) {
+        self.suppress_hover = true;
+        if let Some(s) = self.surfaces.get_mut(&PREVIEW) {
+            s.hover = None;
+            s.pressed = None;
+            s.dirty = true;
+        }
+    }
+    fn on_key(&mut self, key: Key) {
+        match self.keyboard_focus {
+            Some(PREVIEW) => {
+                self.suppress_launcher_hover();
+                if let Some(action) = self.model.search_key(key, self.rows()) {
+                    self.dispatch(action);
+                }
+            }
+            Some(id) if id > PREVIEW && key == Key::Escape => {
+                self.dispatch(Action::Close((id - PREVIEW) as usize))
+            }
+            _ => (),
+        }
+    }
+    fn scroll_launcher(&mut self, value: f64) {
+        if self.focus != Some(PREVIEW) || !self.model.snapshot().open[0] {
+            return;
+        }
+        self.wheel += value;
+        let steps = (self.wheel / 10.).trunc();
+        if steps != 0. {
+            self.wheel -= steps * 10.;
+            self.suppress_launcher_hover();
+            self.model.scroll(steps as isize, self.rows());
+        }
+    }
     fn close_preview(&mut self, id: Id) {
-        self.model.open[(id - PREVIEW) as usize] = false;
+        self.dispatch(Action::Close((id - PREVIEW) as usize));
         self.surfaces.remove(&id);
         if self.focus == Some(id) {
             self.focus = None
         }
-        for s in self.surfaces.values_mut() {
-            s.dirty = true
+    }
+    fn dispatch(&mut self, action: Action) {
+        self.model
+            .activate(action, self.config.views[4].1.animation_ms);
+        if !self.model.snapshot().open[0] {
+            if self.keyboard_focus == Some(PREVIEW) {
+                self.set_keyboard_focus(None);
+            }
+            self.suppress_hover = false;
+            self.wheel = 0.;
+            if self.launcher_only {
+                self.quit = true;
+            }
+        }
+        if let Some(id) = self.keyboard_focus
+            && id > PREVIEW
+            && !self.model.snapshot().open[(id - PREVIEW) as usize]
+        {
+            self.set_keyboard_focus(None);
+        }
+        for (&id, s) in &mut self.surfaces {
+            s.dirty |= surface_kind(id).affected_by(action);
         }
     }
     fn reload(&mut self) {
@@ -330,6 +413,9 @@ impl App {
                             != (self.config.views[index].0.position == Position::Window)
                         {
                             let id = PREVIEW + index as u32;
+                            if self.keyboard_focus == Some(id) {
+                                self.set_keyboard_focus(None);
+                            }
                             self.surfaces.remove(&id);
                             if self.focus == Some(id) {
                                 self.focus = None
@@ -358,19 +444,31 @@ impl App {
                     s.dirty = true;
                 }
                 self.config = c;
+                self.model.fit_search(self.rows());
                 eprintln!("Configuration reloaded");
             }
         }
     }
-    fn motion(&mut self, x: f64, y: f64) {
+    fn motion(&mut self, x: f64, y: f64, moved: bool) {
+        let moved = moved && (x as f32, y as f32) != self.pointer_xy;
+        if self.focus == Some(PREVIEW) && self.suppress_hover {
+            if !moved {
+                return;
+            }
+            self.suppress_hover = false;
+        }
         self.pointer_xy = (x as f32, y as f32);
         if let Some(s) = self.focus.and_then(|id| self.surfaces.get_mut(&id)) {
             let next = s.scene.hit(x as f32, y as f32);
+            if moved && let Some(Action::Choose(0, id)) = next {
+                self.model.highlight(id);
+            }
             s.dirty |= next != s.hover;
             s.hover = next;
         }
     }
     fn leave(&mut self) {
+        self.wheel = 0.;
         if let Some(s) = self.focus.take().and_then(|id| self.surfaces.get_mut(&id)) {
             s.hover = None;
             s.pressed = None;
@@ -409,8 +507,8 @@ handler!(wl_registry, WlRegistry, (), |a, r, e, _id, q| {
             }
             "xdg_wm_base" => g.wm = Some(r.bind(name, 1, q, ())),
             "zwlr_layer_shell_v1" => g.shell = Some(r.bind(name, version.min(4), q, ())),
-            "wl_seat" if version >= 5 => {
-                r.bind::<wl_seat::WlSeat, _, _>(name, 5, q, ());
+            "wl_seat" if version >= 5 && g.seat.is_none() => {
+                g.seat = Some((name, r.bind::<wl_seat::WlSeat, _, _>(name, 5, q, ())));
             }
             "wp_viewporter" => g.viewporter = Some(r.bind(name, 1, q, ())),
             "wp_fractional_scale_manager_v1" => g.fractions = Some(r.bind(name, 1, q, ())),
@@ -418,6 +516,24 @@ handler!(wl_registry, WlRegistry, (), |a, r, e, _id, q| {
             _ => (),
         },
         wl_registry::Event::GlobalRemove { name } => {
+            if g.seat.as_ref().is_some_and(|(n, _)| *n == name) {
+                if let Some(k) = g.keyboard.take() {
+                    k.release()
+                }
+                if let Some(c) = g.cursor.take() {
+                    c.destroy()
+                }
+                if let Some(p) = g.pointer.take() {
+                    p.release()
+                }
+                if let Some((_, seat)) = g.seat.take() {
+                    seat.release()
+                }
+                a.leave();
+                a.set_keyboard_focus(None);
+                a.keyboard = Default::default();
+                return;
+            }
             if let Some(out) = g.outputs.remove(&name) {
                 a.surfaces.remove(&name);
                 g.closed.remove(&name);
@@ -557,10 +673,27 @@ handler!(wl_callback, WlCallback, Id, |a, _o, _e, id, _q| {
     }
 });
 handler!(wl_seat, WlSeat, (), |a, seat, e, _id, q| {
+    if !a
+        .globals
+        .seat
+        .as_ref()
+        .is_some_and(|(_, current)| current == seat)
+    {
+        return;
+    }
     if let wl_seat::Event::Capabilities {
         capabilities: WEnum::Value(c),
     } = e
     {
+        if c.contains(wl_seat::Capability::Keyboard) {
+            if a.globals.keyboard.is_none() {
+                a.globals.keyboard = Some(seat.get_keyboard(q, ()));
+            }
+        } else if let Some(k) = a.globals.keyboard.take() {
+            k.release();
+            a.set_keyboard_focus(None);
+            a.keyboard = Default::default();
+        }
         if c.contains(wl_seat::Capability::Pointer) {
             if a.globals.pointer.is_none() {
                 let p = seat.get_pointer(q, ());
@@ -578,7 +711,67 @@ handler!(wl_seat, WlSeat, (), |a, seat, e, _id, q| {
         }
     }
 });
-handler!(wl_pointer, WlPointer, (), |a, _o, e, _id, _q| {
+handler!(wl_keyboard, WlKeyboard, (), |a, k, e, _id, _q| {
+    if a.globals.keyboard.as_ref() != Some(k) {
+        return;
+    }
+    use wl_keyboard::Event;
+    match e {
+        Event::Keymap {
+            format: WEnum::Value(wl_keyboard::KeymapFormat::XkbV1),
+            fd,
+            size,
+        } => a.keyboard.keymap(fd, size),
+        Event::Keymap { .. } => a.keyboard = Default::default(),
+        Event::Enter { surface, .. } => {
+            let id = surface
+                .data::<Id>()
+                .copied()
+                .filter(|id| a.surfaces.get(id).is_some_and(|s| s.wl == surface));
+            a.set_keyboard_focus(id);
+        }
+        Event::Leave { surface, .. } => {
+            if a.keyboard_focus
+                .and_then(|id| a.surfaces.get(&id))
+                .is_some_and(|s| s.wl == surface)
+            {
+                a.set_keyboard_focus(None);
+            }
+        }
+        Event::Modifiers {
+            mods_depressed,
+            mods_latched,
+            mods_locked,
+            group,
+            ..
+        } => a
+            .keyboard
+            .modifiers(mods_depressed, mods_latched, mods_locked, group),
+        Event::RepeatInfo { rate, delay } => a.keyboard.settings(rate, delay),
+        Event::Key {
+            key,
+            state: WEnum::Value(wl_keyboard::KeyState::Released),
+            ..
+        } => a.keyboard.release(key),
+        Event::Key {
+            key,
+            state: WEnum::Value(wl_keyboard::KeyState::Pressed),
+            ..
+        } if a.keyboard_focus.is_some_and(|id| id >= PREVIEW) => {
+            if let Some(event) = a.keyboard.press(key) {
+                if a.keyboard_focus != Some(PREVIEW) {
+                    a.keyboard.cancel();
+                }
+                a.on_key(event);
+            }
+        }
+        _ => (),
+    }
+});
+handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
+    if a.globals.pointer.as_ref() != Some(pointer) {
+        return;
+    }
     match e {
         wl_pointer::Event::Enter {
             serial,
@@ -591,13 +784,18 @@ handler!(wl_pointer, WlPointer, (), |a, _o, e, _id, _q| {
             if let Some(c) = &a.globals.cursor {
                 c.set_shape(serial, cursor::Shape::Default)
             }
-            a.motion(surface_x, surface_y);
+            a.motion(surface_x, surface_y, false);
         }
         wl_pointer::Event::Motion {
             surface_x,
             surface_y,
             ..
-        } => a.motion(surface_x, surface_y),
+        } => a.motion(surface_x, surface_y, true),
+        wl_pointer::Event::Axis {
+            axis: WEnum::Value(wl_pointer::Axis::VerticalScroll),
+            value,
+            ..
+        } => a.scroll_launcher(value),
         wl_pointer::Event::Leave { .. } => a.leave(),
         wl_pointer::Event::Button {
             button: 0x110,
@@ -607,21 +805,15 @@ handler!(wl_pointer, WlPointer, (), |a, _o, e, _id, _q| {
             if let Some(s) = a.focus.and_then(|id| a.surfaces.get_mut(&id)) {
                 s.dirty = true;
                 if state == wl_pointer::ButtonState::Pressed {
+                    if a.focus == Some(PREVIEW) && a.suppress_hover {
+                        a.suppress_hover = false;
+                        s.hover = s.scene.hit(a.pointer_xy.0, a.pointer_xy.1);
+                    }
                     s.pressed = s.hover
                 } else if let Some(action) = s.pressed.take()
                     && Some(action) == s.hover
                 {
-                    a.model.activate(action, &a.config.views[4].1);
-                    // Avoid redrawing unrelated outputs when changing a local sample.
-                    for (&id, s) in &mut a.surfaces {
-                        s.dirty |= match action {
-                            Action::Round | Action::Fade | Action::Reset => id == 0,
-                            Action::Choose(i, _) => id == PREVIEW + i as u32,
-                            Action::Toggle(3) | Action::Power => id < PREVIEW,
-                            Action::Toggle(_) => id == 0,
-                            _ => id > 0 && id < PREVIEW,
-                        }
-                    }
+                    a.dispatch(action);
                 }
             }
         }
@@ -629,24 +821,33 @@ handler!(wl_pointer, WlPointer, (), |a, _o, e, _id, _q| {
     }
 });
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut launcher = false;
     let mut args = std::env::args().skip(1);
     let (mut bars, mut lab, mut software) = (true, true, false);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--demo" => {
+                launcher = false;
                 bars = true;
                 lab = true
             }
             "--app" => match args.next().as_deref() {
+                Some("launcher") => {
+                    launcher = true;
+                    bars = false;
+                    lab = false;
+                }
                 Some("bar") => {
+                    launcher = false;
                     lab = false;
                     bars = true
                 }
                 Some("playground") => {
+                    launcher = false;
                     bars = false;
                     lab = true
                 }
-                _ => return Err("expected bar or playground".into()),
+                _ => return Err("expected bar, launcher or playground".into()),
             },
             "--allow-software" => software = true,
             "--check-config" => {
@@ -656,7 +857,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             "--help" => {
                 println!(
-                    "shell-lab [--demo | --app bar | --app playground] [--allow-software] [--check-config]"
+                    "shell-lab [--demo | --app bar | --app launcher | --app playground] [--allow-software] [--check-config]"
                 );
                 return Ok(());
             }
@@ -676,9 +877,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         display: egl::Display::new(Some(conn.clone())),
         renderer: None,
         config,
-        model: Model::default(),
+        model: MockProvider::default(),
         pointer_xy: (0., 0.),
         focus: None,
+        keyboard_focus: None,
+        keyboard: Default::default(),
+        launcher_only: launcher,
+        suppress_hover: false,
+        wheel: 0.,
         bars,
         software,
         quit: false,
@@ -690,6 +896,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if bars && app.globals.shell.is_none() {
         return Err("layer-shell unavailable. Try --app playground".into());
     }
+    if launcher {
+        if app.globals.wm.is_none() {
+            return Err("xdg-shell required".into());
+        }
+        app.dispatch(Action::Toggle(0));
+    }
     if lab {
         if app.globals.wm.is_none() {
             return Err("xdg-shell required".into());
@@ -698,11 +910,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     loop {
         queue.dispatch_pending(&mut app)?;
+        if let Some(key) = app.keyboard.due() {
+            app.on_key(key);
+        }
         if app.quit {
             break;
         }
         app.draw(&q);
-        if watch.wait(&conn)? {
+        if watch.wait(&conn, app.keyboard.deadline())? {
             app.reload()
         }
     }

@@ -1,5 +1,5 @@
 # Rev 0.1 — GUI proof of concept
-Status: planned, not implemented. Goal: render all agreed views using the final stack, not a temporary toolkit or screenshot. No real desktop actions or service ownership.
+Status — in progress at dev6. See [the living checklist](REV_0.1_CHECKLIST.md) for current evidence and open work. Goal: render all agreed views using the final stack, not a temporary toolkit or screenshot. No real desktop actions or service ownership.
 
 ## Views
 | View | Simulated content and interaction |
@@ -19,9 +19,11 @@ Status: planned, not implemented. Goal: render all agreed views using the final 
 Native Wayland xdg and layer-shell surfaces; EGL and GLES 3.0 hardware rendering; custom shaders; Cosmic Text; shared glyph/image resources; transparency, rounded corners (including per-corner), borders, gradients, clipping, image rendering; row/column/grid/overlay layout with fixed/auto/fill and constraints; pointer, scroll, focus, keyboard navigation and basic editable text; visual hover/press/selected/disabled states; animations; runtime TOML styles and layouts. Support multiple outputs and scaling; validate fractional-scale path on hardware. Do not claim complete IME/accessibility/clipboard support until tested; these need explicit implementation later.
 
 ## Configuration and test interface (proposed)
-config/theme.toml, bar.toml, launcher.toml, wallpaper.toml, clock.toml, power.toml, notifications.toml; shared defaults and per-module overrides. Edits reload without restart/recompile; bad edits preserve last good UI. Demo scenarios: normal, empty, crowded, long text, notification bursts, wallpaper stress, animation stress. Proposed commands: ./build.sh; ./run.sh --demo; ./run.sh --app bar|launcher|wallpaper|clock|power|notifications|playground; --debug-layout, --debug-render, --debug-input. Scripts resolve paths relative to their own folder. Default demo has no reserved bar space or production socket, no launching apps, power operations, wallpaper changes, notification daemon or real media control. No install scripts required.
+config/theme.toml, bar.toml, launcher.toml, wallpaper.toml, clock.toml, power.toml, notifications.toml; shared defaults and per-module overrides. Edits reload without restart/recompile; bad edits preserve last good UI. Demo scenarios: normal, empty, crowded, long text, notification bursts, wallpaper stress, animation stress. Proposed commands: ./build.sh; ./run.sh --demo; ./run.sh --app bar|launcher|wallpaper|clock|power|notifications|playground; --debug-layout, --debug-render, --debug-input. Scripts resolve paths relative to their own folder. The original demo proposed no reserved bar space. The dev4c default reserves space to keep tiled windows clear. Set reserve_space = false to restore overlay behavior. The final default remains open. The demo has no production socket, no launching apps, power operations, wallpaper changes, notification daemon or real media control. No install scripts required.
 
-## Acceptance (all pending)
+## Acceptance criteria
+
+Track individual checks in REV_0.1_CHECKLIST.md. Final acceptance is pending.
 - Build on Arch with locked dependencies and no GUI framework; run from extracted folder without installing shell.
 - Every listed view renders via actual GLES and Cosmic Text, interacts with mock state; verify AMD and Intel hardware paths (no silent software fallback).
 - Live colors, typography, gaps, rounding, dimensions, visibility and module arrangement; invalid file recovery.

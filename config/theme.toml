@@ -15,4 +15,4 @@ animation_ms = 180
 enabled = true
 start = "#fabd2f"
 end = "#83a598"
-angle = 10
+angle = 0

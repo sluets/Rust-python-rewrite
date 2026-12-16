@@ -35,7 +35,11 @@ impl Watch {
             })
         }
     }
-    pub fn wait(&mut self, conn: &Connection) -> Result<bool, Box<dyn std::error::Error>> {
+    pub fn wait(
+        &mut self,
+        conn: &Connection,
+        repeat: Option<Instant>,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
         let Some(guard) = conn.prepare_read() else {
             return Ok(false);
         };
@@ -61,9 +65,14 @@ impl Watch {
                 revents: 0,
             },
         ];
-        let timeout = self.deadline.map_or(-1, |d| {
-            d.saturating_duration_since(Instant::now()).as_millis() as i32 + 1
-        });
+        let timeout = self
+            .deadline
+            .into_iter()
+            .chain(repeat)
+            .min()
+            .map_or(-1, |d| {
+                d.saturating_duration_since(Instant::now()).as_millis() as i32 + 1
+            });
         if unsafe { libc::poll(fds.as_mut_ptr(), 2, timeout) } < 0 {
             let e = io::Error::last_os_error();
             if e.kind() == io::ErrorKind::Interrupted {
