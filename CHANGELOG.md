@@ -50,3 +50,11 @@ Added five per-view layout files, inherited styles, view placement and atomic va
 ## Rev 0.1-dev7 · 2026-12-16
 
 Added asynchronous PNG, WebP, JPEG and SVG decoding, a shared bounded GLES texture cache, 72 wallpaper samples, gallery navigation, configurable launcher icons and notification artwork. Existing TOML remains valid. Desktop actions remain simulated.
+
+## Rev 0.1-dev8 · 2026-12-16
+
+Dev7 laptop review found two wallpaper highlights. Mouse movement and clicks now update the keyboard cursor. A stationary pointer cannot tint a second tile. The new regression test checks the rendered scene after switching inputs and paging. All 33 unit tests and offscreen GLES passed. Live Hyprland retest pending.
+
+Added calendar navigation, media transport and seeking, tray menus and mock volume, six power actions, single dismissal and replayable notification bursts. Added stable configurable identities, floating resize handling and an optional Lua example. No dependency changes.
+
+40 unit tests, one separate offscreen GLES test, strict Clippy, rustfmt, locked release build and eleven TOML files passed. The Lua example produced nine entries against a stub. No live compositor or target GPU was available.

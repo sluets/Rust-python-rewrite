@@ -1,0 +1,16 @@
+width = 400
+height = 358
+position = "bottom-right"
+margin = 20
+padding = 16
+gap = 8
+title = false
+show_close = false
+item_width = 368
+item_height = 326
+app_id = "hyprshell.burst"
+namespace = "hyprshell-burst"
+# window_title = "Preview"
+
+[style]
+# size = 17

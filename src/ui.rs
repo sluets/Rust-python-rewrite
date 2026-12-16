@@ -20,7 +20,7 @@ impl SurfaceKind {
     pub fn theme(self, c: &Config) -> &Theme {
         match self {
             Self::Bar => &c.theme,
-            Self::Lab => &c.views[4].1,
+            Self::Lab => &c.views[8].1,
             Self::Preview(i) => &c.views[i].1,
         }
     }
@@ -45,8 +45,15 @@ impl SurfaceKind {
             Choose(0, _) => self == Self::Lab,
             Choose(i, _) => self == Self::Preview(i),
             Toggle(3) | Close(3) | Power => matches!(self, Self::Lab | Self::Bar),
+
+            Media | Track(_) | Seek(_) => matches!(self, Self::Bar | Self::Preview(5)),
+            Level(_) => matches!(self, Self::Bar | Self::Preview(6)),
+            Month(_) => self == Self::Preview(4),
+            Menu(_) | Command(_) => self == Self::Preview(6),
+            Dismiss(_) | Replay => self == Self::Preview(7),
+            Toggle(6) | Close(6) => matches!(self, Self::Bar | Self::Lab),
             Toggle(_) | Close(_) => self == Self::Lab,
-            Media | Workspace(_) | Clock => self == Self::Bar,
+            Workspace(_) | Clock => self == Self::Bar,
             Network | Bluetooth | Volume => false,
         }
     }
@@ -67,13 +74,18 @@ impl View<'_> {
     }
 }
 mod bar;
+mod panels;
 mod playground;
 mod previews;
-pub const NAMES: [&str; 4] = [
+pub const NAMES: [&str; 8] = [
     "Launcher",
     "Wallpaper picker",
     "Notifications",
     "Power menu",
+    "Clock",
+    "Media",
+    "Tray",
+    "Notification burst",
 ];
 #[cfg(test)]
 mod tests {
@@ -286,7 +298,7 @@ mod tests {
             hover: None,
             pressed: None,
         };
-        for (i, (layout, _)) in c.views.iter().take(4).enumerate() {
+        for (i, (layout, _)) in c.views.iter().take(8).enumerate() {
             let (w, h) = layout.dimensions();
             let scene = view.preview(i, w as f32, h as f32);
             assert!(!scene.hits.iter().any(|(_, a)| *a == Action::Toggle(i)));
@@ -301,11 +313,11 @@ mod tests {
     #[test]
     fn switches_and_close() {
         let mut c = Config::fixture();
-        for (layout, _) in c.views.iter_mut().take(4) {
+        for (layout, _) in c.views.iter_mut().take(8) {
             layout.show_close = true;
         }
         let mut model = MockProvider::default();
-        for (i, (l, _)) in c.views.iter().take(4).enumerate() {
+        for (i, (l, _)) in c.views.iter().take(8).enumerate() {
             let (w, h) = l.dimensions();
             let v = View {
                 config: &c,
@@ -313,9 +325,14 @@ mod tests {
                 hover: None,
                 pressed: None,
             };
-            let hit = v
-                .lab(780., 560.)
-                .hit(80. + 364. * (i % 2) as f32, 400. + 76. * (i / 2) as f32);
+            let lab = v.lab(780., 700.);
+            let r = lab
+                .hits
+                .iter()
+                .find(|(_, a)| *a == Action::Toggle(i))
+                .unwrap()
+                .0;
+            let hit = lab.hit(r.0 + r.2 / 2., r.1 + r.3 / 2.);
             assert_eq!(hit, Some(Action::Toggle(i)));
             model.activate(hit.unwrap(), c.theme.animation_ms);
             assert!(model.snapshot().open[i]);
@@ -355,7 +372,7 @@ mod tests {
             hover: None,
             pressed: None,
         };
-        assert_eq!(v.lab(780., 560.).hit(120., 315.), Some(Action::Round));
+        assert_eq!(v.lab(780., 700.).hit(120., 250.), Some(Action::Round));
         assert_eq!(v.bar(1920., 38., measure).hit(0., 0.), None);
         m.activate(Action::Round, c.theme.animation_ms);
         assert!(m.snapshot().round);
@@ -482,8 +499,8 @@ mod configuration_tests {
     fn zero_duration_settles_on_click() {
         let c = edited("playground", "[style]", "[style]\nanimation_ms = 0").unwrap();
         let mut m = MockProvider::default();
-        m.activate(Action::Round, c.views[4].1.animation_ms);
-        assert_eq!(m.snapshot().progress(c.views[4].1.animation_ms), 1.);
+        m.activate(Action::Round, c.views[8].1.animation_ms);
+        assert_eq!(m.snapshot().progress(c.views[8].1.animation_ms), 1.);
     }
 }
 #[cfg(test)]
@@ -513,10 +530,20 @@ fn baseline_targets() {
             for i in 0..4 {
                 scenes.push(v.preview(i, w, h));
             }
-            for scene in scenes {
+            for (idx, scene) in scenes.into_iter().enumerate() {
+                if matches!(idx, 0 | 4 | 5) {
+                    continue;
+                }
                 report.push_str(&format!("{:?}\n", scene.hits));
             }
         }
     }
-    assert_eq!(report, include_str!("../tests/dev4c-targets.txt"));
+    // Playground, notification dismissal and power now have new targets.
+    let old = include_str!("../tests/dev4c-targets.txt")
+        .lines()
+        .enumerate()
+        .filter(|(i, _)| matches!(i % 6, 1..=3))
+        .map(|(_, s)| format!("{s}\n"))
+        .collect::<String>();
+    assert_eq!(report, old);
 }

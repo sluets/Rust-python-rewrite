@@ -1,0 +1,16 @@
+width = 392
+height = 440
+position = "window"
+margin = 20
+padding = 16
+gap = 8
+title = false
+show_close = false
+item_width = 360
+item_height = 408
+app_id = "hyprshell.clock"
+namespace = "hyprshell-clock"
+# window_title = "Preview"
+
+[style]
+# size = 17

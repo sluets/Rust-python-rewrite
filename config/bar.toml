@@ -1,5 +1,5 @@
 # Omit a group to hide it. "space" absorbs remaining width.
-modules = ["workspaces", "media", "space", "network", "bluetooth", "volume", "clock", "power"]
+modules = ["workspaces", "media", "space", "tray", "network", "bluetooth", "volume", "clock", "power"]
 height = 38
 margin = 8
 gap = 2

@@ -1,0 +1,16 @@
+width = 396
+height = 296
+position = "window"
+margin = 20
+padding = 16
+gap = 8
+title = false
+show_close = false
+item_width = 364
+item_height = 264
+app_id = "hyprshell.tray"
+namespace = "hyprshell-tray"
+# window_title = "Preview"
+
+[style]
+# size = 17

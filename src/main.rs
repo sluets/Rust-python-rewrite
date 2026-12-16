@@ -47,7 +47,7 @@ type Q = QueueHandle<App>;
 type Id = u32; // Registry global name for each output. Zero is the playground.
 // Keep the four mock surfaces separate from compositor output names.
 const WALL: Id = PREVIEW + 1;
-const PREVIEW: Id = u32::MAX - 3;
+const PREVIEW: Id = u32::MAX - 7;
 enum Role {
     Overlay(layer::ZwlrLayerSurfaceV1),
     Lab(xdg_surface::XdgSurface, xdg_toplevel::XdgToplevel),
@@ -62,6 +62,7 @@ struct Surface {
     width: i32,
     height: i32,
     scale: f32,
+    managed: bool,
     ready: bool,
     dirty: bool,
     pending: bool,
@@ -163,12 +164,15 @@ impl App {
                 &wl,
                 None,
                 layers::Layer::Overlay,
-                format!("shell-lab-dev3-{}", FILES[index]),
+                layout
+                    .namespace
+                    .clone()
+                    .unwrap_or_else(|| format!("hyprshell-{}", FILES[index])),
                 q,
                 id,
             );
             overlay_geometry(&b, layout);
-            if index < 2 && b.version() >= 4 {
+            if index != 2 && b.version() >= 4 {
                 b.set_keyboard_interactivity(layer::KeyboardInteractivity::OnDemand);
             }
             let (w, h) = layout.dimensions();
@@ -181,21 +185,15 @@ impl App {
             let top = x.get_toplevel(q, id);
             let (title, key, w, h) = if id == 0 {
                 {
-                    let (w, h) = self.config.views[4].0.dimensions();
-                    ("Rendering playground", "lab", w, h)
+                    let (w, h) = self.config.views[8].0.dimensions();
+                    ("Rendering playground", 8, w, h)
                 }
             } else {
                 let i = (id - PREVIEW) as usize;
                 let (w, h) = self.config.views[i].0.dimensions();
-                (
-                    NAMES[i],
-                    ["launcher", "wallpaper", "notifications", "power"][i],
-                    w,
-                    h,
-                )
+                (NAMES[i], i, w, h)
             };
-            top.set_app_id(format!("org.shelllab.dev3.{key}"));
-            top.set_title(format!("Shell Lab • {title}"));
+            set_identity(&top, &self.config.views[key].0, key, title);
             top.set_min_size(160, 80);
             (Role::Lab(x, top), w, h)
         } else {
@@ -203,7 +201,11 @@ impl App {
                 &wl,
                 Some(&g.outputs[&id]),
                 layers::Layer::Top,
-                "shell-lab-dev3".into(),
+                self.config
+                    .bar
+                    .namespace
+                    .clone()
+                    .unwrap_or_else(|| "hyprshell-bar".into()),
                 q,
                 id,
             );
@@ -230,6 +232,7 @@ impl App {
                 width,
                 height,
                 scale: 1.,
+                managed: false,
                 ready: false,
                 dirty: true,
                 pending: false,
@@ -242,7 +245,7 @@ impl App {
         );
     }
     fn draw(&mut self, q: &Q) {
-        for i in 0..4 {
+        for i in 0..8 {
             let id = PREVIEW + i;
             if self.model.snapshot().open[i as usize] && self.globals.wm.is_some() {
                 if !self.surfaces.contains_key(&id) {
@@ -336,6 +339,12 @@ impl App {
         self.config.views[0].0.rows.unwrap_or(1) as usize
     }
     fn set_keyboard_focus(&mut self, id: Option<Id>) {
+        if self.keyboard_focus == Some(PREVIEW + 6)
+            && id != self.keyboard_focus
+            && self.model.snapshot().menu.is_some()
+        {
+            self.dispatch(Action::Menu(None));
+        }
         self.keyboard.cancel();
         self.keyboard_focus = id;
         self.model.focus_search(id == Some(PREVIEW));
@@ -376,6 +385,16 @@ impl App {
                     self.model.move_grid(key, cols, rows);
                 }
             }
+            Some(id)
+                if id == PREVIEW + 6
+                    && key == Key::Escape
+                    && self.model.snapshot().menu.is_some() =>
+            {
+                self.dispatch(Action::Menu(None))
+            }
+            Some(id) if id == PREVIEW + 4 && matches!(key, Key::Right | Key::Left) => {
+                self.dispatch(Action::Month(if key == Key::Right { 1 } else { -1 }))
+            }
             Some(id) if id > PREVIEW && key == Key::Escape => {
                 self.dispatch(Action::Close((id - PREVIEW) as usize))
             }
@@ -411,13 +430,16 @@ impl App {
     }
     fn dispatch(&mut self, action: Action) {
         self.model
-            .activate(action, self.config.views[4].1.animation_ms);
+            .activate(action, self.config.views[8].1.animation_ms);
+        if self
+            .standalone
+            .is_some_and(|i| !self.model.snapshot().open[i])
+        {
+            self.quit = true;
+        }
         for i in 0..2 {
             if !self.model.snapshot().open[i] {
                 self.suppress_hover[i] = false;
-                if self.standalone == Some(i) {
-                    self.quit = true;
-                }
             }
         }
         if let Some(id) = self.keyboard_focus
@@ -436,9 +458,10 @@ impl App {
             Ok(c) => {
                 // Role changes require a fresh wl_surface. Keep the mock model alive.
                 if self.globals.shell.is_some() {
-                    for index in 0..4 {
-                        if (c.views[index].0.position == Position::Window)
-                            != (self.config.views[index].0.position == Position::Window)
+                    for index in 0..8 {
+                        if c.views[index].0.namespace != self.config.views[index].0.namespace
+                            || (c.views[index].0.position == Position::Window)
+                                != (self.config.views[index].0.position == Position::Window)
                         {
                             let id = PREVIEW + index as u32;
                             if self.keyboard_focus == Some(id) {
@@ -451,7 +474,30 @@ impl App {
                         }
                     }
                 }
+                if c.bar.namespace != self.config.bar.namespace {
+                    self.surfaces.retain(|_, s| !matches!(s.role, Role::Bar(_)));
+                    if self
+                        .focus
+                        .is_some_and(|id| !self.surfaces.contains_key(&id))
+                    {
+                        self.focus = None;
+                    }
+                }
                 for (&id, s) in &mut self.surfaces {
+                    if let Role::Lab(_, top) = &s.role {
+                        let (i, title) = if id == 0 {
+                            (8, "Rendering playground")
+                        } else {
+                            let i = (id - PREVIEW) as usize;
+                            (i, NAMES[i])
+                        };
+                        let layout = &c.views[i].0;
+                        set_identity(top, layout, i, title);
+                        if !s.managed && layout.dimensions() != self.config.views[i].0.dimensions()
+                        {
+                            (s.width, s.height) = layout.dimensions();
+                        }
+                    }
                     if let Role::Overlay(layer) = &s.role {
                         overlay_geometry(layer, &c.views[(id - PREVIEW) as usize].0);
                         s.wl.commit();
@@ -492,11 +538,24 @@ impl App {
         }
         if let Some(s) = self.focus.and_then(|id| self.surfaces.get_mut(&id)) {
             let next = s.scene.hit(x as f32, y as f32);
-            if moved && let Some(Action::Choose(0, id)) = next {
-                self.model.highlight(id);
+            let previous = self.model.snapshot().selected[1];
+            if moved {
+                self.model.point_at(next);
             }
-            s.dirty |= next != s.hover;
+            s.dirty |= next != s.hover
+                || (moved && matches!(next, Some(Action::Choose(1, id)) if id != previous));
             s.hover = next;
+            if matches!(
+                (s.pressed, next),
+                (Some(Action::Level(_)), Some(Action::Level(_)))
+                    | (Some(Action::Seek(_)), Some(Action::Seek(_)))
+            ) && s.pressed != next
+            {
+                s.pressed = next;
+                if let Some(a) = next {
+                    self.dispatch(a);
+                }
+            }
         }
     }
     fn leave(&mut self) {
@@ -537,7 +596,7 @@ handler!(wl_registry, WlRegistry, (), |a, r, e, _id, q| {
                 g.outputs
                     .insert(name, r.bind(name, version.min(4), q, name));
             }
-            "xdg_wm_base" => g.wm = Some(r.bind(name, 1, q, ())),
+            "xdg_wm_base" => g.wm = Some(r.bind(name, version.min(2), q, ())),
             "zwlr_layer_shell_v1" => g.shell = Some(r.bind(name, version.min(4), q, ())),
             "wl_seat" if version >= 5 && g.seat.is_none() => {
                 g.seat = Some((name, r.bind::<wl_seat::WlSeat, _, _>(name, 5, q, ())));
@@ -627,8 +686,13 @@ handler!(xdg_toplevel, XdgToplevel, Id, |a, o, e, id, _q| {
         return;
     }
     match e {
-        xdg_toplevel::Event::Configure { width, height, .. } => {
+        xdg_toplevel::Event::Configure {
+            width,
+            height,
+            states,
+        } => {
             if let Some(s) = a.surfaces.get_mut(id) {
+                s.managed = managed(&states);
                 if width > 0 {
                     s.width = width
                 }
@@ -830,6 +894,37 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
         } => a.scroll_view(value),
         wl_pointer::Event::Leave { .. } => a.leave(),
         wl_pointer::Event::Button {
+            button: 0x111,
+            state: WEnum::Value(wl_pointer::ButtonState::Pressed),
+            ..
+        } if a.bars
+            && a.focus
+                .is_some_and(|id| matches!(surface_kind(id), SurfaceKind::Bar)) =>
+        {
+            match a
+                .focus
+                .and_then(|id| a.surfaces.get(&id))
+                .and_then(|s| s.hover)
+            {
+                Some(Action::Media) => a.dispatch(Action::Toggle(5)),
+                Some(Action::Clock) => a.dispatch(Action::Toggle(4)),
+                _ => (),
+            }
+        }
+        wl_pointer::Event::Button {
+            button: 0x111,
+            state: WEnum::Value(wl_pointer::ButtonState::Pressed),
+            ..
+        } if a.focus == Some(PREVIEW + 6) => {
+            if let Some(surface) = a.surfaces.get(&(PREVIEW + 6)) {
+                let action = match surface.hover {
+                    Some(Action::Menu(i)) => Action::Menu(i),
+                    _ => Action::Menu(None),
+                };
+                a.dispatch(action);
+            }
+        }
+        wl_pointer::Event::Button {
             button: 0x110,
             state: WEnum::Value(state),
             ..
@@ -843,6 +938,7 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
                         a.suppress_hover[(id - PREVIEW) as usize] = false;
                         s.hover = s.scene.hit(a.pointer_xy.0, a.pointer_xy.1);
                     }
+                    a.model.point_at(s.hover);
                     s.pressed = s.hover
                 } else if let Some(action) = s.pressed.take()
                     && Some(action) == s.hover
@@ -866,8 +962,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 lab = true
             }
             "--app" => match args.next().as_deref() {
-                Some(name @ ("launcher" | "wallpaper")) => {
-                    standalone = Some(usize::from(name == "wallpaper"));
+                Some(name) if FILES[..8].contains(&name) => {
+                    standalone = FILES[..8].iter().position(|v| *v == name);
                     bars = false;
                     lab = false;
                 }
@@ -881,17 +977,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     bars = false;
                     lab = true
                 }
-                _ => return Err("expected bar, launcher, wallpaper or playground".into()),
+                _ => return Err("unknown app, see --help".into()),
             },
             "--allow-software" => software = true,
             "--check-config" => {
                 Config::read()?;
-                println!("All seven configuration files passed validation.");
+                println!("All eleven configuration files passed validation.");
                 return Ok(());
             }
             "--help" => {
                 println!(
-                    "shell-lab [--demo | --app bar | --app launcher | --app wallpaper | --app playground] [--allow-software] [--check-config]"
+                    "shell-lab [--demo | --app bar | --app launcher | --app wallpaper | --app playground | --app clock | --app media | --app tray | --app burst | --app power | --app notifications] [--allow-software] [--check-config]"
                 );
                 return Ok(());
             }
@@ -947,6 +1043,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let Some(key) = app.keyboard.due() {
             app.on_key(key);
         }
+        while let Some(a) = app.model.due(std::time::Instant::now()) {
+            app.dispatch(a);
+        }
         if app.quit {
             break;
         }
@@ -962,7 +1061,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.draw(&q);
         if watch.wait(
             &conn,
-            app.keyboard.deadline(),
+            app.keyboard
+                .deadline()
+                .into_iter()
+                .chain(app.model.snapshot().deadline())
+                .min(),
             app.renderer.as_ref().map_or(-1, render::Renderer::image_fd),
         )? {
             app.reload()
@@ -971,4 +1074,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.surfaces.clear();
     conn.flush()?;
     Ok(())
+}
+
+fn set_identity(top: &xdg_toplevel::XdgToplevel, l: &Layout, i: usize, title: &str) {
+    top.set_app_id(
+        l.app_id
+            .clone()
+            .unwrap_or_else(|| format!("hyprshell.{}", FILES[i])),
+    );
+    top.set_title(
+        l.window_title
+            .clone()
+            .unwrap_or_else(|| format!("Shell Lab • {title}")),
+    );
+}
+// xdg-shell sends native-endian u32 states. Leave maximized, fullscreen,
+// interactive resize and tiled dimensions under compositor control.
+fn managed(states: &[u8]) -> bool {
+    states
+        .chunks_exact(4)
+        .any(|b| matches!(u32::from_ne_bytes(b.try_into().unwrap()),1..=3|5..=8))
+}
+
+#[test]
+fn compositor_sizing_states() {
+    assert!(!managed(&4u32.to_ne_bytes()));
+    for state in [1u32, 2, 3, 5, 6, 7, 8] {
+        assert!(managed(&state.to_ne_bytes()));
+    }
 }

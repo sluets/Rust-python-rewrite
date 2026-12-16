@@ -1,12 +1,12 @@
-# Shell Lab · Rev 0.1-dev7
+# Shell Lab · Rev 0.1-dev8
 
 Native GUI experiment for Arch Linux and Hyprland. Everything on the bar is simulated, including power, volume and time. There are no commands behind the buttons, production sockets, D-Bus services, installation steps or Hyprland edits. You can keep the Python shell running. Two reserving bars can stack.
 
 WiFi, BT and volume show hover and press feedback only. Their future targets are nmtui, Blueman and pavucontrol. This build launches nothing and tracks no utility windows.
 
-## Dev7 scope
+## Dev8 scope
 
-This release adds a shared image cache, launcher icons, notification artwork and an interactive wallpaper gallery. All seven dev6 TOML files work unchanged. Keep the old folder intact for rollback. See [the checklist](REV_0.1_CHECKLIST.md) and [architecture](ARCHITECTURE.md). Use [the evidence ledger](FEATURES.md) for comparison details. Historical links and original Python references are available in the separate project packet.
+This release adds four mock panels, a six-action power menu, stable window identities and shared mouse and keyboard selection for the gallery. Use the new config directory. Keep the old folder intact for rollback. See [the checklist](REV_0.1_CHECKLIST.md) and [architecture](ARCHITECTURE.md). Use [the evidence ledger](FEATURES.md) for comparison details. Historical links and original Python references are available in the separate project packet.
 
 ## First run
 
@@ -26,7 +26,7 @@ The playground is a normal xdg toplevel. Hyprland may tile it. Close it with you
 | ./run.sh --app playground | Just the playground |
 | ./run.sh --app bar | Just the bars |
 | ./test.sh | Formatting, check, strict Clippy, release tests and release build |
-| ./test.sh --offscreen | Also exercise all six views on a Mesa surfaceless EGL pbuffer |
+| ./test.sh --offscreen | Also exercise all ten views on a Mesa surfaceless EGL pbuffer |
 | ./run.sh --demo --allow-software | Explicit software diagnostic, unsuitable for performance measurements |
 
 The scripts resolve their own directory. run.sh builds only if the binary is absent. Re-run build.sh after Rust or GLSL edits. If the extractor strips executable bits, use `chmod +x build.sh run.sh test.sh`. Cargo writes build products under target and uses its normal user cache. Rustup may fetch the pinned toolchain. A first build needs these downloads unless already cached. No vendor tree is included.
@@ -39,7 +39,23 @@ Cargo.lock is authoritative. The system backend of wayland-client 0.31.15 suppli
 
 ## Try the GUI
 
-The four switches open previews. You can also use PWR on the bar. The launcher logs a simulated choice and closes. Wallpaper thumbnails come from bundled samples and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. The notification remains open for layout work. Make sure the terminal prints Shell Lab 0.1.0-dev6.
+The eight switches open previews. You can also use PWR on the bar. The launcher logs a simulated choice and closes. Wallpaper thumbnails come from bundled samples and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. Click the single notification to dismiss it. Make sure the terminal prints Shell Lab 0.1.0-dev8.
+
+### Dev8 checks
+
+Run `./run.sh --app NAME` with any name below. The matching TOML file lives under config. Everything can also be tested from the demo without changing compositor settings.
+
+| Name | What to try |
+|---|---|
+| clock | Browse the calendar using the arrows or Left and Right. The simulated date stays at December 16, 2026. Right-click bar time to toggle this view. Left-click still toggles the bar date. |
+| media | Try Previous, Pause, Next and drag the progress slider. Try the long title and missing metadata. Right-click the bar track to toggle the panel. Left-click toggles playback. The simulated track advances only while this panel is open and playing. |
+| tray | Click the pair of icons on the bar to open this panel. Click or right-click one of its four icons. Choose a simulated command, click away inside the panel or press Escape. Focus loss dismisses the menu. Drag the volume slider and check the bar value. |
+| notifications | Click the persistent sample to close it. |
+| burst | The second of three cards expires after six seconds. Click any card to dismiss it. Replay replaces the stack and resets the timer. Escape when focused or use the playground switch to close. |
+| power | Six choices highlight and log a mock action. They never execute a command. |
+| wallpaper | Alternate hovering, pressing arrow keys and moving the pointer. Expect exactly one highlighted tile. Enter should match that tile even after paging. |
+
+The four new panels use item_width and item_height for their entire content area. Minimum values are 280×330 for clock, 300×150 for media, 300×222 for tray and 300×270 for burst. The gap setting separates burst cards. Use the supplied dimensions for initial testing.
 
 ### Gallery and image checks
 
@@ -62,7 +78,7 @@ Run `./run.sh --app launcher` for a single test, or use the Launcher switch in t
 
 ## Live configuration
 
-Start with this revision’s config folder. Keep your original copies. You can bring over dev2 theme.toml and bar.toml. The five new files must be present. Run `./run.sh --check-config` to validate all seven without a Wayland connection. During use, saving a file or renaming one into config triggers a 120 ms debounce. The entire candidate must validate. Errors go to stderr, leaving the previous UI and mock state intact. Keep the directory itself in place.
+Start with this revision’s config folder. Keep your original copies. Keep the new clock, media, tray and burst files. When carrying forward bar.toml add "tray" to modules if desired. Use the new power and playground heights to fit the extra rows. Run `./run.sh --check-config` to validate all eleven without a Wayland connection. During use, saving a file or renaming one into config triggers a 120 ms debounce. The entire candidate must validate. Errors go to stderr, leaving the previous UI and mock state intact. Keep the directory itself in place.
 
 Edit the existing keys above [style]. Every [style] section can override individual theme.toml keys. Remove or comment out an override to restore inheritance. Colors use quoted RRGGBB or RRGGBBAA, alpha last. For example, try these lines in the existing launcher [style] section.
 
@@ -83,7 +99,7 @@ The hover and selected colors default to secondary and accent. Global keys inclu
 | launcher.toml | Rows 1–6, search_height 24–120, item dimensions for rows, minimum 240×32. [icons] enabled and size 12–96, capped to fit |
 | wallpaper.toml | Columns 1–8 and rows 1–6, item dimensions for thumbnails, minimum 80×48 |
 | notifications.toml | show_art, text block dimensions minimum 120×40, artwork side follows item_height |
-| power.toml | Three buttons, each at least 90×72 |
+| power.toml | Six buttons in two rows, each at least 90×72 |
 | playground.toml | Cards at least 140×140, switch_height 32–130. Use position = "window". |
 
 ### Shared borders
@@ -104,18 +120,19 @@ When upgrading from dev4b, move your [border_gradient] table from bar.toml to th
 Edit config/bar.toml and save to reload. Keep gap and padding above all tables. Existing dev3a files work. Copy the desired tables from the shipped file to expose the controls.
 
 - **[border_gradient]** controls the outer frame. Set enabled = true with start and end colors in #RRGGBB or #RRGGBBAA form. The optional angle is an integer in degrees clockwise from left to right. Use 0 for horizontal, 90 for top to bottom and 180 to reverse horizontal. The gradient follows the physical angle, so on a wide thin bar use angles close to 90 for a strong vertical change. Set enabled = false for a solid accent border. The existing border thickness and radius still apply. A thickness of zero hides the frame.
-- **[widths]** accepts workspaces (each number), media, network, bluetooth, volume, clock and power. Zero or omitted uses Cosmic Text advances plus bracket slots and twice the relevant padding. A value from 1 to 3840 sets the complete button and pointer width in logical pixels. It overrides padding. Narrow targets shrink type to fit, so start near the natural width. If the row exceeds the output, buttons and gaps compress together. The space module takes any slack.
+- **[widths]** accepts workspaces (each number), media, tray, network, bluetooth, volume, clock and power. Zero or omitted uses Cosmic Text advances plus bracket slots and twice the relevant padding. A value from 1 to 3840 sets the complete button and pointer width in logical pixels. It overrides padding. Narrow targets shrink type to fit, so start near the natural width. If the row exceeds the output, buttons and gaps compress together. The space module takes any slack.
 - **[brackets]** accepts enabled, font, size (6–96), bold and active color. Omit font to follow the bar font and size to follow its size plus two. Keep the height large enough for the font. Enabled brackets reserve measured space even at rest to avoid jitter. Disable them for minimum spacing.
 - **[hover]** applies to every bar button. background falls back to panel, text to the style hover color and brackets to hover text. Optional border draws a one-pixel outline. pressed sets the top of the pressed gradient. Use six or eight hex digits. Explicit hover settings override inherited colors.
 - To check media, click near the right edge of the playing title twice without moving. The paused label centers in the same button. Automatic sizing reserves the wider state. Setting media to a positive width locks both to that width.
 
-All five view files use logical pixels. width (200–3840) and height (80–2160) set the preferred size. item_width and item_height are capped at 1600 and 800. padding (0–96) is the minimum inset in the design before scaling. gap (0–64) separates items. Content is centered and shrinks proportionally to fit. Extra space stays around the content. Choose a larger surface or smaller items if text is too small. title controls the in-view heading. Each preview accepts `show_close = true` above [style] to restore × independently of title. It defaults to false when omitted and reloads live. Very large fonts can clip.
+All nine view files use logical pixels. width (200–3840) and height (80–2160) set the preferred size. item_width and item_height are capped at 1600 and 800. padding (0–96) is the minimum inset in the design before scaling. gap (0–64) separates items. Content is centered and shrinks proportionally to fit. Extra space stays around the content. Choose a larger surface or smaller items if text is too small. title controls the in-view heading. Each preview accepts `show_close = true` above [style] to restore × independently of title. It defaults to false when omitted and reloads live. Very large fonts can clip.
 
 ### Placement
 
-- `position = "window"` gives Hyprland an ordinary xdg toplevel. The compositor controls its actual dimensions and location. The requested size is used at creation when the compositor leaves it unspecified. Live width and height edits change the content bounds. Reopen to request new initial dimensions. The playground always uses this mode.
+- `position = "window"` gives Hyprland an ordinary xdg toplevel. The compositor controls its actual dimensions and location. The requested size is used at creation when the compositor leaves it unspecified. Live width and height changes request a new buffer size for floating windows. When the compositor reports tiled, maximized, fullscreen or resizing states, its dimensions win. In tiled mode content still scales to fit. The playground always uses this mode.
 - Previews can also use `"center"`, `"top-left"`, `"top-right"`, `"bottom-left"` or `"bottom-right"` for a layer-shell overlay. The compositor chooses the output. Corner placements use margin (0–300). Changing placement between window and overlay recreates the surface while retaining selection. If an overlay covers its switch, enable show_close live to dismiss it. The notification starts at top-right. Without layer-shell, previews fall back to normal windows in playground-only mode.
-- The bar uses shell-lab-dev3. Overlay namespaces append the view name. Window IDs use org.shelllab.dev3 with .lab, .launcher, .wallpaper, .notifications or .power. No rules are installed.
+- The bar namespace is `hyprshell-bar`. Each preview uses `hyprshell.NAME` as the ordinary window app ID and `hyprshell-NAME` as its overlay namespace. NAME matches the TOML filename without its extension. The playground uses `hyprshell.playground`. Notifications and burst start as overlays. Only ordinary windows match the optional rules in docs/hyprshell-example.lua. No rules are loaded automatically.
+- Override `app_id`, `window_title` or `namespace` at the top of the view file. The bar accepts only namespace among these keys. IDs and namespaces use ASCII letters, digits, dot, dash and underscore. For example, `app_id = "hyprshell.wallpaper"`. Reopen after changing the ID to reapply initial rules. Layer namespace changes recreate the layer.
 
 ### Playground diagnostic
 
@@ -131,10 +148,10 @@ Unsafe calls are confined to egl.rs, render.rs, events.rs, keyboard.rs and image
 
 ## Validation and limitations
 
-The locked release built on Debian x86_64 with Rust 1.90.0. ldd confirmed libwayland-client, libwayland-egl and libEGL. 32 unit tests and one explicit offscreen test passed. See FEATURES.md and docs/captures for actual Mesa llvmpipe GLES 3.2 output with fallback fonts. The build environment had no target GPU or live Hyprland session. Unit tests check configuration, hit regions and close actions. Offscreen readback checks both sample changes using deterministic fixtures in tests/defaults. Verify compositor events, redraw, closing, scaling and reservation on Arch.
+The locked release built on Debian x86_64 with Rust 1.90.0. ldd confirmed libwayland-client, libwayland-egl and libEGL. 40 unit tests and one explicit offscreen test passed. See FEATURES.md and docs/captures for actual Mesa llvmpipe GLES 3.2 output with fallback fonts. The build environment had no target GPU or live Hyprland session. Unit tests check configuration, hit regions and close actions. Offscreen readback checks both sample changes using deterministic fixtures in tests/defaults. Verify compositor events, redraw, closing, scaling and reservation on Arch.
 
 1. Start on the Intel laptop first. Confirm Intel graphics in stderr, crisp small text, aligned clicks, idle CPU and smooth radius transitions. Check the display at native scale and your usual fractional setting.
-2. Repeat on the Radeon desktop. Inspect `hyprctl layers` for exactly one shell-lab-dev3 per enabled monitor. Confirm tiled windows stop below the bar. Toggle reserve_space to compare the work area. Change the module order and height live.
+2. Repeat on the Radeon desktop. Inspect `hyprctl layers` for exactly one hyprshell-bar per enabled monitor. Confirm tiled windows stop below the bar. Toggle reserve_space to compare the work area. Change the module order and height live.
 3. Disconnect and reconnect each display. Check both-off recovery separately. Compare idle CPU, RSS and PSS under matched conditions. No performance targets have been certified.
 
 Rev 0.1 remains in development. Single-seat mouse and keyboard. Launcher and gallery navigation is implemented. Other widgets still need general focus traversal. No full layout tree, real app discovery, wallpaper changes or system services. Narrow layouts clip labels. Extreme font sizes can clip samples. Cursor shape depends on compositor support. Older compositors without preferred scale or fractional protocols have limited scaling support. No GPU reset recovery or overnight validation yet.

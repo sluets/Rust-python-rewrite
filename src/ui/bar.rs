@@ -33,6 +33,7 @@ impl View<'_> {
                     Some(Action::Clock),
                     false,
                 )),
+                Tray => items.push(("•••".into(), Some(Action::Toggle(6)), m.open[6])),
                 Power => items.push(("PWR".into(), Some(Action::Power), m.open[3])),
             }
         }
@@ -56,6 +57,7 @@ impl View<'_> {
                 Some(Action::Bluetooth) => Bluetooth,
                 Some(Action::Volume) => Volume,
                 Some(Action::Clock) => Clock,
+                Some(Action::Toggle(6)) => Tray,
                 Some(Action::Power) => Power,
                 None => Space,
                 _ => unreachable!(),
@@ -74,6 +76,7 @@ impl View<'_> {
             // Reserve both states before laying out the row, independent of hover.
             let content = match module {
                 Space => 0.,
+                Tray => (h - 12.).max(0.) * 2.,
                 Media => label_width(&m.media[0]).max(label_width(&m.media[1])),
                 _ => label_width(&text),
             };
@@ -126,7 +129,25 @@ impl View<'_> {
                 let fit = (r.2 / (content + 2. * slot).max(1.)).min(1.);
                 let side = slot * fit;
                 let inner = Rect(r.0 + side, r.1, (r.2 - 2. * side).max(0.), r.3);
-                s.label(inner, &text, t.size as f32 * fit, color);
+                if a == Action::Toggle(6) {
+                    let d = (inner.2 / 2.).min((inner.3 - 4.).max(0.));
+                    for (i, name) in m.tray.iter().take(2).map(|entry| entry.1).enumerate() {
+                        let tile = Rect(
+                            inner.0 + inner.2 / 2. + (i as f32 - 1.) * d,
+                            inner.1 + (inner.3 - d) / 2.,
+                            d,
+                            d,
+                        );
+                        s.paint.push(Paint::Image(
+                            tile,
+                            format!("assets/icons/{name}.svg"),
+                            d * 0.2,
+                            None,
+                        ));
+                    }
+                } else {
+                    s.label(inner, &text, t.size as f32 * fit, color);
+                }
                 if (hot || on) && side > 0. {
                     let tint = if hot {
                         hover.brackets.unwrap_or(color)

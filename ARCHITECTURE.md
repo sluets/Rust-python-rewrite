@@ -1,6 +1,6 @@
 # Active architecture — Rev 0.1
 
-## Implemented through dev7
+## Implemented through dev8
 
 | Boundary | Ownership |
 |---|---|
@@ -21,6 +21,10 @@ The event loop borrows a snapshot for each view. A pointer release over the pres
 The launcher accepts edits only during Wayland keyboard focus. The compositor provides the keymap and repeat settings. Seat loss, focus changes and closure cancel repeats. The existing poll loop waits on the earlier of reload and repeat deadlines. No typing timer runs at idle. Search results map to original catalog indices so a filtered row and Enter agree. Only visible rows produce paint commands and hits. A new query resets selection, while a row-count edit preserves it. The editor passes text and a byte-boundary caret to the renderer.
 
 One worker accepts up to eight distinct outstanding image requests. It decodes packaged rasters to a maximum edge of 320 pixels and SVG to 192 pixels with linked images disabled. It signals completion through eventfd. Surfaces awaiting images redraw on completion. The renderer uploads premultiplied RGBA with mipmaps in the current EGL context. It shares 64 least-recently-used cache slots across views, including missing paths. The shader crops to fit and rounds corners. The gallery requests only visible tiles. Selection and scrolling remain in the mock provider.
+
+Dev8 keeps eight preview slots in FILES order with playground at index 8. The mock provider owns playback and notification deadlines. Poll waits for the earliest keyboard, mock or reload deadline and also wakes for display and image events. Closing the panels drops their deadlines. src/ui/panels.rs composes the calendar, player, tray menu and burst. Slider regions map horizontal pointer position to typed actions. A 128-entry least-recently-used text cache prevents calendar labels from flushing the entire cache. The wallpaper grid shares one selection across input methods.
+
+Window IDs follow hyprshell.NAME. Layer namespaces follow hyprshell-NAME. The shell reads xdg-shell v2 tiled edges where available and leaves compositor-managed geometry alone on reload. The optional Lua example is never loaded by the program.
 
 To extend the shell, add data and actions to state.rs, simulate them in mock.rs and define the affected views in ui.rs. Add the view to src/ui and use shared layout and button bounds. Keep pixel and interaction tests independent of real desktop services. The renderer should only change for new drawing primitives.
 

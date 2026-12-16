@@ -116,6 +116,9 @@ pub struct Canvas {
     pub scale: f32,
 }
 impl Canvas {
+    pub fn offset_y(&mut self, delta: f32) {
+        self.top += delta * self.scale;
+    }
     pub fn new(l: &Layout, w: f32, h: f32, content_w: f32, content_h: f32) -> Self {
         let limit_w = w.min(l.width as f32);
         let limit_h = h.min(l.height as f32);
