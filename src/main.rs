@@ -7,6 +7,7 @@ mod keyboard;
 mod layout;
 use input::Key;
 mod mock;
+mod pacing;
 mod render;
 mod state;
 mod ui;
@@ -64,8 +65,7 @@ struct Surface {
     scale: f32,
     managed: bool,
     ready: bool,
-    dirty: bool,
-    pending: bool,
+    frames: pacing::Frames,
     waiting_images: bool,
     scene: Scene,
     hover: Option<Action>,
@@ -140,8 +140,17 @@ struct App {
     suppress_hover: [bool; 2],
     wheel: f64,
     bars: bool,
+    frame_token: u64,
+    trace: bool,
     software: bool,
     quit: bool,
+}
+fn surface_name(id: Id) -> &'static str {
+    match surface_kind(id) {
+        SurfaceKind::Bar => "bar",
+        SurfaceKind::Lab => "playground",
+        SurfaceKind::Preview(i) => FILES[i],
+    }
 }
 fn surface_kind(id: Id) -> SurfaceKind {
     match id {
@@ -234,8 +243,7 @@ impl App {
                 scale: 1.,
                 managed: false,
                 ready: false,
-                dirty: true,
-                pending: false,
+                frames: pacing::Frames::default(),
                 waiting_images: false,
                 window: None,
                 scene: Scene::default(),
@@ -268,9 +276,13 @@ impl App {
             }
         }
         for (&id, s) in &mut self.surfaces {
-            if !s.ready || !s.dirty || s.width <= 0 || s.height <= 0 {
+            if !s.ready || !s.frames.drawable() || s.width <= 0 || s.height <= 0 {
                 continue;
             }
+            if self.trace {
+                eprintln!("begin {} id={id}", surface_name(id));
+            }
+            let started = std::time::Instant::now();
             let (w, h) = (
                 (s.width as f32 * s.scale).round() as i32,
                 (s.height as f32 * s.scale).round() as i32,
@@ -319,20 +331,27 @@ impl App {
             renderer.draw(&s.scene.paint, w, h, s.scale, &theme.font);
             s.waiting_images = renderer.waiting;
             s.wl.damage_buffer(0, 0, w, h);
-            if id == 0 && std::env::var_os("SHELL_LAB_TRACE").is_some() {
+            if id == 0 && self.trace {
                 eprintln!(
                     "playground {w}x{h}, animating={} {}",
                     s.scene.animating,
                     self.model.snapshot().samples()
                 );
             }
-            // Input always redraws. Only ongoing animation needs a frame callback.
-            if s.scene.animating && !s.pending {
-                s.wl.frame(q, id);
-                s.pending = true;
-            }
-            s.dirty = false;
+            // eglSwapBuffers performs the commit. Request the callback first.
+            self.frame_token = self.frame_token.wrapping_add(1);
+            s.wl.frame(q, (id, self.frame_token));
+            s.frames.submitted(self.frame_token);
+            let swap_start = std::time::Instant::now();
             window.swap();
+            let elapsed = started.elapsed();
+            if self.trace || elapsed.as_millis() >= 100 {
+                eprintln!(
+                    "frame {} id={id} total={elapsed:?} swap={:?}",
+                    surface_name(id),
+                    swap_start.elapsed()
+                );
+            }
         }
     }
     fn rows(&self) -> usize {
@@ -349,7 +368,7 @@ impl App {
         self.keyboard_focus = id;
         self.model.focus_search(id == Some(PREVIEW));
         if let Some(s) = self.surfaces.get_mut(&PREVIEW) {
-            s.dirty = true;
+            s.frames.dirty = true;
         }
     }
     fn grid(&self) -> (usize, usize) {
@@ -364,7 +383,7 @@ impl App {
         if let Some(s) = self.surfaces.get_mut(&id) {
             s.hover = None;
             s.pressed = None;
-            s.dirty = true;
+            s.frames.dirty = true;
         }
     }
     fn on_key(&mut self, key: Key) {
@@ -449,7 +468,7 @@ impl App {
             self.set_keyboard_focus(None);
         }
         for (&id, s) in &mut self.surfaces {
-            s.dirty |= surface_kind(id).affected_by(action);
+            s.frames.dirty |= surface_kind(id).affected_by(action);
         }
     }
     fn reload(&mut self) {
@@ -515,7 +534,7 @@ impl App {
                     }
                     s.hover = None;
                     s.pressed = None;
-                    s.dirty = true;
+                    s.frames.dirty = true;
                 }
                 self.config = c;
                 self.model.fit_search(self.rows());
@@ -542,7 +561,7 @@ impl App {
             if moved {
                 self.model.point_at(next);
             }
-            s.dirty |= next != s.hover
+            s.frames.dirty |= next != s.hover
                 || (moved && matches!(next, Some(Action::Choose(1, id)) if id != previous));
             s.hover = next;
             if matches!(
@@ -563,7 +582,7 @@ impl App {
         if let Some(s) = self.focus.take().and_then(|id| self.surfaces.get_mut(&id)) {
             s.hover = None;
             s.pressed = None;
-            s.dirty = true
+            s.frames.dirty = true
         }
     }
 }
@@ -596,7 +615,7 @@ handler!(wl_registry, WlRegistry, (), |a, r, e, _id, q| {
                 g.outputs
                     .insert(name, r.bind(name, version.min(4), q, name));
             }
-            "xdg_wm_base" => g.wm = Some(r.bind(name, version.min(2), q, ())),
+            "xdg_wm_base" => g.wm = Some(r.bind(name, version.min(6), q, ())),
             "zwlr_layer_shell_v1" => g.shell = Some(r.bind(name, version.min(4), q, ())),
             "wl_seat" if version >= 5 && g.seat.is_none() => {
                 g.seat = Some((name, r.bind::<wl_seat::WlSeat, _, _>(name, 5, q, ())));
@@ -646,7 +665,7 @@ handler!(wl_output, WlOutput, Id, |a, _o, e, id, _q| {
         && s.wl.version() < 6
     {
         s.scale = factor as f32;
-        s.dirty = true;
+        s.frames.dirty = true;
     }
 });
 handler!(wl_surface, WlSurface, Id, |a, _o, e, id, _q| {
@@ -655,7 +674,7 @@ handler!(wl_surface, WlSurface, Id, |a, _o, e, id, _q| {
         && s.viewport.is_none()
     {
         s.scale = factor as f32;
-        s.dirty = true;
+        s.frames.dirty = true;
     }
 });
 handler!(fraction, WpFractionalScaleV1, Id, |a, _o, e, id, _q| {
@@ -663,12 +682,15 @@ handler!(fraction, WpFractionalScaleV1, Id, |a, _o, e, id, _q| {
         && let Some(s) = a.surfaces.get_mut(id)
     {
         s.scale = scale as f32 / 120.;
-        s.dirty = true;
+        s.frames.dirty = true;
     }
 });
-handler!(xdg_wm_base, XdgWmBase, (), |_a, o, e, _id, _q| {
+handler!(xdg_wm_base, XdgWmBase, (), |a, o, e, _id, _q| {
     if let xdg_wm_base::Event::Ping { serial } = e {
-        o.pong(serial)
+        o.pong(serial);
+        if a.trace {
+            eprintln!("Wayland ping answered {serial}");
+        }
     }
 });
 handler!(xdg_surface, XdgSurface, Id, |a, o, e, id, _q| {
@@ -678,7 +700,7 @@ handler!(xdg_surface, XdgSurface, Id, |a, o, e, id, _q| {
     {
         o.ack_configure(serial);
         s.ready = true;
-        s.dirty = true;
+        s.frames.dirty = true;
     }
 });
 handler!(xdg_toplevel, XdgToplevel, Id, |a, o, e, id, _q| {
@@ -693,6 +715,14 @@ handler!(xdg_toplevel, XdgToplevel, Id, |a, o, e, id, _q| {
         } => {
             if let Some(s) = a.surfaces.get_mut(id) {
                 s.managed = managed(&states);
+                let suspended = states.chunks_exact(4).any(|b| {
+                    u32::from_ne_bytes(b.try_into().unwrap())
+                        == xdg_toplevel::State::Suspended as u32
+                });
+                if a.trace && suspended != s.frames.suspended {
+                    eprintln!("surface {:?} suspended={suspended}", surface_name(*id));
+                }
+                s.frames.suspended = suspended;
                 if width > 0 {
                     s.width = width
                 }
@@ -736,7 +766,7 @@ handler!(layer, ZwlrLayerSurfaceV1, Id, |a, o, e, id, _q| {
                     height as i32
                 };
                 s.ready = true;
-                s.dirty = true;
+                s.frames.dirty = true;
                 return;
             }
             s.width = if width == 0 { 1024 } else { width as i32 };
@@ -746,7 +776,7 @@ handler!(layer, ZwlrLayerSurfaceV1, Id, |a, o, e, id, _q| {
                 height as i32
             };
             s.ready = true;
-            s.dirty = true;
+            s.frames.dirty = true;
         }
         layer::Event::Closed => {
             if *id >= PREVIEW {
@@ -762,10 +792,9 @@ handler!(layer, ZwlrLayerSurfaceV1, Id, |a, o, e, id, _q| {
         _ => (),
     }
 });
-handler!(wl_callback, WlCallback, Id, |a, _o, _e, id, _q| {
-    if let Some(s) = a.surfaces.get_mut(id) {
-        s.pending = false;
-        s.dirty |= s.scene.animating;
+handler!(wl_callback, WlCallback, (Id, u64), |a, _o, _e, data, _q| {
+    if let Some(s) = a.surfaces.get_mut(&data.0) {
+        s.frames.completed(data.1, s.scene.animating);
     }
 });
 handler!(wl_seat, WlSeat, (), |a, seat, e, _id, q| {
@@ -930,7 +959,7 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
             ..
         } => {
             if let Some(s) = a.focus.and_then(|id| a.surfaces.get_mut(&id)) {
-                s.dirty = true;
+                s.frames.dirty = true;
                 if state == wl_pointer::ButtonState::Pressed {
                     if let Some(id @ (PREVIEW | WALL)) = a.focus
                         && a.suppress_hover[(id - PREVIEW) as usize]
@@ -1016,6 +1045,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         suppress_hover: [false; 2],
         wheel: 0.,
         bars,
+        frame_token: 0,
+        trace: std::env::var_os("SHELL_LAB_TRACE").is_some(),
         software,
         quit: false,
     };
@@ -1055,10 +1086,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .is_some_and(render::Renderer::collect_images)
         {
             for s in app.surfaces.values_mut() {
-                s.dirty |= s.waiting_images;
+                s.frames.dirty |= s.waiting_images;
             }
         }
         app.draw(&q);
+        // EGL uses the same connection. Dispatch events it may have read
+        // into the client queue before going back to sleep.
+        if queue.dispatch_pending(&mut app)? > 0 {
+            continue;
+        }
         if watch.wait(
             &conn,
             app.keyboard

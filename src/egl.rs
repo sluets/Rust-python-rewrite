@@ -23,6 +23,7 @@ unsafe extern "C" {
     fn eglCreateContext(d: Ptr, config: Ptr, shared: Ptr, attrs: *const i32) -> Ptr;
     fn eglCreateWindowSurface(d: Ptr, config: Ptr, window: Ptr, attrs: *const i32) -> Ptr;
     fn eglMakeCurrent(d: Ptr, draw: Ptr, read: Ptr, context: Ptr) -> u32;
+    fn eglSwapInterval(d: Ptr, interval: i32) -> u32;
     fn eglSwapBuffers(d: Ptr, s: Ptr) -> u32;
     fn eglDestroySurface(d: Ptr, s: Ptr) -> u32;
     fn eglDestroyContext(d: Ptr, c: Ptr) -> u32;
@@ -108,6 +109,7 @@ impl Display {
                 display: self.clone(),
                 win,
                 s,
+                interval_set: false,
                 size: (w, h),
             }
         }
@@ -126,6 +128,7 @@ impl Display {
             display: self.clone(),
             win: null_mut(),
             s,
+            interval_set: false,
             size: (1440, 700),
         }
     }
@@ -142,6 +145,7 @@ pub struct Window {
     display: Rc<Display>,
     win: Ptr,
     s: Ptr,
+    interval_set: bool,
     size: (i32, i32),
 }
 impl Window {
@@ -156,6 +160,15 @@ impl Window {
                 eglMakeCurrent(d.d, self.s, self.s, d.context) != 0,
                 "make current",
             );
+            // The event loop owns frame pacing. Avoid a second implicit
+            // wait for a hidden window inside the Wayland EGL driver.
+            // SAFETY: d and the window surface are current on this thread.
+            if !self.win.is_null() && !self.interval_set {
+                self.interval_set = true;
+                if eglSwapInterval(d.d, 0) == 0 {
+                    eprintln!("EGL swap interval unchanged (0x{:x})", eglGetError());
+                }
+            }
         }
     }
     pub fn swap(&self) {

@@ -1,8 +1,26 @@
-# Shell Lab · Rev 0.1-dev8
+# Shell Lab · Rev 0.1-dev8a
 
 Native GUI experiment for Arch Linux and Hyprland. Everything on the bar is simulated, including power, volume and time. There are no commands behind the buttons, production sockets, D-Bus services, installation steps or Hyprland edits. You can keep the Python shell running. Two reserving bars can stack.
 
 WiFi, BT and volume show hover and press feedback only. Their future targets are nmtui, Blueman and pavucontrol. This build launches nothing and tracks no utility windows.
+
+## Dev8a workspace stall investigation
+
+Dev8a limits each surface to one outstanding frame callback. Hidden surfaces can accumulate a single redraw request while other surfaces continue. The client requests EGL swap interval zero on Wayland, honors suspension when advertised and dispatches queued events after rendering. Media progress ticks no longer redraw bars. No TOML or dependency changes.
+
+Dev8 on the Intel laptop produced about four intermittent unresponsive warnings. One dialog named hyprshell.media. Wait restored responsiveness. Dismissing a burst card coincided with one incident. Repeated burst clicks alone did not reproduce it. Workspace switching is a possible trigger.
+
+Extract into a fresh directory and run `./build.sh`. Keep your existing dev8 directory for comparison. Run the following command for a short diagnostic session. The trace file is created in this extracted directory.
+
+```sh
+env SHELL_LAB_TRACE=1 ./run.sh --demo 2>&1 | tee dev8a.log
+```
+
+1. Open Media, leave it playing and keep Burst closed. Switch to another workspace, stay there for ten seconds and check the bar. Return and check the progress and controls.
+2. Repeat with Burst open. Replay, dismiss one card and change workspaces before the six-second timeout. Check the stack after returning.
+3. Repeat paused and then with Media closed. Close and reopen Media on the original workspace.
+
+If a dialog appears, choose Wait and note which window was named. Preserve the last lines before and after recovery. A begin line without its matching frame line indicates where drawing stopped. Frame lines report total render time and time inside swap. Suspended surfaces may legitimately be quiet. Slow frames of at least 100 ms log even without tracing. Disable tracing for performance comparisons. Only share relevant lines after reviewing them.
 
 ## Dev8 scope
 
@@ -148,7 +166,7 @@ Unsafe calls are confined to egl.rs, render.rs, events.rs, keyboard.rs and image
 
 ## Validation and limitations
 
-The locked release built on Debian x86_64 with Rust 1.90.0. ldd confirmed libwayland-client, libwayland-egl and libEGL. 40 unit tests and one explicit offscreen test passed. See FEATURES.md and docs/captures for actual Mesa llvmpipe GLES 3.2 output with fallback fonts. The build environment had no target GPU or live Hyprland session. Unit tests check configuration, hit regions and close actions. Offscreen readback checks both sample changes using deterministic fixtures in tests/defaults. Verify compositor events, redraw, closing, scaling and reservation on Arch.
+The locked release built on Debian x86_64 with Rust 1.90.0. ldd confirmed libwayland-client, libwayland-egl and libEGL. 43 unit tests and one explicit offscreen test passed. See FEATURES.md and docs/captures for actual Mesa llvmpipe GLES 3.2 output with fallback fonts. The build environment had no target GPU or live Hyprland session. Unit tests check configuration, hit regions and close actions. Offscreen readback checks both sample changes using deterministic fixtures in tests/defaults. Verify compositor events, redraw, closing, scaling and reservation on Arch.
 
 1. Start on the Intel laptop first. Confirm Intel graphics in stderr, crisp small text, aligned clicks, idle CPU and smooth radius transitions. Check the display at native scale and your usual fractional setting.
 2. Repeat on the Radeon desktop. Inspect `hyprctl layers` for exactly one hyprshell-bar per enabled monitor. Confirm tiled windows stop below the bar. Toggle reserve_space to compare the work area. Change the module order and height live.

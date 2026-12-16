@@ -312,7 +312,8 @@ impl Renderer {
         let batch = loader.collect();
         let changed = !batch.is_empty();
         if changed {
-            self.ready = batch;
+            // A hidden view can defer upload across several worker wakeups.
+            self.ready.extend(batch);
         }
         changed
     }

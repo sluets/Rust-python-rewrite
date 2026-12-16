@@ -1,12 +1,20 @@
 # Rev 0.1 | Living GUI checklist
 
-**Updated 2026-12-16 · Current build 0.1-dev8 · Visual baseline dev4c · Milestone open**
+**Updated 2026-12-16 · Current build 0.1-dev8a · Visual baseline dev4c · Milestone open**
 
 The playground, bar and eight previews use simulated data. Focus traversal, animation, diagnostics and hardware validation remain open.
 
 **Next proposed build — dev9.** Animation, playground coverage, debug overlays and stress cases. Keep real services deferred.
 
+### Evidence at dev8a
+
+- [ ] **Open regression** — Dev8 on the Intel laptop produced about four intermittent unresponsive warnings. One dialog named hyprshell.media. Wait restored responsiveness. Dismissing a burst card coincided with one incident. Repeated burst clicks alone did not reproduce it. Workspace switching is a possible trigger.
+- [x] Dev8a limits each surface to one outstanding frame callback. Hidden surfaces can accumulate a single redraw request while other surfaces continue. The client requests EGL swap interval zero on Wayland, honors suspension when advertised and dispatches queued events after rendering. Media progress ticks no longer redraw bars. No TOML or dependency changes. 43 unit tests and the separate Mesa offscreen GLES test passed. The scheduling tests simulated a withheld media callback for 100 bar and burst updates, suspension and resumption, and stale callbacks after reopening. Live Hyprland reproduction is still pending.
+- [ ] Switch workspaces with media playing, then paused, both with and without burst. Confirm the bar remains responsive elsewhere and previews repaint on return. Repeat with the media preview closed.
+
 ### Evidence at dev8
+
+- [x] Intel i5-1035G1 laptop, all eight switches on and playback paused. btop showed 58M and 0.0% CPU in one snapshot. Sustained idle and matched memory tests remain open.
 
 - [x] 40 unit tests, one separate offscreen GLES test, strict Clippy, rustfmt, locked release build and eleven TOML files passed. The Lua example produced nine entries against a stub. No live compositor or target GPU was available.
 - [ ] Verify dev8 on both machines. Test single-selection handoff, right-click actions, tray focus loss, slider dragging, burst expiry and idle CPU after closing all panels.
@@ -112,7 +120,7 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 
 - [x] Single preview with title/body text, sample artwork, positioning, styling and inherited gradient.
 - [x] Render sample artwork in the single-notification preview.
-- [x] Add a separate stacked burst scenario.
+- [x] Separate burst test panel for stacking, expiry and dismissal. Replay resets mock cards. No history is stored.
 - [x] Click dismissal, persistent cards, six-second expiry and replay with deadline cleanup.
 - [ ] Animate appearance and dismissal. Stress repeated replacement and cleanup.
 
@@ -172,9 +180,10 @@ Desktop — Ryzen 7 7800X3D, RX 9070 XT, dual 2560×1440. Laptop — 10th-genera
 | Native and fractional DPI, changes during use | Pending | Pending |
 | Enumeration, reservation and multiple outputs where available | Pending | Pending |
 | Unplug, reconnect, wake, zero outputs and recovery | Pending | Pending |
+| Workspace switching with media and burst | Pending | Dev8 stall reported. Dev8a retest pending |
 | Idle CPU, redraws and wakeups | Pending | Pending |
 | CPU during gallery and launcher scrolling | Pending | Up to 1.1% observed with all windows open |
-| RSS and PSS at idle and under load | Pending | 61.7 MiB RSS all open. Idle and PSS pending |
+| RSS and PSS at idle and under load | Pending | Dev7 ps 61.7 MiB RSS. Dev8 btop 58M all open. Idle and PSS pending |
 | GPU utilization and VRAM or shared memory | Pending | Pending |
 | Frame times and smoothness under matched scenarios | Pending | Pending |
 | Idle power where measurable | Pending | Pending |
@@ -194,6 +203,7 @@ For each run record date, build, host, compositor and driver, outputs, scale, re
 | dev6 (delivered) | Keyboard, focus, editable search, scrolling and launcher interaction |
 | dev7 (delivered) | Images, asynchronous loading, shared cache and wallpaper picker |
 | dev8 (delivered) | Window identities, floating sizes, optional Lua rules, clock, calendar, notifications, media, tray, menus and remaining mock actions |
+| dev8a (candidate) | Frame pacing and workspace stall investigation |
 | dev9 | Animations, playground, debugging and stress scenarios |
 | RC1 | Matched hardware checks, profiling, regression review and documentation |
 | 0.1 | GUI acceptance and archived checklist |
@@ -219,3 +229,5 @@ Real Hyprland IPC, workspace and window tracking, D-Bus ownership, MPRIS, notifi
 | 2026-12-16 | dev8 scope | Fold window identity and sizing work into dev8. Skip dev7a. Tiled testing continues without rules. |
 | 2026-12-16 | dev7 review | Otherwise accepted. Shared wallpaper selection fix staged for dev8. Live retest pending. |
 | 2026-12-16 | 0.1-dev8 | Eight previews, shared wallpaper selection, stable identities, optional rules and bounded text cache. 40 unit tests and separate GLES test passed. Live tests pending. |
+| 2026-12-16 | dev8 laptop | Recorded btop snapshot with all eight previews enabled and clarified the burst test. |
+| 2026-12-16 | dev8a | Reopened workspace responsiveness. Added pacing, event dispatch and frame diagnostics. Live verification pending. |

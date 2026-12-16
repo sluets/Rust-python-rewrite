@@ -116,3 +116,11 @@ Added calendar navigation, media transport and seeking, tray menus and mock volu
 40 unit tests, one separate offscreen GLES test, strict Clippy, rustfmt, locked release build and eleven TOML files passed. The Lua example produced nine entries against a stub. No live compositor or target GPU was available.
 
 The calendar exposed a full shaping-cache reset during repeat draws. Eviction now removes one old entry. Repeated GLES readback, image eviction, all eight switches, layout identity validation, calendar bounds, menu placement, missing metadata and deadline cleanup are covered. Retained dev4c hit-region comparisons for the legacy bar, launcher and gallery. The changed lab, notifications and power targets use current behavior checks. Test mouse handoff, focus loss, overlays, compositor sizing and GPU use on both systems. The dev7 Intel observation was 61.7 MiB RSS with all previews and up to 1.1% CPU during scrolling. Dev8 performance is unmeasured.
+
+## Rev 0.1-dev8a · 2026-12-16
+
+Dev8 on the Intel laptop produced about four intermittent unresponsive warnings. One dialog named hyprshell.media. Wait restored responsiveness. Dismissing a burst card coincided with one incident. Repeated burst clicks alone did not reproduce it. Workspace switching is a possible trigger.
+
+Dev8a limits each surface to one outstanding frame callback. Hidden surfaces can accumulate a single redraw request while other surfaces continue. The client requests EGL swap interval zero on Wayland, honors suspension when advertised and dispatches queued events after rendering. Media progress ticks no longer redraw bars. No TOML or dependency changes.
+
+43 unit tests and the separate Mesa offscreen GLES test passed. The scheduling tests simulated a withheld media callback for 100 bar and burst updates, suspension and resumption, and stale callbacks after reopening. Live Hyprland reproduction is still pending.
