@@ -1,4 +1,4 @@
-# Shell Lab · Rev 0.1-dev3
+# Shell Lab · Rev 0.1-dev3a
 
 Native GUI experiment for Arch Linux and Hyprland. Everything on the bar is simulated, including power, volume and time. There are no commands behind the buttons, production sockets, D-Bus services, installation steps or Hyprland edits. You can keep the Python shell running. Two reserving bars can stack.
 
@@ -31,7 +31,7 @@ Cargo.lock is authoritative. The system backend of wayland-client 0.31.15 suppli
 
 ## Try the GUI
 
-The four switches open previews. You can also use PWR on the bar. Click a row or tile to change selection. The search field is illustrative, the thumbnails are generated and no power action executes. Use × or the switch to close a preview. The notification remains open for layout work. Make sure the terminal prints Shell Lab 0.1.0-dev3.
+The four switches open previews. You can also use PWR on the bar. Click a row or tile to change selection. The search field is illustrative, the thumbnails are generated and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. The notification remains open for layout work. Make sure the terminal prints Shell Lab 0.1.0-dev3a.
 
 ## Live configuration
 
@@ -59,12 +59,12 @@ The hover and selected colors default to secondary and accent. Global keys inclu
 | power.toml | Three buttons, each at least 90×72 |
 | playground.toml | Cards at least 140×140, switch_height 32–130. Use position = "window". |
 
-All five view files use logical pixels. width (200–3840) and height (80–2160) set the preferred size. item_width and item_height are capped at 1600 and 800. padding (0–96) is the minimum inset in the design before scaling. gap (0–64) separates items. Content is centered and shrinks proportionally to fit. Extra space stays around the content. Choose a larger surface or smaller items if text is too small. title controls the in-view heading. The close control retains its own space. Very large fonts can clip.
+All five view files use logical pixels. width (200–3840) and height (80–2160) set the preferred size. item_width and item_height are capped at 1600 and 800. padding (0–96) is the minimum inset in the design before scaling. gap (0–64) separates items. Content is centered and shrinks proportionally to fit. Extra space stays around the content. Choose a larger surface or smaller items if text is too small. title controls the in-view heading. Each preview accepts `show_close = true` above [style] to restore × independently of title. It defaults to false when omitted and reloads live. Very large fonts can clip.
 
 ### Placement
 
 - `position = "window"` gives Hyprland an ordinary xdg toplevel. The compositor controls its actual dimensions and location. The requested size is used at creation when the compositor leaves it unspecified. Live width and height edits change the content bounds. Reopen to request new initial dimensions. The playground always uses this mode.
-- Previews can also use `"center"`, `"top-left"`, `"top-right"`, `"bottom-left"` or `"bottom-right"` for a layer-shell overlay. The compositor chooses the output. Corner placements use margin (0–300). Changing placement between window and overlay recreates the surface while retaining selection. Overlays can cover the playground, so use × to dismiss. The notification starts at top-right. Without layer-shell, previews fall back to normal windows in playground-only mode.
+- Previews can also use `"center"`, `"top-left"`, `"top-right"`, `"bottom-left"` or `"bottom-right"` for a layer-shell overlay. The compositor chooses the output. Corner placements use margin (0–300). Changing placement between window and overlay recreates the surface while retaining selection. If an overlay covers its switch, enable show_close live to dismiss it. The notification starts at top-right. Without layer-shell, previews fall back to normal windows in playground-only mode.
 - The bar uses shell-lab-dev3. Overlay namespaces append the view name. Window IDs use org.shelllab.dev3 with .lab, .launcher, .wallpaper, .notifications or .power. No rules are installed.
 
 ### Playground diagnostic
@@ -81,7 +81,7 @@ Unsafe calls are confined to egl.rs, render.rs and events.rs. All EGL/GL operati
 
 ## Validation and limitations
 
-The locked release built on Debian x86_64 with Rust 1.90.0. ldd confirmed libwayland-client, libwayland-egl and libEGL. Nine automated tests and one explicit offscreen test passed. See FEATURES.md and docs/captures for actual Mesa llvmpipe GLES 3.2 output with fallback fonts. The build environment had no target GPU or live Hyprland session. Unit tests check configuration, hit regions and close actions. Offscreen readback checks both sample changes using deterministic fixtures in tests/defaults. Verify compositor events, redraw, closing, scaling and reservation on Arch.
+The locked release built on Debian x86_64 with Rust 1.90.0. ldd confirmed libwayland-client, libwayland-egl and libEGL. Ten automated tests and one explicit offscreen test passed. See FEATURES.md and docs/captures for actual Mesa llvmpipe GLES 3.2 output with fallback fonts. The build environment had no target GPU or live Hyprland session. Unit tests check configuration, hit regions and close actions. Offscreen readback checks both sample changes using deterministic fixtures in tests/defaults. Verify compositor events, redraw, closing, scaling and reservation on Arch.
 
 1. Start on the Intel laptop first. Confirm Intel graphics in stderr, crisp small text, aligned clicks, idle CPU and smooth radius transitions. Check the display at native scale and your usual fractional setting.
 2. Repeat on the Radeon desktop. Inspect `hyprctl layers` for exactly one shell-lab-dev3 per enabled monitor. Confirm tiled windows stop below the bar. Toggle reserve_space to compare the work area. Change the module order and height live.

@@ -20,3 +20,7 @@ Added four mock previews with synchronized switches and close buttons. Full-card
 
 ## Rev 0.1-dev3
 Added five per-view layout files, inherited styles, view placement and atomic validation. Hidden wallpaper and power headings by default. Added --check-config, explicit surface damage, selected borders, stationary-pointer hit refresh and optional playground trace. Local sample actions no longer invalidate every output. No new dependencies, services or production changes. Locked release, lint, nine automated tests and one software EGL test passed. Live presentation remains open.
+
+## Rev 0.1-dev3a
+- Added optional per-preview show_close. Hidden controls release their layout space. Existing dev3 config files remain valid and window IDs are unchanged.
+- Locked release, Clippy, config validation, ten unit tests and one Mesa offscreen test passed. Updated captures. Live Hyprland testing pending.
