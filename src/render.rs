@@ -302,9 +302,9 @@ mod tests {
             ("lab", 780, 560, view.lab(780., 560.)),
             ("after", 780, 560, after.lab(780., 560.)),
             ("launcher", 460, 400, view.preview(0, 460., 400.)),
-            ("wallpaper", 820, 440, view.preview(1, 820., 440.)),
+            ("wallpaper", 820, 384, view.preview(1, 820., 384.)),
             ("notifications", 356, 118, view.preview(2, 356., 118.)),
-            ("power", 540, 220, view.preview(3, 540., 220.)),
+            ("power", 540, 192, view.preview(3, 540., 192.)),
             ("bar", 1440, 38, view.bar(1440., 38.)),
         ] {
             renderer.draw(&scene, w, h, 1., &cfg.theme.font);
