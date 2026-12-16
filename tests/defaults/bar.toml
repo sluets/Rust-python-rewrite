@@ -41,3 +41,11 @@ text = "#8ec07c"
 brackets = "#fabd2f"
 # border = "#83a598" # one pixel when set
 # pressed = "#83a598" # top of pressed gradient
+
+# Optional outer frame overrides. Omitted fields inherit theme.toml.
+# For compositor-only borders set border = 0 inside the existing style table.
+# [border_gradient]
+# enabled = true
+# start = "#fabd2f"
+# end = "#83a598"
+# angle = 45

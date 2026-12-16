@@ -24,3 +24,11 @@ show_art = true
 # selected = "#fe8019"
 # border = 2
 # radius = 10
+
+# Optional outer frame overrides. Omitted fields inherit theme.toml.
+# For compositor-only borders set border = 0 inside the existing style table.
+# [border_gradient]
+# enabled = true
+# start = "#fabd2f"
+# end = "#83a598"
+# angle = 45

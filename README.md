@@ -1,4 +1,4 @@
-# Shell Lab · Rev 0.1-dev4a
+# Shell Lab · Rev 0.1-dev4c
 
 Native GUI experiment for Arch Linux and Hyprland. Everything on the bar is simulated, including power, volume and time. There are no commands behind the buttons, production sockets, D-Bus services, installation steps or Hyprland edits. You can keep the Python shell running. Two reserving bars can stack.
 
@@ -33,7 +33,7 @@ Cargo.lock is authoritative. The system backend of wayland-client 0.31.15 suppli
 
 ## Try the GUI
 
-The four switches open previews. You can also use PWR on the bar. Click a row or tile to change selection. The search field is illustrative, the thumbnails are generated and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. The notification remains open for layout work. Make sure the terminal prints Shell Lab 0.1.0-dev4a.
+The four switches open previews. You can also use PWR on the bar. Click a row or tile to change selection. The search field is illustrative, the thumbnails are generated and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. The notification remains open for layout work. Make sure the terminal prints Shell Lab 0.1.0-dev4c.
 
 ## Live configuration
 
@@ -61,10 +61,24 @@ The hover and selected colors default to secondary and accent. Global keys inclu
 | power.toml | Three buttons, each at least 90×72 |
 | playground.toml | Cards at least 140×140, switch_height 32–130. Use position = "window". |
 
+### Shared borders
+
+The [border_gradient] table in config/theme.toml sets the outer frame for the bar, launcher, wallpaper picker, notifications, power menu and playground. Save edits for live reload. Each component file can include its own [border_gradient] table with only the fields you want to override. For example, append this to notifications.toml to keep both theme colors and rotate the gradient.
+
+```toml
+[border_gradient]
+angle = 90
+```
+
+Use enabled = false in the local gradient table for a solid accent frame. To let Hyprland supply the entire border, set border = 0 inside the component’s existing [style] table. This leaves the shared theme unchanged. No compositor rules are installed.
+
+When upgrading from dev4b, move your [border_gradient] table from bar.toml to the end of theme.toml to share it. Keeping it in bar.toml preserves the bar override. Without a global table, supply enabled, start and end together for a local gradient.
+
 ### Bar sizing and hover
 
-Edit config/bar.toml and save to reload. Keep gap and padding above all tables. Existing dev3a files work. Copy the three new tables from the shipped file to expose the controls.
+Edit config/bar.toml and save to reload. Keep gap and padding above all tables. Existing dev3a files work. Copy the desired tables from the shipped file to expose the controls.
 
+- **[border_gradient]** controls the outer frame. Set enabled = true with start and end colors in #RRGGBB or #RRGGBBAA form. The optional angle is an integer in degrees clockwise from left to right. Use 0 for horizontal, 90 for top to bottom and 180 to reverse horizontal. The gradient follows the physical angle, so on a wide thin bar use angles close to 90 for a strong vertical change. Set enabled = false for a solid accent border. The existing border thickness and radius still apply. A thickness of zero hides the frame.
 - **[widths]** accepts workspaces (each number), media, network, bluetooth, volume, clock and power. Zero or omitted uses Cosmic Text advances plus bracket slots and twice the relevant padding. A value from 1 to 3840 sets the complete button and pointer width in logical pixels. It overrides padding. Narrow targets shrink type to fit, so start near the natural width. If the row exceeds the output, buttons and gaps compress together. The space module takes any slack.
 - **[brackets]** accepts enabled, font, size (6–96), bold and active color. Omit font to follow the bar font and size to follow its size plus two. Keep the height large enough for the font. Enabled brackets reserve measured space even at rest to avoid jitter. Disable them for minimum spacing.
 - **[hover]** applies to every bar button. background falls back to panel, text to the style hover color and brackets to hover text. Optional border draws a one-pixel outline. pressed sets the top of the pressed gradient. Use six or eight hex digits. Explicit hover settings override inherited colors.
@@ -92,7 +106,7 @@ Unsafe calls are confined to egl.rs, render.rs and events.rs. All EGL/GL operati
 
 ## Validation and limitations
 
-The locked release built on Debian x86_64 with Rust 1.90.0. ldd confirmed libwayland-client, libwayland-egl and libEGL. Fourteen automated tests and one explicit offscreen test passed. See FEATURES.md and docs/captures for actual Mesa llvmpipe GLES 3.2 output with fallback fonts. The build environment had no target GPU or live Hyprland session. Unit tests check configuration, hit regions and close actions. Offscreen readback checks both sample changes using deterministic fixtures in tests/defaults. Verify compositor events, redraw, closing, scaling and reservation on Arch.
+The locked release built on Debian x86_64 with Rust 1.90.0. ldd confirmed libwayland-client, libwayland-egl and libEGL. Sixteen automated tests and one explicit offscreen test passed. See FEATURES.md and docs/captures for actual Mesa llvmpipe GLES 3.2 output with fallback fonts. The build environment had no target GPU or live Hyprland session. Unit tests check configuration, hit regions and close actions. Offscreen readback checks both sample changes using deterministic fixtures in tests/defaults. Verify compositor events, redraw, closing, scaling and reservation on Arch.
 
 1. Start on the Intel laptop first. Confirm Intel graphics in stderr, crisp small text, aligned clicks, idle CPU and smooth radius transitions. Check the display at native scale and your usual fractional setting.
 2. Repeat on the Radeon desktop. Inspect `hyprctl layers` for exactly one shell-lab-dev3 per enabled monitor. Confirm tiled windows stop below the bar. Toggle reserve_space to compare the work area. Change the module order and height live.

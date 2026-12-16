@@ -5,6 +5,7 @@ pub type Color = [f32; 4];
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Theme {
+    pub border_gradient: Option<BorderGradient>,
     #[serde(deserialize_with = "color")]
     pub background: Color,
     #[serde(deserialize_with = "color")]
@@ -83,6 +84,17 @@ pub struct Bar {
     pub brackets: Brackets,
     #[serde(default)]
     pub hover: BarHover,
+}
+#[derive(Deserialize, Debug, PartialEq, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub struct BorderGradient {
+    pub enabled: bool,
+    #[serde(deserialize_with = "color")]
+    pub start: Color,
+    #[serde(deserialize_with = "color")]
+    pub end: Color,
+    #[serde(default)]
+    pub angle: i32,
 }
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
@@ -211,11 +223,27 @@ fn table(source: &str) -> Result<toml::Table, String> {
 }
 fn split(source: &str, base: &toml::Table) -> Result<(toml::Table, Theme), String> {
     let mut data = table(source)?;
-    let overrides = match data.remove("style") {
+    let mut overrides = match data.remove("style") {
         None => toml::Table::new(),
         Some(toml::Value::Table(v)) => v,
         _ => return Err("expected [style]".into()),
     };
+    // Preserve dev4b's top-level table and inherit individual gradient fields.
+    if let Some(gradient) = data.remove("border_gradient")
+        && overrides
+            .insert("border_gradient".into(), gradient)
+            .is_some()
+    {
+        return Err("define border_gradient only once".into());
+    }
+    if let (Some(toml::Value::Table(shared)), Some(toml::Value::Table(local))) = (
+        base.get("border_gradient"),
+        overrides.get_mut("border_gradient"),
+    ) {
+        for (key, value) in shared {
+            local.entry(key.clone()).or_insert_with(|| value.clone());
+        }
+    }
     Ok((data, resolve(base.clone(), overrides)?))
 }
 impl Config {
@@ -307,6 +335,7 @@ pub enum Action {
 }
 #[cfg_attr(test, derive(Debug, PartialEq))]
 pub enum Paint {
+    GradientFrame(Rect, Color, f32, f32, BorderGradient),
     Bracket(Rect, &'static str, f32, Color, String, bool),
     Box(Rect, Color, Color, f32, f32, Color),
     Label(Rect, String, f32, Color),
@@ -409,18 +438,10 @@ impl View<'_> {
         h: f32,
         mut measure: impl FnMut(&str, f32, &str, bool) -> f32,
     ) -> Scene {
-        let mut s = Scene::default();
         let t = &self.config.theme;
         let b = &self.config.bar;
         let m = self.model;
-        s.paint.push(Paint::Box(
-            Rect(0., 0., w, h),
-            t.background,
-            t.background,
-            t.radius as f32,
-            t.border as f32,
-            t.accent,
-        ));
+        let mut s = self.frame(w, h, t);
         let mut items = vec![];
         use Module::*;
         const PLAYING: &str = "II  NoMeansNo - Rags";
@@ -609,14 +630,15 @@ impl Canvas {
 impl View<'_> {
     fn frame(&self, w: f32, h: f32, t: &Theme) -> Scene {
         let mut scene = Scene::default();
-        scene.paint.push(Paint::Box(
-            Rect(0., 0., w, h),
-            t.background,
-            t.background,
-            t.radius as f32,
-            t.border as f32,
-            t.accent,
-        ));
+        let bounds = Rect(0., 0., w, h);
+        let radius = t.radius as f32;
+        let border = t.border as f32;
+        scene.paint.push(
+            match t.border_gradient.filter(|g| g.enabled && border > 0.) {
+                Some(g) => Paint::GradientFrame(bounds, t.background, radius, border, g),
+                None => Paint::Box(bounds, t.background, t.background, radius, border, t.accent),
+            },
+        );
         scene
     }
     pub fn lab(&self, w: f32, h: f32) -> Scene {
@@ -638,7 +660,7 @@ impl View<'_> {
         if l.title {
             s.label(
                 r(0., 0., width, 28.),
-                "S H E L L   /   0.1-dev4a",
+                "S H E L L   /   0.1-dev4c",
                 size * 0.88,
                 t.accent,
             );
@@ -1197,8 +1219,59 @@ mod configuration_tests {
         assert_eq!(isolated.theme.size, 17);
     }
     #[test]
+    fn gradient_is_optional() {
+        let mut c = Config::fixture();
+        let model = Model::default();
+        let frame = |config: &Config| {
+            View {
+                config,
+                model: &model,
+                hover: None,
+                pressed: None,
+            }
+            .bar(1440., 38., |_, _, _, _| 10.)
+            .paint
+            .remove(0)
+        };
+        assert!(matches!(frame(&c), Paint::GradientFrame(..)));
+        c.theme.border_gradient.as_mut().unwrap().enabled = false;
+        let solid = frame(&c);
+        assert!(matches!(solid,Paint::Box(_,_,_,_,_,edge) if edge==c.theme.accent));
+        c.theme.border_gradient = None;
+        assert_eq!(frame(&c), solid);
+    }
+    #[test]
+    fn shared_gradient_and_partial_overrides() {
+        let c = edited("theme", "angle = 0", "angle = 45").unwrap();
+        assert_eq!(c.theme.border_gradient.unwrap().angle, 45);
+        assert!(
+            c.views
+                .iter()
+                .all(|(_, t)| t.border_gradient == c.theme.border_gradient)
+        );
+        let c = edited(
+            "notifications",
+            "show_art = true",
+            "show_art = true\n[border_gradient]\nangle = 90",
+        )
+        .unwrap();
+        let mut expected = c.theme.border_gradient.unwrap();
+        expected.angle = 90;
+        assert_eq!(c.views[2].1.border_gradient, Some(expected));
+        assert_eq!(c.views[1].1.border_gradient, c.theme.border_gradient);
+        let c = edited(
+            "bar",
+            "reserve_space = true",
+            "reserve_space = true\n[border_gradient]\nenabled = false",
+        )
+        .unwrap();
+        assert!(!c.theme.border_gradient.unwrap().enabled);
+        assert!(c.views[2].1.border_gradient.unwrap().enabled);
+    }
+    #[test]
     fn rejects_bad_candidates() {
         for (name, from, to) in [
+            ("theme", "start = \"#fabd2f\"", "start = \"oops\""),
             ("bar", "network = 0", "network = 4000"),
             ("bar", "size = 19", "size = 0"),
             ("bar", "brackets = \"#fabd2f\"", "brackets = \"bad\""),

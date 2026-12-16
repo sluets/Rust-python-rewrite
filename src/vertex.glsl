@@ -18,6 +18,13 @@ void main(){
  uv=position_uv.zw;
  local=position_uv.xy-bounds.xy;
  extent=bounds.zw;
+ // Project the frame corners once per vertex. The rasterizer interpolates
+ // the gradient coordinate across both triangles, including rounded edges.
+ if(style.z < -0.5){
+   vec2 axis=vec2(cos(style.w),sin(style.w));
+   float span=max(dot(abs(axis),extent),0.0001);
+   uv.x=0.5+dot(local-0.5*extent,axis)/span;
+ }
  params=style;
  a=top_color; b=bottom_color; edge=stroke;
 }
