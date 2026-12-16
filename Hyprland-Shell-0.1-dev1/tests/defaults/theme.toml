@@ -1,0 +1,11 @@
+# Logical pixels. Colors accept RRGGBB or RRGGBBAA.
+background = "#282828f2"
+panel = "#3c3836"
+foreground = "#fbf1c7"
+accent = "#fabd2f"
+secondary = "#83a598"
+font = "JetBrains Mono"
+size = 17
+radius = 10
+border = 2
+animation_ms = 180
