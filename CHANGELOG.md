@@ -28,3 +28,6 @@ Added five per-view layout files, inherited styles, view placement and atomic va
 ## Rev 0.1-dev4
 - Replaced character estimates with cached Cosmic Text measurements. Added per-module widths, independent bracket typography and hover colors. Default module padding is zero with a two-pixel gap. Media holds its width across play and pause.
 - Kept dev3 Wayland IDs and existing dependencies. Locked release, Clippy, all seven configs, 13 unit tests and one offscreen test passed.
+
+## Rev 0.1-dev4a
+- WiFi, Bluetooth and volume now show only hover and press feedback. Removed simulated device toggles. The mock percentage stays visible after clicking. Existing TOML settings remain valid.

@@ -1,6 +1,8 @@
-# Shell Lab · Rev 0.1-dev4
+# Shell Lab · Rev 0.1-dev4a
 
 Native GUI experiment for Arch Linux and Hyprland. Everything on the bar is simulated, including power, volume and time. There are no commands behind the buttons, production sockets, D-Bus services, installation steps or Hyprland edits. You can keep the Python shell running. Two reserving bars can stack.
+
+WiFi, BT and volume show hover and press feedback only. Their future targets are nmtui, Blueman and pavucontrol. This build launches nothing and tracks no utility windows.
 
 ## First run
 
@@ -31,7 +33,7 @@ Cargo.lock is authoritative. The system backend of wayland-client 0.31.15 suppli
 
 ## Try the GUI
 
-The four switches open previews. You can also use PWR on the bar. Click a row or tile to change selection. The search field is illustrative, the thumbnails are generated and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. The notification remains open for layout work. Make sure the terminal prints Shell Lab 0.1.0-dev4.
+The four switches open previews. You can also use PWR on the bar. Click a row or tile to change selection. The search field is illustrative, the thumbnails are generated and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. The notification remains open for layout work. Make sure the terminal prints Shell Lab 0.1.0-dev4a.
 
 ## Live configuration
 
@@ -90,7 +92,7 @@ Unsafe calls are confined to egl.rs, render.rs and events.rs. All EGL/GL operati
 
 ## Validation and limitations
 
-The locked release built on Debian x86_64 with Rust 1.90.0. ldd confirmed libwayland-client, libwayland-egl and libEGL. Thirteen automated tests and one explicit offscreen test passed. See FEATURES.md and docs/captures for actual Mesa llvmpipe GLES 3.2 output with fallback fonts. The build environment had no target GPU or live Hyprland session. Unit tests check configuration, hit regions and close actions. Offscreen readback checks both sample changes using deterministic fixtures in tests/defaults. Verify compositor events, redraw, closing, scaling and reservation on Arch.
+The locked release built on Debian x86_64 with Rust 1.90.0. ldd confirmed libwayland-client, libwayland-egl and libEGL. Fourteen automated tests and one explicit offscreen test passed. See FEATURES.md and docs/captures for actual Mesa llvmpipe GLES 3.2 output with fallback fonts. The build environment had no target GPU or live Hyprland session. Unit tests check configuration, hit regions and close actions. Offscreen readback checks both sample changes using deterministic fixtures in tests/defaults. Verify compositor events, redraw, closing, scaling and reservation on Arch.
 
 1. Start on the Intel laptop first. Confirm Intel graphics in stderr, crisp small text, aligned clicks, idle CPU and smooth radius transitions. Check the display at native scale and your usual fractional setting.
 2. Repeat on the Radeon desktop. Inspect `hyprctl layers` for exactly one shell-lab-dev3 per enabled monitor. Confirm tiled windows stop below the bar. Toggle reserve_space to compare the work area. Change the module order and height live.
