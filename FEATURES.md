@@ -85,3 +85,9 @@ All earlier parity gates remain open. See README.md for live checks.
 
 ## Rev 0.1-dev4a
 - The new utility button test checks hover, press, click, pointer departure and unchanged hit regions on all three shortcuts. All 14 unit tests and the separate offscreen Mesa test passed. Live Hyprland input remains unverified.
+
+## Rev 0.1-dev4b
+- Fifteen unit tests passed, including solid fallback and malformed color checks. The separate Mesa offscreen test verified horizontal and vertical border endpoint pixels. See bar.png and vertical.png in docs/captures. Live Hyprland and hardware GPU testing pending.
+
+## Rev 0.1-dev4c
+- Sixteen unit tests passed, including partial overrides and shared defaults. Mesa offscreen readback checked gradient endpoints for all six surfaces and a vertical bar. Live Hyprland decoration and placement remain unverified.

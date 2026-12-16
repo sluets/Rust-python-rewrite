@@ -22,5 +22,10 @@ void main(){
  float d=length(max(q,0.))+min(max(q.x,q.y),0.)-r;
  float outer=clamp(.5-d,0.,1.);
  float inner=clamp(.5-d-params.y,0.,1.);
+ if(params.z < -0.5){
+   vec4 stroke=mix(premul(edge),premul(b),clamp(uv.x,0.,1.));
+   pixel=premul(a)*inner+stroke*(outer-inner);
+   return;
+ }
  pixel=mix(premul(a),premul(b),local.y/extent.y)*inner+premul(edge)*(outer-inner);
 }

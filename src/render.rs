@@ -270,6 +270,18 @@ impl Renderer {
         let physical = |r: Rect| Rect(r.0 * scale, r.1 * scale, r.2 * scale, r.3 * scale);
         for p in &scene.paint {
             match p {
+                // Negative kind selects a solid fill with two stroke colors.
+                Paint::GradientFrame(r, fill, radius, border, g) => self.quad(
+                    physical(*r),
+                    Rect::default(),
+                    [
+                        radius * scale,
+                        border * scale,
+                        -1.,
+                        (g.angle.rem_euclid(360) as f32).to_radians(),
+                    ],
+                    [*fill, g.end, g.start],
+                ),
                 Paint::Box(r, a, b, radius, border, edge) => self.quad(
                     physical(*r),
                     Rect::default(),
@@ -313,6 +325,8 @@ mod tests {
             model: &changed,
             ..view
         };
+        let mut vertical = Config::fixture();
+        vertical.theme.border_gradient.as_mut().unwrap().angle = 90;
         let mut baseline = vec![];
         for (name, w, h, scene) in [
             ("lab", 780, 560, view.lab(780., 560.)),
@@ -326,6 +340,16 @@ mod tests {
                 1440,
                 38,
                 view.bar(1440., 38., |s, z, f, b| renderer.measure(s, z, f, b)),
+            ),
+            (
+                "vertical",
+                1440,
+                38,
+                View {
+                    config: &vertical,
+                    ..view
+                }
+                .bar(1440., 38., |s, z, f, b| renderer.measure(s, z, f, b)),
             ),
             (
                 "wifi",
@@ -351,6 +375,17 @@ mod tests {
                     gl::PixelPackData::Slice(Some(&mut bytes)),
                 );
                 assert_eq!(renderer.gl.get_error(), gl::NO_ERROR)
+            }
+            if name == "vertical" {
+                let bottom = &bytes[720 * 4..][..4];
+                let top = &bytes[(37 * 1440 + 720) * 4..][..4];
+                assert!(top[0] > 240 && top[2] < 55 && bottom[0] < 140 && bottom[2] > 145);
+            }
+            if name != "vertical" {
+                let row = (h / 2 * w * 4) as usize;
+                let left = &bytes[row..][..4];
+                let right = &bytes[row + (w as usize - 1) * 4..][..4];
+                assert!(left[0] > 240 && left[2] < 55 && right[0] < 140 && right[2] > 145);
             }
             if name == "lab" {
                 baseline = bytes.clone()

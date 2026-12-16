@@ -31,3 +31,9 @@ Added five per-view layout files, inherited styles, view placement and atomic va
 
 ## Rev 0.1-dev4a
 - WiFi, Bluetooth and volume now show only hover and press feedback. Removed simulated device toggles. The mock percentage stays visible after clicking. Existing TOML settings remain valid.
+
+## Rev 0.1-dev4b
+- Added a two-color bar border with live angle, alpha and color controls. Existing configurations keep their solid accent border. The shipped example uses gold and blue. The shader reuses the existing frame geometry and draw batch.
+
+## Rev 0.1-dev4c
+- Shared the gradient frame across all six surfaces. Per-view tables inherit each missing field from theme.toml. Existing bar overrides retain precedence. No dependencies or compositor changes.
