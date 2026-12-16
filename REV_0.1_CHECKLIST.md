@@ -1,12 +1,19 @@
 # Rev 0.1 | Living GUI checklist
 
-**Updated 2026-12-16 · Current build 0.1-dev7 · Visual baseline dev4c · Milestone open**
+**Updated 2026-12-16 · Current build 0.1-dev8 · Visual baseline dev4c · Milestone open**
 
-The six existing surfaces establish the look and feel. The biggest gaps are reusable widgets and focus traversal, missing mock views and hardware validation. Keep all desktop data simulated until GUI approval.
+The playground, bar and eight previews use simulated data. Focus traversal, animation, diagnostics and hardware validation remain open.
 
-**Next proposed build — dev8.** Clock and calendar, notification bursts, media, tray, menus and remaining simulated actions. Keep real .desktop discovery and themed icon lookup for integration.
+**Next proposed build — dev9.** Animation, playground coverage, debug overlays and stress cases. Keep real services deferred.
+
+### Evidence at dev8
+
+- [x] 40 unit tests, one separate offscreen GLES test, strict Clippy, rustfmt, locked release build and eleven TOML files passed. The Lua example produced nine entries against a stub. No live compositor or target GPU was available.
+- [ ] Verify dev8 on both machines. Test single-selection handoff, right-click actions, tray focus loss, slider dragging, burst expiry and idle CPU after closing all panels.
 
 ### Evidence at dev7
+
+- [x] User screenshot with all windows open. One shell-lab process reported 63,184 KiB RSS (61.7 MiB) and 1.2% lifetime average CPU in ps. Intel laptop. With all windows open, the user observed up to 1.1% CPU while scrolling the wallpaper picker and launcher. Idle CPU, GPU memory and RSS after repeated passes remain unmeasured.
 
 - [x] 32 unit tests and one separate Mesa llvmpipe GLES test passed. Formatting, strict Clippy, locked release build and all seven config checks passed. Dev6 TOML also passed unchanged. Tests exercised grid resizing, partial rows, rapid page requests, cache reuse, eviction, reloading and missing files.
 - [ ] Check scrolling, keyboard focus, dismissal, scaling and memory after repeated gallery passes on Intel and Radeon under Hyprland. No live compositor was available here.
@@ -40,6 +47,9 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 ## 1. Native platform and renderer
 
 - [x] Native Wayland xdg windows and layer-shell surfaces, distinct app IDs and namespaces.
+- [x] Dev8 — give each window a stable, version-independent app ID and title. Use stable layer namespaces. Allow per-view TOML overrides and document the mapping.
+- [ ] Dev8 — test initial and live TOML sizing for floating windows while respecting compositor-assigned tiled sizes. Keep tiled testing usable without rules.
+- [x] Dev8 — supply an optional standalone Hyprland Lua example for floating and centering. Leave the active configuration untouched.
 - [x] Shared EGL context, per-surface EGL windows, OpenGL ES 3 and custom GLSL. Explicit software diagnostic mode.
 - [x] Cosmic Text shaping, shared label cache and glyph atlas with coverage and color glyph rendering.
 - [x] Premultiplied transparency, antialiased rounded boxes, solid borders, fills and two-color angled border gradients.
@@ -74,7 +84,7 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 - [x] Per-output bars, workspace highlights, clock/date, network, Bluetooth, volume, media and power preview.
 - [x] Live ordering, visibility, measured or fixed widths, separate spacing, hover colors and bracket typography. Stable media target across play and pause.
 - [x] WiFi, BT and volume show transient feedback only. No device toggles, utility launches or application tracking.
-- [ ] Add tray icons and menus. Consider configurable icons for text placeholders.
+- [x] Tray icon pair opens the simulated tray menu panel.
 - [ ] **Verify** one bar per output, usable work area, no duplicates or migration after reconnect. Test both reservation modes.
 - [ ] **Decision** — original demo specified no reservation. dev4c ships with reserve_space = true after reports of windows covering the bar. Keep current behavior pending a final choice. Set false when testing alongside a reserving Python bar.
 
@@ -87,39 +97,44 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 
 ### Wallpaper picker
 
+- [x] Dev8 integrates the wallpaper focus fix. Only one tile is highlighted after switching inputs or paging. No separate patch needed.
+- [ ] Verify pointer and keyboard handoff under Hyprland.
+
 - [x] Configurable grid, 72 bundled samples and pointer selection.
 - [x] Load sample thumbnails through the shared cache. Exercise large collections, failed images, scrolling, keyboard selection and dismissal. Never change the wallpaper.
 
 ### Power menu
 
 - [x] Mock power off, reboot and restart shell buttons.
-- [ ] Add suspend, lock and logout. Verify all six actions remain simulated. Configurable action order and visibility are optional improvements.
+- [x] Add suspend, lock and logout. Verify all six actions remain simulated. Configurable action order and visibility are optional improvements.
 
 ### Notifications
 
 - [x] Single preview with title/body text, sample artwork, positioning, styling and inherited gradient.
 - [x] Render sample artwork in the single-notification preview.
-- [ ] Add a separate stacked burst scenario.
-- [ ] Simulate click dismissal, timeout, persistent notifications, appearance and dismissal animations. Check replacement and cleanup under bursts.
+- [x] Add a separate stacked burst scenario.
+- [x] Click dismissal, persistent cards, six-second expiry and replay with deadline cleanup.
+- [ ] Animate appearance and dismissal. Stress repeated replacement and cleanup.
 
 ### Desktop clock and calendar
 
-- [ ] Build the standalone clock with simulated time/date, calendar and month navigation. Add clock.toml for placement and styling. The bar time toggle covers only the bar.
+- [x] Build the standalone clock with simulated time/date, calendar and month navigation. Add clock.toml for placement and styling. The bar time toggle covers only the bar.
 
 ### Media
 
 - [x] Fake artist and track display, play/pause simulation and stable button width.
-- [ ] Add sample album art, previous and next actions and simulated progress. Test missing metadata and long titles.
+- [x] Add sample album art, previous and next actions and simulated progress. Test missing metadata and long titles.
 
 ### Tray and popups
 
-- [ ] Mock tray icons, hover, context menus, edge-aware placement, focus and dismissal.
-- [ ] Build reusable slider and popup controls. The original volume slider demo remains in scope pending a decision on keeping it in the playground only.
+- [x] Mock tray icons, hover, context menus, edge-aware placement, focus and dismissal.
+- [x] Shared volume and seek slider. Volume demo lives in the tray panel.
+- [ ] Generalize tray popup placement and add keyboard menu traversal.
 - [x] Future external tools selected — kitty with nmtui, blueman-manager and pavucontrol. No custom device managers planned.
 
 ## 4. Configuration
 
-- [x] Shared theme.toml and bar, launcher, wallpaper, power, notifications and playground TOML files.
+- [x] Shared theme.toml and bar, launcher, wallpaper, power, notifications, clock, media, tray, burst and playground TOML files.
 - [x] Live reload, debounced saves and atomic replacement. Invalid candidates retain the last good configuration.
 - [x] Colors and alpha, fonts, dimensions, gaps, padding, margins, radius, borders, gradients, visibility and bar module order.
 - [x] Optional titles and close buttons on previews. Shared gradient fields can be overridden individually. A local border of zero permits compositor decoration.
@@ -132,7 +147,8 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 - [ ] **Verify** Square and Alpha visibly change on Hyprland. Earlier clicks logged without an obvious change. Later offscreen samples differed.
 - [ ] Add font size and weight comparisons, icons, images, emoji, widget states, scrolling and animation examples.
 - [ ] Add layout bounds, pointer hitboxes, timing and render statistics.
-- [ ] **Partial** — demo, bar, playground, launcher and wallpaper entry points work. Proposed individual launches also cover clock, power and notifications. Proposed flags include --debug-layout, --debug-render and --debug-input.
+- [x] Standalone launch for every view and the shared demo.
+- [ ] Add debug layout, rendering and input flags.
 
 | Scenario | Exercise | Status |
 |---|---|---|
@@ -140,7 +156,7 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 | Empty | No apps, notifications or media | Open |
 | Crowded | Excess workspaces and tray icons | Open |
 | Long text | Overflow, clipping, truncation and wrapping | Open |
-| Notification burst | Stacking, replacement and expiration | Open |
+| Notification burst | Stacking, replacement and expiration | Mock replay and expiry implemented. Live stress pending |
 | Wallpaper stress | Large set, quick scroll and cache bounds | 72 samples passed offscreen. Live stress pending |
 | Animation stress | Concurrent motion, pacing and return to idle | Open |
 
@@ -157,7 +173,8 @@ Desktop — Ryzen 7 7800X3D, RX 9070 XT, dual 2560×1440. Laptop — 10th-genera
 | Enumeration, reservation and multiple outputs where available | Pending | Pending |
 | Unplug, reconnect, wake, zero outputs and recovery | Pending | Pending |
 | Idle CPU, redraws and wakeups | Pending | Pending |
-| RSS and PSS at idle and under load | Pending | Pending |
+| CPU during gallery and launcher scrolling | Pending | Up to 1.1% observed with all windows open |
+| RSS and PSS at idle and under load | Pending | 61.7 MiB RSS all open. Idle and PSS pending |
 | GPU utilization and VRAM or shared memory | Pending | Pending |
 | Frame times and smoothness under matched scenarios | Pending | Pending |
 | Idle power where measurable | Pending | Pending |
@@ -176,7 +193,7 @@ For each run record date, build, host, compositor and driver, outputs, scale, re
 | dev5 (delivered) | Separate mock state, UI and rendering. Extract reusable layout and widget foundations |
 | dev6 (delivered) | Keyboard, focus, editable search, scrolling and launcher interaction |
 | dev7 (delivered) | Images, asynchronous loading, shared cache and wallpaper picker |
-| dev8 | Clock, calendar, notifications, media, tray, menus and remaining mock actions |
+| dev8 (delivered) | Window identities, floating sizes, optional Lua rules, clock, calendar, notifications, media, tray, menus and remaining mock actions |
 | dev9 | Animations, playground, debugging and stress scenarios |
 | RC1 | Matched hardware checks, profiling, regression review and documentation |
 | 0.1 | GUI acceptance and archived checklist |
@@ -197,3 +214,8 @@ Real Hyprland IPC, workspace and window tracking, D-Bus ownership, MPRIS, notifi
 | 2026-12-16 | 0.1-dev6 | Recorded dev5 visual sign-off. Added focused mock launcher, editable search, scrolling and XKB. 29 unit tests plus offscreen readback passed. Live input pending. |
 | 2026-12-16 | 0.1-dev6 feedback | Positive launcher review. Dev7 image work remains next. |
 | 2026-12-16 | 0.1-dev7 | Confirmed dev6 feedback. Added shared image loading, gallery navigation, sample icons and notification artwork. 32 unit tests and GLES readback passed. Live verification pending. |
+| 2026-12-16 | dev7 feedback | Recorded all-open memory and CPU snapshot. Hardware attribution pending. |
+| 2026-12-16 | dev7 laptop | Confirmed Intel laptop for both measurements. Recorded observed scrolling CPU separately from the process lifetime average. |
+| 2026-12-16 | dev8 scope | Fold window identity and sizing work into dev8. Skip dev7a. Tiled testing continues without rules. |
+| 2026-12-16 | dev7 review | Otherwise accepted. Shared wallpaper selection fix staged for dev8. Live retest pending. |
+| 2026-12-16 | 0.1-dev8 | Eight previews, shared wallpaper selection, stable identities, optional rules and bounded text cache. 40 unit tests and separate GLES test passed. Live tests pending. |

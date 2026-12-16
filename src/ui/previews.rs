@@ -1,6 +1,9 @@
 use super::*;
 impl View<'_> {
     pub fn preview(&self, i: usize, w: f32, h: f32) -> Scene {
+        if i >= 4 {
+            return self.panel_view(i, w, h);
+        }
         let (l, t) = &self.config.views[i];
         let mut s = Scene::frame(w, h, t);
         let (a, b, g) = (l.item_width as f32, l.item_height as f32, l.gap as f32);
@@ -23,7 +26,7 @@ impl View<'_> {
             0 => (a, search + rows as f32 * (b + g)),
             1 => (cols as f32 * (a + g) - g, rows as f32 * (b + g) - g),
             2 => (art + a + if l.show_close { 36. } else { 0. }, b),
-            _ => (3. * a + 2. * g, b),
+            _ => (3. * a + 2. * g, 2. * b + g),
         };
         let canvas = Canvas::new(l, w, h, width, height + head);
         let unit = canvas.scale;
@@ -145,7 +148,14 @@ impl View<'_> {
                     let j = start + slot;
                     let Rect(x, y, _, _) = grid.cell(slot);
                     let tile = r(x, y, a, b);
-                    let button = s.button(tile, Action::Choose(i, j), self.pointer(), selected(j));
+                    // Enter and resize may retarget a stationary pointer. Only actual
+                    // navigation moves the cursor, so never tint a second tile.
+                    let pointer = if selected(j) {
+                        self.pointer()
+                    } else {
+                        Pointer::default()
+                    };
+                    let button = s.button(tile, Action::Choose(i, j), pointer, selected(j));
                     let stroke = 3. * unit;
                     button.panel(&mut s, t, [panel, t.background], radius, stroke);
                     let inner = r(x + 3., y + 3., a - 6., b - 6.);
@@ -158,6 +168,7 @@ impl View<'_> {
                 }
             }
             2 => {
+                s.hits.push((Rect(0., 0., w, h), Action::Close(2)));
                 if art > 0. {
                     let cover = r(0., 0., b, b);
                     s.shape(cover, muted, panel, radius);
@@ -183,7 +194,9 @@ impl View<'_> {
             }
             _ => {
                 for (j, (icon, name)) in self.model.power.iter().enumerate() {
-                    let x = (a + g) * j as f32;
+                    let x = (a + g) * (j % 3) as f32;
+                    let y = (b + g) * (j / 3) as f32;
+                    let r = |x, dy, w, h| r(x, y + dy, w, h);
                     let tile = r(x, 0., a, b);
                     s.button(tile, Action::Choose(i, j), self.pointer(), selected(j))
                         .panel(&mut s, t, [panel, t.background], radius, 2. * unit);
@@ -209,4 +222,38 @@ impl View<'_> {
         }
         s
     }
+}
+
+#[test]
+fn gallery_shares_one_cursor_between_pointer_and_keys() {
+    use crate::input::Key;
+    let cfg = Config::fixture();
+    let mut model = MockProvider::default();
+    let theme = &cfg.views[1].1;
+    let check = |model: &MockProvider, hover, index| {
+        let scene = View {
+            config: &cfg,
+            model: model.snapshot(),
+            hover,
+            pressed: None,
+        }
+        .preview(1, 820., 384.);
+        let marked:Vec<_>=scene.hits.iter().filter_map(|(bounds,action)|{
+            if let Action::Choose(1,id)=action && scene.paint.iter().any(|paint|matches!(paint,Paint::Box(r,_,_,_,_,color) if r==bounds && (*color==theme.active() || *color==theme.hot()))) {Some(*id)} else {None}
+        }).collect();
+        assert_eq!(marked, [index]);
+        assert_eq!(model.snapshot().selected[1], index);
+    };
+    let hover = Some(Action::Choose(1, 6));
+    model.point_at(hover);
+    check(&model, hover, 6);
+    model.move_grid(Key::Down, 5, 3);
+    check(&model, None, 11);
+    check(&model, hover, 11);
+    model.point_at(hover);
+    check(&model, hover, 6);
+    model.move_grid(Key::PageDown, 5, 3);
+    model.point_at(Some(Action::Choose(1, 19)));
+    model.move_grid(Key::Left, 5, 3);
+    check(&model, None, 18);
 }

@@ -67,6 +67,14 @@ impl MockProvider {
         let count = self.0.search.count(self.0.apps.len());
         self.0.search.cursor.scroll(steps, count, rows);
     }
+    // Pointer navigation shares the keyboard cursor without activating a choice.
+    pub fn point_at(&mut self, target: Option<Action>) {
+        match target {
+            Some(Action::Choose(0, id)) => self.highlight(id),
+            Some(Action::Choose(1, id)) if id < self.0.wallpapers.len() => self.0.selected[1] = id,
+            _ => (),
+        }
+    }
     pub fn highlight(&mut self, id: usize) {
         let s = &mut self.0.search;
         if let Some(row) = (s.cursor.first..s.count(self.0.apps.len()))
@@ -96,13 +104,46 @@ impl MockProvider {
         let state = &mut self.0;
         use Action::*;
         match a {
+            Month(step) => state.month = (state.month + step).clamp(1900 * 12, 2100 * 12 + 11),
+            Track(step) => {
+                state.track = (state.track as i32 + step).rem_euclid(3) as usize;
+                state.seconds = 0;
+                state.media[0] = [
+                    "II  NoMeansNo - Rags",
+                    "II  The Very Long…",
+                    "II  Unknown track",
+                ][state.track]
+                    .into();
+            }
+            Seek(n) => state.seconds = n.min(180),
+            Level(n) => {
+                state.level = n.min(100);
+                state.volume = format!("{}%", state.level);
+            }
+            Menu(icon) => state.menu = icon,
+            Command(index) => {
+                if let Some(icon) = state.menu.take() {
+                    state.status = format!(
+                        "{}  /  {}",
+                        state.tray[icon].0,
+                        ["Open", "Mute", "Quit"][index]
+                    );
+                }
+            }
+            Dismiss(i) => state.cards[i] = false,
+            Replay => state.cards = [true; 3],
             Workspace(n) => state.workspace = n,
             Media => state.playing ^= true,
             // External utility shortcuts have no persistent selection in the mock.
             Network | Bluetooth | Volume => {}
             Clock => state.date ^= true,
             Power => state.open[3] ^= true,
-            Toggle(i) => state.open[i] ^= true,
+            Toggle(i) => {
+                state.open[i] ^= true;
+                if i == 7 && state.open[i] {
+                    state.cards = [true; 3];
+                }
+            }
             Close(i) => state.open[i] = false,
             Choose(0, id) => {
                 if let Some((name, _)) = state.apps.get(id) {
@@ -115,6 +156,10 @@ impl MockProvider {
                     state.selected[1] = id;
                     eprintln!("mock wallpaper: {file}");
                 }
+            }
+            Choose(3, j) => {
+                state.selected[3] = j;
+                eprintln!("Simulated {}", state.power[j].1);
             }
             Choose(i, j) => state.selected[i] = j,
             Round => {
@@ -132,7 +177,22 @@ impl MockProvider {
         if matches!(a, Toggle(0) | Close(0) | Choose(0, _)) && !state.open[0] {
             state.search = Default::default();
         }
-        eprintln!("mock {a:?}");
+        if !state.open[6] {
+            state.menu = None;
+        }
+        if !state.open[7] || !state.cards[1] {
+            state.expires = None;
+        } else if matches!(a, Replay | Toggle(7)) {
+            state.expires = Some(Instant::now() + std::time::Duration::from_secs(6));
+        }
+        if !state.open[5] || !state.playing {
+            state.beat = None;
+        } else if matches!(a, Toggle(5) | Media | Seek(_) | Track(_)) {
+            state.beat = Some(Instant::now() + std::time::Duration::from_secs(1));
+        }
+        if !matches!(a, Seek(_) | Level(_)) {
+            eprintln!("mock {a:?}");
+        }
     }
 }
 impl Default for Snapshot {
@@ -200,9 +260,16 @@ impl Default for Snapshot {
             .into_iter()
             .map(|(a, b)| (a.into(), b.into()))
             .collect(),
-            power: [("⏻", "Power off"), ("↻", "Reboot"), ("↺", "Restart shell")]
-                .map(|(a, b)| (a.into(), b.into()))
-                .into(),
+            power: [
+                ("⏻", "Power off"),
+                ("↻", "Reboot"),
+                ("↺", "Restart shell"),
+                ("☾", "Suspend"),
+                ("◇", "Lock"),
+                ("↪", "Log out"),
+            ]
+            .map(|(a, b)| (a.into(), b.into()))
+            .into(),
             notification: ("NoMeansNo – Rags".into(), "Tauon  /  Now playing".into()),
             media: ["II  NoMeansNo - Rags".into(), ">  Paused".into()],
             clock: ["12/16/2026  4:20 PM".into(), "4:20 PM".into()],
@@ -210,7 +277,41 @@ impl Default for Snapshot {
             workspace: 2,
             playing: true,
             date: true,
-            open: [false; 4],
+            full_date: "Wednesday   ·   December 16".into(),
+            tray: [
+                ("Chat", "Chat"),
+                ("Mail", "Mail"),
+                ("Music", "Music"),
+                ("Files", "Files"),
+            ],
+            tracks: [
+                ("Rags", "NoMeansNo", "assets/record.svg"),
+                (
+                    "The Very Long Road Back to the Edge of the World",
+                    "Sample artist",
+                    "assets/wallpapers/03.webp",
+                ),
+                ("", "", "assets/icons/Music.svg"),
+            ],
+            notifications: [
+                ("New message", "Chat   ·   Click to dismiss", "Chat"),
+                (
+                    "Download complete",
+                    "Files   ·   Expires in 6 seconds",
+                    "Files",
+                ),
+                ("Now playing", "NoMeansNo   /   Rags", "Music"),
+            ],
+            month: 2026 * 12 + 11,
+            track: 0,
+            seconds: 48,
+            level: 64,
+            menu: None,
+            status: "Select an icon".into(),
+            cards: [true; 3],
+            expires: None,
+            beat: None,
+            open: [false; 8],
             selected: [0, 2, 0, 0],
             round: false,
             fade: false,
@@ -310,4 +411,89 @@ fn gallery_navigation_and_resize() {
     assert_eq!(m.0.first_wall_row, 3);
     m.move_grid(Key::Home, 8, 6);
     assert_eq!((m.0.first_wall_row, m.0.selected[1]), (0, 0));
+}
+
+// Monday-first calendar. The demo never reads the system clock.
+pub fn calendar(month: i32) -> (usize, usize) {
+    let year = month / 12;
+    let y = year - 1;
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let lengths = [
+        31,
+        if leap { 29 } else { 28 },
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ];
+    let i = (month % 12) as usize;
+    let days = (365 * y + y / 4 - y / 100 + y / 400) as usize + lengths[..i].iter().sum::<usize>();
+    (days % 7, lengths[i])
+}
+impl MockProvider {
+    pub fn due(&self, now: Instant) -> Option<Action> {
+        let s = self.snapshot();
+        if s.expires.is_some_and(|at| now >= at) {
+            return Some(Action::Dismiss(1));
+        }
+        if s.beat.is_some_and(|at| now >= at) {
+            return Some(if s.seconds >= 179 {
+                Action::Track(1)
+            } else {
+                Action::Seek(s.seconds + 1)
+            });
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod panel_tests {
+    use super::*;
+    use Action::*;
+    #[test]
+    fn month_edges() {
+        assert_eq!(calendar(2026 * 12 + 11), (1, 31));
+        assert_eq!(calendar(2000 * 12 + 1).1, 29);
+        assert_eq!(calendar(1900 * 12 + 1).1, 28);
+        let mut m = MockProvider::default();
+        m.activate(Month(1), 0);
+        assert_eq!(m.snapshot().month, 2027 * 12);
+    }
+    #[test]
+    fn replay_dismiss_and_expire() {
+        let mut m = MockProvider::default();
+        m.activate(Toggle(7), 0);
+        m.activate(Dismiss(0), 0);
+        let action = m.due(m.0.deadline().unwrap()).unwrap();
+        m.activate(action, 0);
+        assert_eq!(m.0.cards, [false, false, true]);
+        assert!(m.0.deadline().is_none());
+        m.activate(Replay, 0);
+        assert_eq!(m.0.cards, [true; 3]);
+        m.activate(Close(7), 0);
+        assert!(m.0.deadline().is_none());
+    }
+    #[test]
+    fn player_only_ticks_when_visible_and_playing() {
+        let mut m = MockProvider::default();
+        assert!(m.0.deadline().is_none());
+        m.activate(Toggle(5), 0);
+        assert_eq!(m.due(m.0.deadline().unwrap()), Some(Seek(49)));
+        m.activate(Media, 0);
+        assert!(m.0.deadline().is_none());
+        m.activate(Track(-1), 0);
+        assert_eq!(m.0.track, 2);
+        m.activate(Seek(180), 0);
+        m.activate(Media, 0);
+        assert_eq!(m.due(m.0.deadline().unwrap()), Some(Track(1)));
+        m.activate(Close(5), 0);
+        assert!(m.0.deadline().is_none());
+    }
 }

@@ -58,12 +58,14 @@ pub enum Module {
     Network,
     Bluetooth,
     Volume,
+    Tray,
     Clock,
     Power,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Bar {
+    pub namespace: Option<String>,
     pub modules: Vec<Module>,
     pub height: u32,
     pub margin: i32,
@@ -123,11 +125,15 @@ pub struct BarHover {
 fn edge() -> u32 {
     10
 }
-pub const FILES: [&str; 5] = [
+pub const FILES: [&str; 9] = [
     "launcher",
     "wallpaper",
     "notifications",
     "power",
+    "clock",
+    "media",
+    "tray",
+    "burst",
     "playground",
 ];
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -149,6 +155,9 @@ pub struct Icons {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Layout {
+    pub app_id: Option<String>,
+    pub window_title: Option<String>,
+    pub namespace: Option<String>,
     pub icons: Option<Icons>,
     pub width: u32,
     pub height: u32,
@@ -172,6 +181,14 @@ pub struct Layout {
     #[serde(default)]
     pub switch_height: Option<u32>,
 }
+fn identifier(value: &Option<String>) -> bool {
+    value.as_ref().is_none_or(|s| {
+        !s.is_empty()
+            && s.len() <= 128
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    })
+}
 impl Layout {
     pub fn dimensions(&self) -> (i32, i32) {
         (self.width as i32, self.height as i32)
@@ -181,7 +198,7 @@ impl Layout {
             0 => matches!(self.rows, Some(1..=6)) && matches!(self.search_height, Some(24..=120)),
             1 => matches!(self.columns, Some(1..=8)) && matches!(self.rows, Some(1..=6)),
             2 => self.show_art.is_some(),
-            3 => true,
+            3..=7 => true,
             _ => matches!(self.switch_height, Some(32..=130)) && self.position == Position::Window,
         };
         if self
@@ -191,12 +208,20 @@ impl Layout {
         {
             return Err("icons belongs to launcher.toml and size must be 12–96".into());
         }
+        if !identifier(&self.app_id)
+            || !identifier(&self.namespace)
+            || self.window_title.as_ref().is_some_and(|v| {
+                v.trim().is_empty() || v.len() > 128 || v.chars().any(char::is_control)
+            })
+        {
+            return Err("invalid window identity".into());
+        }
         if !valid
             || self.columns.is_some() != (i == 1)
             || self.rows.is_some() != (i < 2)
             || self.search_height.is_some() != (i == 0)
             || self.show_art.is_some() != (i == 2)
-            || self.switch_height.is_some() != (i == 4)
+            || self.switch_height.is_some() != (i == 8)
             || !(200..=3840).contains(&self.width)
             || !(80..=2160).contains(&self.height)
             || self.padding > 96
@@ -204,8 +229,8 @@ impl Layout {
             || self.margin > 300
             || !(64..=1600).contains(&self.item_width)
             || !(28..=800).contains(&self.item_height)
-            || self.item_width < [240, 80, 120, 90, 140][i]
-            || self.item_height < [32, 48, 40, 72, 140][i]
+            || self.item_width < [240, 80, 120, 90, 280, 300, 300, 300, 140][i]
+            || self.item_height < [32, 48, 40, 72, 330, 150, 222, 270, 140][i]
         {
             return Err("invalid layout or unsupported option. See README.md".into());
         }
@@ -288,7 +313,8 @@ impl Config {
             layout.validate(i).map_err(error)?;
             views.push((layout, style));
         }
-        if !(theme.size + 8..=100).contains(&bar.height)
+        if !identifier(&bar.namespace)
+            || !(theme.size + 8..=100).contains(&bar.height)
             || !(0..=100).contains(&bar.margin)
             || [
                 bar.gap,
@@ -323,4 +349,15 @@ impl Config {
         }
         Ok(Self { theme, bar, views })
     }
+}
+
+#[test]
+fn window_identity_validation() {
+    for value in ["", "invalid id", "bad\0name"] {
+        assert!(!identifier(&Some(value.into())));
+    }
+    assert!(identifier(&Some("hyprshell.wallpaper".into())));
+    let config = Config::fixture();
+    assert_eq!(config.views.len(), 9);
+    assert_eq!(config.views[4].0.app_id.as_deref(), Some("hyprshell.clock"));
 }

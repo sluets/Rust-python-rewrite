@@ -1,7 +1,7 @@
 use super::*;
 impl View<'_> {
     pub fn lab(&self, w: f32, h: f32) -> Scene {
-        let (l, t) = &self.config.views[4];
+        let (l, t) = &self.config.views[8];
         let mut s = Scene::frame(w, h, t);
         let (cw, ch, gap, sh) = (
             l.item_width as f32,
@@ -11,7 +11,7 @@ impl View<'_> {
         );
         let width = cw * 3. + gap * 2.;
         let head = if l.title { 80. + gap } else { 0. };
-        let canvas = Canvas::new(l, w, h, width, head + ch + 2. * (gap + sh));
+        let canvas = Canvas::new(l, w, h, width, head + ch + 4. * (gap + sh));
         let unit = canvas.scale;
         let r = |x, y, a, b| canvas.rect(x, y, a, b);
         let size = t.size as f32 * unit;
@@ -19,7 +19,7 @@ impl View<'_> {
         if l.title {
             s.label(
                 r(0., 0., width, 28.),
-                "S H E L L   /   0.1-dev7",
+                "S H E L L   /   0.1-dev8",
                 size * 0.88,
                 t.accent,
             );

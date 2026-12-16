@@ -15,14 +15,22 @@ pub enum Paint {
     Box(Rect, Color, Color, f32, f32, Color),
     Label(Rect, String, f32, Color),
 }
+type Slider = (Rect, u8, fn(u8) -> Action);
 #[derive(Default)]
 pub struct Scene {
+    pub sliders: Vec<Slider>,
     pub paint: Vec<Paint>,
     pub(crate) hits: Vec<(Rect, Action)>,
     pub animating: bool,
 }
 impl Scene {
     pub fn hit(&self, x: f32, y: f32) -> Option<Action> {
+        for (r, max, action) in &self.sliders {
+            if r.contains(x, y) {
+                let fraction = ((x - r.0) / r.2 - 0.025) / 0.95;
+                return Some(action((fraction.clamp(0., 1.) * *max as f32).round() as u8));
+            }
+        }
         self.hits
             .iter()
             .rev()

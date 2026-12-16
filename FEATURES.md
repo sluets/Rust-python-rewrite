@@ -106,3 +106,13 @@ All earlier parity gates remain open. See README.md for live checks.
 ## Rev 0.1-dev7 · 2026-12-16
 
 32 unit tests and one separate Mesa llvmpipe GLES test passed. Formatting, strict Clippy, locked release build and all seven config checks passed. Dev6 TOML also passed unchanged. Tests exercised grid resizing, partial rows, rapid page requests, cache reuse, eviction, reloading and missing files. See docs/captures for offscreen output. Live Wayland and hardware measurements remain open. The mock gallery uses fixed sample paths. Real application icons, wallpaper restore and notification hints remain deferred.
+
+## Rev 0.1-dev8 · 2026-12-16
+
+Dev7 laptop review found two wallpaper highlights. Mouse movement and clicks now update the keyboard cursor. A stationary pointer cannot tint a second tile. The new regression test checks the rendered scene after switching inputs and paging. All 33 unit tests and offscreen GLES passed. Live Hyprland retest pending.
+
+Added calendar navigation, media transport and seeking, tray menus and mock volume, six power actions, single dismissal and replayable notification bursts. Added stable configurable identities, floating resize handling and an optional Lua example. No dependency changes.
+
+40 unit tests, one separate offscreen GLES test, strict Clippy, rustfmt, locked release build and eleven TOML files passed. The Lua example produced nine entries against a stub. No live compositor or target GPU was available.
+
+The calendar exposed a full shaping-cache reset during repeat draws. Eviction now removes one old entry. Repeated GLES readback, image eviction, all eight switches, layout identity validation, calendar bounds, menu placement, missing metadata and deadline cleanup are covered. Retained dev4c hit-region comparisons for the legacy bar, launcher and gallery. The changed lab, notifications and power targets use current behavior checks. Test mouse handoff, focus loss, overlays, compositor sizing and GPU use on both systems. The dev7 Intel observation was 61.7 MiB RSS with all previews and up to 1.1% CPU during scrolling. Dev8 performance is unmeasured.

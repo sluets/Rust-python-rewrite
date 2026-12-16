@@ -1,6 +1,6 @@
 # Logical pixels. See README.md for placement and sizing.
 width = 780
-height = 560
+height = 700
 position = "window"
 margin = 20
 padding = 32

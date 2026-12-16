@@ -31,7 +31,7 @@ pub struct Renderer {
     gl: gl::Context,
     fonts: FontSystem,
     raster: SwashCache,
-    labels: HashMap<LabelKey, Rc<Buffer>>,
+    labels: HashMap<LabelKey, (Rc<Buffer>, u64)>,
     screen: gl::UniformLocation,
     atlas: HashMap<CacheKey, Glyph>,
     x: i32,
@@ -217,8 +217,20 @@ impl Renderer {
         let line = size * 1.25;
         // Position and tint can change without reshaping a label.
         let key = (font.to_owned(), text.to_owned(), size.to_bits(), bold);
-        if self.labels.len() >= 128 && !self.labels.contains_key(&key) {
-            self.labels.clear()
+        self.tick += 1;
+        if let Some((buffer, age)) = self.labels.get_mut(&key) {
+            *age = self.tick;
+            return buffer.clone();
+        }
+        if self.labels.len() >= 128 {
+            let oldest = self
+                .labels
+                .iter()
+                .min_by_key(|(_, (_, age))| *age)
+                .unwrap()
+                .0
+                .clone();
+            self.labels.remove(&oldest);
         }
         self.labels
             .entry(key)
@@ -236,8 +248,9 @@ impl Renderer {
                     Shaping::Advanced,
                 );
                 buffer.shape_until_scroll(&mut self.fonts, false);
-                Rc::new(buffer)
+                (Rc::new(buffer), self.tick)
             })
+            .0
             .clone()
     }
     pub fn measure(&mut self, text: &str, size: f32, font: &str, bold: bool) -> f32 {
@@ -500,9 +513,10 @@ mod tests {
     fn pixels() {
         let display = egl::Display::new(None);
         let mut win = display.offscreen();
-        win.current(1440, 560);
+        win.current(1440, 700);
         let mut renderer = Renderer::new(true);
-        let cfg = Config::fixture();
+        let mut cfg = Config::fixture();
+        cfg.bar.modules.insert(3, crate::config::Module::Tray);
         let model = MockProvider::default();
         let view = View {
             config: &cfg,
@@ -545,17 +559,31 @@ mod tests {
             ..view
         }
         .preview(0, 460., 400.);
+        let mut alt = MockProvider::default();
+        alt.activate(Action::Toggle(6), 0);
+        alt.activate(Action::Menu(Some(3)), 0);
+        alt.activate(Action::Track(1), 0);
+        let extra = View {
+            model: alt.snapshot(),
+            ..view
+        };
         let mut baseline = vec![];
         for (name, w, h, scene) in [
-            ("lab", 780, 560, view.lab(780., 560.)),
-            ("after", 780, 560, after.lab(780., 560.)),
+            ("lab", 780, 700, view.lab(780., 700.)),
+            ("after", 780, 700, after.lab(780., 700.)),
             ("filtered", 460, 400, filtered),
             ("empty", 460, 400, empty),
             ("scrolled", 460, 400, scrolled),
             ("launcher", 460, 400, view.preview(0, 460., 400.)),
             ("wallpaper", 820, 384, view.preview(1, 820., 384.)),
             ("notifications", 356, 118, view.preview(2, 356., 118.)),
-            ("power", 540, 192, view.preview(3, 540., 192.)),
+            ("power", 540, 296, view.preview(3, 540., 296.)),
+            ("clock", 392, 440, view.preview(4, 392., 440.)),
+            ("media", 460, 224, view.preview(5, 460., 224.)),
+            ("tray", 396, 296, view.preview(6, 396., 296.)),
+            ("menu", 396, 296, extra.preview(6, 396., 296.)),
+            ("long", 460, 224, extra.preview(5, 460., 224.)),
+            ("burst", 400, 358, view.preview(7, 400., 358.)),
             (
                 "bar",
                 1440,
