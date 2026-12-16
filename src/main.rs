@@ -262,7 +262,7 @@ impl App {
             } else if id >= PREVIEW {
                 view.preview((id - PREVIEW) as usize, size.0, size.1)
             } else {
-                view.bar(size.0, size.1)
+                view.bar(size.0, size.1, |s, z, f, b| renderer.measure(s, z, f, b))
             };
             // A configuration edit or resize can move a target under a stationary pointer.
             let mut rehit = false;
@@ -281,7 +281,7 @@ impl App {
                 } else if id >= PREVIEW {
                     updated.preview((id - PREVIEW) as usize, size.0, size.1)
                 } else {
-                    updated.bar(size.0, size.1)
+                    updated.bar(size.0, size.1, |s, z, f, b| renderer.measure(s, z, f, b))
                 };
             }
             let theme = if id == 0 {

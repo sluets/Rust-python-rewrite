@@ -6,7 +6,7 @@ use cosmic_text::{
 };
 use glow::{self as gl, HasContext};
 use std::{collections::HashMap, rc::Rc};
-type LabelKey = (String, String, u32);
+type LabelKey = (String, String, u32, bool);
 const SIDE: i32 = 1024;
 #[derive(Clone, Copy)]
 struct Glyph {
@@ -194,18 +194,14 @@ impl Renderer {
             }
         }
     }
-    fn text(&mut self, r: Rect, text: &str, size: f32, font: &str, c: Color) {
-        if r.2 < 1. || r.3 < 1. {
-            return;
-        }
+    fn shape(&mut self, text: &str, size: f32, font: &str, bold: bool) -> Rc<Buffer> {
         let line = size * 1.25;
         // Position and tint can change without reshaping a label.
-        let key = (font.to_owned(), text.to_owned(), size.to_bits());
+        let key = (font.to_owned(), text.to_owned(), size.to_bits(), bold);
         if self.labels.len() >= 128 && !self.labels.contains_key(&key) {
             self.labels.clear()
         }
-        let buffer = self
-            .labels
+        self.labels
             .entry(key)
             .or_insert_with(|| {
                 let mut buffer = Buffer::new(&mut self.fonts, Metrics::new(size, line));
@@ -213,13 +209,30 @@ impl Renderer {
                 buffer.set_text(
                     &mut self.fonts,
                     text,
-                    &Attrs::new().family(Family::Name(font)),
+                    &Attrs::new().family(Family::Name(font)).weight(if bold {
+                        cosmic_text::Weight::BOLD
+                    } else {
+                        cosmic_text::Weight::NORMAL
+                    }),
                     Shaping::Advanced,
                 );
                 buffer.shape_until_scroll(&mut self.fonts, false);
                 Rc::new(buffer)
             })
-            .clone();
+            .clone()
+    }
+    pub fn measure(&mut self, text: &str, size: f32, font: &str, bold: bool) -> f32 {
+        self.shape(text, size, font, bold)
+            .layout_runs()
+            .next()
+            .map_or(0., |run| run.line_w)
+    }
+    fn text(&mut self, r: Rect, text: &str, size: f32, font: &str, c: Color, bold: bool) {
+        if r.2 < 1. || r.3 < 1. {
+            return;
+        }
+        let line = size * 1.25;
+        let buffer = self.shape(text, size, font, bold);
         for run in buffer.layout_runs() {
             let x = (r.0 + ((r.2 - run.line_w) * 0.5).max(0.)).round();
             let y = (r.1 + (r.3 - line) * 0.5 + run.line_y).round();
@@ -263,8 +276,11 @@ impl Renderer {
                     [radius * scale, border * scale, 0., 0.],
                     [*a, *b, *edge],
                 ),
+                Paint::Bracket(r, text, size, c, f, bold) => {
+                    self.text(physical(*r), text, size * scale, f, *c, *bold)
+                }
                 Paint::Label(r, text, size, c) => {
-                    self.text(physical(*r), text, size * scale, font, *c)
+                    self.text(physical(*r), text, size * scale, font, *c, false)
                 }
             }
         }
@@ -305,7 +321,22 @@ mod tests {
             ("wallpaper", 820, 384, view.preview(1, 820., 384.)),
             ("notifications", 356, 118, view.preview(2, 356., 118.)),
             ("power", 540, 192, view.preview(3, 540., 192.)),
-            ("bar", 1440, 38, view.bar(1440., 38.)),
+            (
+                "bar",
+                1440,
+                38,
+                view.bar(1440., 38., |s, z, f, b| renderer.measure(s, z, f, b)),
+            ),
+            (
+                "wifi",
+                1440,
+                38,
+                View {
+                    hover: Some(Action::Network),
+                    ..view
+                }
+                .bar(1440., 38., |s, z, f, b| renderer.measure(s, z, f, b)),
+            ),
         ] {
             renderer.draw(&scene, w, h, 1., &cfg.theme.font);
             let mut bytes = vec![0; (w * h * 4) as usize];
