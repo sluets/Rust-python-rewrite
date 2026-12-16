@@ -1,0 +1,17 @@
+# Rust build output
+/target/
+
+# Editor temporary files
+*.swp
+*.swo
+*~
+
+# Local environment and credentials
+.env
+.env.local
+
+# Runtime logs
+*.log
+
+# Temporary files
+*.tmp
