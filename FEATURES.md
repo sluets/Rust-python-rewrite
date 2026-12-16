@@ -102,3 +102,7 @@ All earlier parity gates remain open. See README.md for live checks.
 - User confirmed dev5 looked unchanged. Recorded as visual feedback only.
 - Formatting, locked check, strict Clippy, release build, seven TOML files, 29 unit tests and Mesa llvmpipe offscreen readback passed. The XKB test loads a US map from a descriptor positioned at EOF and exercises modifiers and repeat. Search tests include mixed case, Unicode edits, empty results, focus loss, paging, resize, reopening and original app identity after filtering.
 - See docs/captures/filtered.png, empty.png and scrolled.png. The seven prior offscreen captures outside the playground matched dev5 byte-for-byte. No hardware or live input claim. Unix socket creation was denied here. Run the launcher check in the Rust README on Arch.
+
+## Rev 0.1-dev7 · 2026-12-16
+
+32 unit tests and one separate Mesa llvmpipe GLES test passed. Formatting, strict Clippy, locked release build and all seven config checks passed. Dev6 TOML also passed unchanged. Tests exercised grid resizing, partial rows, rapid page requests, cache reuse, eviction, reloading and missing files. See docs/captures for offscreen output. Live Wayland and hardware measurements remain open. The mock gallery uses fixed sample paths. Real application icons, wallpaper restore and notification hints remain deferred.

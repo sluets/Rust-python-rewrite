@@ -1,7 +1,7 @@
 # Hyprland shell | Rev 0.1 project plan
 16 December 2026 • Arch Linux • Hyprland 0.55.4+ Lua
 
-Current source — 0.1-dev6. Visual baseline — 0.1-dev4c. See [the checklist](REV_0.1_CHECKLIST.md) before work on the next revision.
+Current source — 0.1-dev7. Visual baseline — 0.1-dev4c. See [the checklist](REV_0.1_CHECKLIST.md) before work on the next revision.
 
 ## Goal
 Build a lightweight native Rust desktop shell with a custom GPU-rendered GUI. Design and refine the visual experience first, with simulated data and real GUI interaction. Preserve the existing Python suite until functional parity and stability are proven. Development time and difficulty are not reasons to compromise the GUI foundation.

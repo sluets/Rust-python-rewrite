@@ -13,6 +13,49 @@ impl MockProvider {
     pub fn settle(&mut self) {
         self.0.start = Instant::now() - std::time::Duration::from_secs(3);
     }
+    pub fn fit_grid(&mut self, cols: usize, rows: usize) {
+        let s = &mut self.0;
+        let current = s.selected[1] / cols;
+        let last = s.wallpapers.len().div_ceil(cols).saturating_sub(rows);
+        s.first_wall_row = s
+            .first_wall_row
+            .min(last)
+            .min(current)
+            .max((current + 1).saturating_sub(rows));
+    }
+    pub fn move_grid(&mut self, key: Key, cols: usize, rows: usize) {
+        let s = &mut self.0;
+        let last = s.wallpapers.len().saturating_sub(1);
+        let index = s.selected[1];
+        let step = match key {
+            Key::Up => -(cols as isize),
+            Key::Down => cols as isize,
+            Key::Left => -1,
+            Key::Right => 1,
+            Key::Home => -(index as isize),
+            Key::End => last as isize,
+            Key::PageDown | Key::PageUp => {
+                let delta = if key == Key::PageDown {
+                    rows as isize
+                } else {
+                    -(rows as isize)
+                };
+                s.first_wall_row = s.first_wall_row.saturating_add_signed(delta);
+                delta * cols as isize
+            }
+            _ => return,
+        };
+        s.selected[1] = index.saturating_add_signed(step).min(last);
+        self.fit_grid(cols, rows)
+    }
+    pub fn scroll_grid(&mut self, delta: isize, cols: usize, rows: usize) {
+        let s = &mut self.0;
+        let last = s.wallpapers.len().div_ceil(cols).saturating_sub(rows);
+        s.first_wall_row = s.first_wall_row.saturating_add_signed(delta).min(last);
+        let row = (s.selected[1] / cols).clamp(s.first_wall_row, s.first_wall_row + rows - 1);
+        s.selected[1] =
+            (row * cols + s.selected[1] % cols).min(s.wallpapers.len().saturating_sub(1));
+    }
     pub fn focus_search(&mut self, focused: bool) {
         self.0.search.focused = focused;
     }
@@ -67,6 +110,12 @@ impl MockProvider {
                     state.open[0] = false;
                 }
             }
+            Choose(1, id) => {
+                if let Some(file) = state.wallpapers.get(id) {
+                    state.selected[1] = id;
+                    eprintln!("mock wallpaper: {file}");
+                }
+            }
             Choose(i, j) => state.selected[i] = j,
             Round => {
                 state.from = state.progress(animation_ms);
@@ -91,6 +140,11 @@ impl Default for Snapshot {
         Self {
             search: Default::default(),
             workspaces: vec![1, 2, 3, 5],
+            first_wall_row: 0,
+            wallpapers: (0..72)
+                .map(|i| format!("assets/wallpapers/{i:02}.{}", ["webp", "png", "jpg"][i % 3]))
+                .collect(),
+            artwork: "assets/record.svg".into(),
             apps: vec![
                 ("Kitty", "Terminal"),
                 ("Firefox", "Browser"),
@@ -240,4 +294,20 @@ mod launcher_tests {
         assert_eq!(m.snapshot().search.cursor.first, 0);
         assert_eq!(m.search_key(Enter, 2), Some(Action::Choose(0, 47)));
     }
+}
+
+#[test]
+fn gallery_navigation_and_resize() {
+    let mut m = MockProvider::default();
+    m.move_grid(Key::PageDown, 5, 3);
+    assert_eq!((m.0.first_wall_row, m.0.selected[1]), (3, 17));
+    m.scroll_grid(100, 5, 3);
+    assert_eq!(m.0.first_wall_row, 12);
+    m.move_grid(Key::End, 5, 3);
+    m.move_grid(Key::Right, 5, 3);
+    assert_eq!(m.0.selected[1], 71);
+    m.fit_grid(8, 6);
+    assert_eq!(m.0.first_wall_row, 3);
+    m.move_grid(Key::Home, 8, 6);
+    assert_eq!((m.0.first_wall_row, m.0.selected[1]), (0, 0));
 }

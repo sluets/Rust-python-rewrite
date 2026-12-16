@@ -1,10 +1,11 @@
 # Active architecture — Rev 0.1
 
-## Implemented through dev6
+## Implemented through dev7
 
 | Boundary | Ownership |
 |---|---|
 | src/main.rs, src/events.rs | Wayland roles, outputs, event delivery, frame callbacks, file watching and scheduling |
+| src/images.rs | Worker, deduplication, decoding and eventfd wakeups |
 | src/keyboard.rs | Narrow libxkbcommon FFI, compositor keymap, modifiers and cancellable repeat deadlines |
 | src/input.rs | UTF-8 editor, list cursor and filtered indices into the mock catalog |
 | src/config.rs | Validate and resolve TOML before changing the active configuration |
@@ -19,9 +20,11 @@ The event loop borrows a snapshot for each view. A pointer release over the pres
 
 The launcher accepts edits only during Wayland keyboard focus. The compositor provides the keymap and repeat settings. Seat loss, focus changes and closure cancel repeats. The existing poll loop waits on the earlier of reload and repeat deadlines. No typing timer runs at idle. Search results map to original catalog indices so a filtered row and Enter agree. Only visible rows produce paint commands and hits. A new query resets selection, while a row-count edit preserves it. The editor passes text and a byte-boundary caret to the renderer.
 
+One worker accepts up to eight distinct outstanding image requests. It decodes packaged rasters to a maximum edge of 320 pixels and SVG to 192 pixels with linked images disabled. It signals completion through eventfd. Surfaces awaiting images redraw on completion. The renderer uploads premultiplied RGBA with mipmaps in the current EGL context. It shares 64 least-recently-used cache slots across views, including missing paths. The shader crops to fit and rounds corners. The gallery requests only visible tiles. Selection and scrolling remain in the mock provider.
+
 To extend the shell, add data and actions to state.rs, simulate them in mock.rs and define the affected views in ui.rs. Add the view to src/ui and use shared layout and button bounds. Keep pixel and interaction tests independent of real desktop services. The renderer should only change for new drawing primitives.
 
-These are foundations. Scenes are rebuilt when dirty. Full retained hierarchy, disabled states and general keyboard traversal, generalized constraints and image resources remain open. See [the living checklist](REV_0.1_CHECKLIST.md). The following layers describe the target design.
+These are foundations. Scenes are rebuilt when dirty. Full retained hierarchy, disabled states and general keyboard traversal and generalized constraints remain open. See [the living checklist](REV_0.1_CHECKLIST.md). The following layers describe the target design.
 
 ## Layers
 - Platform: native Wayland registry, outputs, seats, xdg-shell windows and wlr-layer-shell surfaces; EGL/wayland-egl integration. Stable per-app IDs/layer namespaces; distinct test identifiers. Correct configure/ack/commit, buffer scale, input coordinates, output removal and zero-output operation. Fractional scaling and viewporter negotiated when available. Use compositor frame callbacks and avoid idle redraw loops.

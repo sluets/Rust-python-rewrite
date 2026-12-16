@@ -20,6 +20,9 @@ pub enum Action {
 pub struct Snapshot {
     pub search: crate::input::Search,
     pub workspaces: Vec<u8>,
+    pub wallpapers: Vec<String>,
+    pub first_wall_row: usize,
+    pub artwork: String,
     pub apps: Vec<(String, String)>,
     pub power: Vec<(String, String)>,
     pub notification: (String, String),

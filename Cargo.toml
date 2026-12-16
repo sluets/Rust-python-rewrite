@@ -1,6 +1,6 @@
 [package]
 name = "shell-lab"
-version = "0.1.0-dev6"
+version = "0.1.0-dev7"
 edition = "2024"
 
 [dependencies]
@@ -12,3 +12,5 @@ cosmic-text = "0.14.2"
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 libc = "0.2"
+image = { version = "=0.25.8", default-features = false, features = ["png", "webp", "jpeg"] }
+resvg = { version = "=0.45.1", default-features = false }
