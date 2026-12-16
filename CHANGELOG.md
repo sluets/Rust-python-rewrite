@@ -14,3 +14,6 @@ Replaced active GTK-first plan with native Wayland/EGL/OpenGL ES/Cosmic Text and
 
 ## Rev 0.1-dev1 · 2026-12-16
 First standalone native Rust source release. Adds xdg playground, per-output layer bars, shared EGL/GLES 3 drawing, Cosmic Text, mock input, live TOML and local test scripts. Locked release build, lint, unit tests and Mesa software pbuffer checks passed in Debian x86_64. No live compositor or target hardware result. No changes to Python, Hyprland, startup or Git remote.
+
+## Rev 0.1-dev2
+Added four mock previews with synchronized switches and close buttons. Full-card playground input, explicit state labels and input redraw independent of animation callbacks. Added bar reservation and separate workspace and module spacing. See FEATURES.md and docs/captures for test evidence.

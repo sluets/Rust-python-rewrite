@@ -118,7 +118,7 @@ impl Display {
             eglCreatePbufferSurface(
                 self.d,
                 self.config,
-                [0x3057, 1440, 0x3056, 480, 0x3038].as_ptr(),
+                [0x3057, 1440, 0x3056, 560, 0x3038].as_ptr(),
             )
         };
         check(!s.is_null(), "pbuffer");
@@ -126,7 +126,7 @@ impl Display {
             display: self.clone(),
             win: null_mut(),
             s,
-            size: (1440, 480),
+            size: (1440, 560),
         }
     }
 }
