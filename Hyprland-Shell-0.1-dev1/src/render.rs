@@ -1,0 +1,321 @@
+//! One GL context and atlas for every surface. The platform makes the context
+//! current before construction and each draw. Context destruction frees GPU objects.
+use crate::{egl, ui::*};
+use cosmic_text::{
+    Attrs, Buffer, CacheKey, Family, FontSystem, Metrics, Shaping, SwashCache, SwashContent,
+};
+use glow::{self as gl, HasContext};
+use std::{collections::HashMap, rc::Rc};
+type LabelKey = (String, String, u32);
+const SIDE: i32 = 1024;
+#[derive(Clone, Copy)]
+struct Glyph {
+    uv: Rect,
+    left: i32,
+    top: i32,
+    kind: f32,
+}
+pub struct Renderer {
+    gl: gl::Context,
+    fonts: FontSystem,
+    raster: SwashCache,
+    labels: HashMap<LabelKey, Rc<Buffer>>,
+    screen: gl::UniformLocation,
+    atlas: HashMap<CacheKey, Glyph>,
+    x: i32,
+    y: i32,
+    row: i32,
+    vertices: Vec<f32>,
+}
+impl Renderer {
+    pub fn new(software: bool) -> Self {
+        unsafe {
+            let g = gl::Context::from_loader_function(egl::load);
+            let name = g.get_parameter_string(gl::RENDERER);
+            let version = g.get_parameter_string(gl::VERSION);
+            eprintln!("{name} / {version}");
+            assert!(version.contains("OpenGL ES 3"), "GLES 3 required");
+            if [
+                "llvmpipe",
+                "softpipe",
+                "swrast",
+                "swiftshader",
+                "software rasterizer",
+            ]
+            .iter()
+            .any(|s| name.to_lowercase().contains(s))
+            {
+                assert!(
+                    software,
+                    "software renderer refused (use --allow-software for diagnostics)"
+                );
+                eprintln!("Diagnostic software rendering enabled");
+            }
+            let program = g.create_program().unwrap();
+            for (kind, src) in [
+                (gl::VERTEX_SHADER, include_str!("vertex.glsl")),
+                (gl::FRAGMENT_SHADER, include_str!("fragment.glsl")),
+            ] {
+                let shader = g.create_shader(kind).unwrap();
+                g.shader_source(shader, src);
+                g.compile_shader(shader);
+                assert!(
+                    g.get_shader_compile_status(shader),
+                    "{}",
+                    g.get_shader_info_log(shader)
+                );
+                g.attach_shader(program, shader);
+                g.delete_shader(shader);
+            }
+            g.link_program(program);
+            assert!(
+                g.get_program_link_status(program),
+                "{}",
+                g.get_program_info_log(program)
+            );
+            g.use_program(Some(program));
+            g.bind_vertex_array(Some(g.create_vertex_array().unwrap()));
+            g.bind_buffer(gl::ARRAY_BUFFER, Some(g.create_buffer().unwrap()));
+            for i in 0..6 {
+                g.enable_vertex_attrib_array(i);
+                g.vertex_attrib_pointer_f32(i, 4, gl::FLOAT, false, 96, i as i32 * 16)
+            }
+            g.bind_texture(gl::TEXTURE_2D, Some(g.create_texture().unwrap()));
+            g.tex_storage_2d(gl::TEXTURE_2D, 1, gl::RGBA8, SIDE, SIDE);
+            for param in [gl::TEXTURE_MIN_FILTER, gl::TEXTURE_MAG_FILTER] {
+                g.tex_parameter_i32(gl::TEXTURE_2D, param, gl::NEAREST as i32)
+            }
+            g.enable(gl::BLEND);
+            g.blend_func(gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
+            Self {
+                labels: HashMap::new(),
+                screen: g.get_uniform_location(program, "screen").unwrap(),
+                gl: g,
+                fonts: FontSystem::new(),
+                raster: SwashCache::new(),
+                atlas: HashMap::new(),
+                x: 0,
+                y: 0,
+                row: 0,
+                vertices: vec![],
+            }
+        }
+    }
+    fn flush(&mut self) {
+        if self.vertices.is_empty() {
+            return;
+        }
+        // Only initialized contiguous f32 data is exposed for the synchronous upload.
+        unsafe {
+            let bytes =
+                std::slice::from_raw_parts(self.vertices.as_ptr().cast(), self.vertices.len() * 4);
+            self.gl
+                .buffer_data_u8_slice(gl::ARRAY_BUFFER, bytes, gl::STREAM_DRAW);
+            self.gl
+                .draw_arrays(gl::TRIANGLES, 0, (self.vertices.len() / 24) as i32);
+        }
+        self.vertices.clear()
+    }
+    fn glyph(&mut self, key: CacheKey) -> Option<Glyph> {
+        if let Some(g) = self.atlas.get(&key) {
+            return Some(*g);
+        }
+        let image = self.raster.get_image_uncached(&mut self.fonts, key)?;
+        let p = image.placement;
+        let (w, h) = (p.width as i32, p.height as i32);
+        if w == 0 || h == 0 || w > SIDE || h > SIDE {
+            return None;
+        }
+        if self.x + w > SIDE {
+            self.x = 0;
+            self.y += self.row;
+            self.row = 0
+        }
+        if self.y + h > SIDE {
+            // Submit old coordinates before reusing the texture storage.
+            self.flush();
+            self.atlas.clear();
+            self.x = 0;
+            self.y = 0;
+            self.row = 0;
+        }
+        let (kind, data) = match image.content {
+            SwashContent::Mask => (
+                1.,
+                image
+                    .data
+                    .into_iter()
+                    .flat_map(|a| [255, 255, 255, a])
+                    .collect(),
+            ),
+            SwashContent::Color => (2., image.data),
+            _ => return None,
+        };
+        assert_eq!(data.len(), (w * h * 4) as usize);
+        unsafe {
+            self.gl.tex_sub_image_2d(
+                gl::TEXTURE_2D,
+                0,
+                self.x,
+                self.y,
+                w,
+                h,
+                gl::RGBA,
+                gl::UNSIGNED_BYTE,
+                gl::PixelUnpackData::Slice(Some(&data)),
+            )
+        }
+        let glyph = Glyph {
+            uv: Rect(self.x as f32, self.y as f32, w as f32, h as f32),
+            left: p.left,
+            top: p.top,
+            kind,
+        };
+        self.x += w;
+        self.row = self.row.max(h);
+        self.atlas.insert(key, glyph);
+        Some(glyph)
+    }
+    fn quad(&mut self, r: Rect, uv: Rect, style: Color, colors: [Color; 3]) {
+        for (u, v) in [(0., 0.), (1., 0.), (0., 1.), (0., 1.), (1., 0.), (1., 1.)] {
+            self.vertices.extend([
+                r.0 + r.2 * u,
+                r.1 + r.3 * v,
+                (uv.0 + u * uv.2) / SIDE as f32,
+                (uv.1 + v * uv.3) / SIDE as f32,
+                r.0,
+                r.1,
+                r.2,
+                r.3,
+            ]);
+            self.vertices.extend(style);
+            for c in colors {
+                self.vertices.extend(c)
+            }
+        }
+    }
+    fn text(&mut self, r: Rect, text: &str, size: f32, font: &str, c: Color) {
+        if r.2 < 1. || r.3 < 1. {
+            return;
+        }
+        let line = size * 1.25;
+        // Position and tint can change without reshaping a label.
+        let key = (font.to_owned(), text.to_owned(), size.to_bits());
+        if self.labels.len() >= 128 && !self.labels.contains_key(&key) {
+            self.labels.clear()
+        }
+        let buffer = self
+            .labels
+            .entry(key)
+            .or_insert_with(|| {
+                let mut buffer = Buffer::new(&mut self.fonts, Metrics::new(size, line));
+                buffer.set_size(&mut self.fonts, None, Some(line));
+                buffer.set_text(
+                    &mut self.fonts,
+                    text,
+                    &Attrs::new().family(Family::Name(font)),
+                    Shaping::Advanced,
+                );
+                buffer.shape_until_scroll(&mut self.fonts, false);
+                Rc::new(buffer)
+            })
+            .clone();
+        for run in buffer.layout_runs() {
+            let x = (r.0 + ((r.2 - run.line_w) * 0.5).max(0.)).round();
+            let y = (r.1 + (r.3 - line) * 0.5 + run.line_y).round();
+            for item in run.glyphs {
+                let ph = item.physical((x, y), 1.);
+                let Some(g) = self.glyph(ph.cache_key) else {
+                    continue;
+                };
+                let left = (ph.x + g.left) as f32;
+                let top = (ph.y - g.top) as f32;
+                // Clip both the glyph and its atlas coordinates to the widget.
+                let x0 = left.max(r.0.round());
+                let y0 = top.max(r.1.round());
+                let w = (left + g.uv.2).min((r.0 + r.2).round()) - x0;
+                let h = (top + g.uv.3).min((r.1 + r.3).round()) - y0;
+                if w > 0. && h > 0. {
+                    self.quad(
+                        Rect(x0, y0, w, h),
+                        Rect(g.uv.0 + x0 - left, g.uv.1 + y0 - top, w, h),
+                        [0., 0., g.kind, 0.],
+                        [c; 3],
+                    )
+                }
+            }
+        }
+    }
+    pub fn draw(&mut self, scene: &Scene, w: i32, h: i32, scale: f32, font: &str) {
+        unsafe {
+            let g = &self.gl;
+            g.viewport(0, 0, w, h);
+            g.clear_color(0., 0., 0., 0.);
+            g.clear(gl::COLOR_BUFFER_BIT);
+            g.uniform_2_f32(Some(&self.screen), w as f32, h as f32);
+        }
+        let physical = |r: Rect| Rect(r.0 * scale, r.1 * scale, r.2 * scale, r.3 * scale);
+        for p in &scene.paint {
+            match p {
+                Paint::Box(r, a, b, radius, border, edge) => self.quad(
+                    physical(*r),
+                    Rect::default(),
+                    [radius * scale, border * scale, 0., 0.],
+                    [*a, *b, *edge],
+                ),
+                Paint::Label(r, text, size, c) => {
+                    self.text(physical(*r), text, size * scale, font, *c)
+                }
+            }
+        }
+        self.flush();
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    #[ignore = "requires Mesa surfaceless EGL"]
+    fn pixels() {
+        let display = egl::Display::new(None);
+        let mut win = display.offscreen();
+        win.current(1440, 480);
+        let mut renderer = Renderer::new(true);
+        let cfg = Config::fixture();
+        let model = Model::default();
+        let view = View {
+            config: &cfg,
+            model: &model,
+            hover: None,
+            pressed: None,
+        };
+        for (name, w, h, scene) in [
+            ("lab", 780, 480, view.lab(780., 480.)),
+            ("bar", 1440, 38, view.bar(1440., 38.)),
+        ] {
+            renderer.draw(&scene, w, h, 1., &cfg.theme.font);
+            let mut bytes = vec![0; (w * h * 4) as usize];
+            unsafe {
+                renderer.gl.read_pixels(
+                    0,
+                    0,
+                    w,
+                    h,
+                    gl::RGBA,
+                    gl::UNSIGNED_BYTE,
+                    gl::PixelPackData::Slice(Some(&mut bytes)),
+                );
+                assert_eq!(renderer.gl.get_error(), gl::NO_ERROR)
+            }
+            assert_eq!(bytes[3], 0);
+            assert!(bytes.chunks_exact(4).filter(|p| p[0] > 200).count() > 100);
+            assert!(renderer.atlas.len() > 10);
+            let sizes = (renderer.atlas.len(), renderer.labels.len());
+            renderer.draw(&scene, w, h, 1., &cfg.theme.font);
+            assert_eq!(sizes, (renderer.atlas.len(), renderer.labels.len()));
+            if let Ok(dir) = std::env::var("CAPTURE") {
+                std::fs::write(format!("{dir}/{name}.rgba"), bytes).unwrap()
+            }
+        }
+    }
+}
