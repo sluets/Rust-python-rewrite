@@ -1,8 +1,8 @@
 # Verification ledger
 
-Rev 0b: all functional checks deferred until GUI approval. References to GTK/GDK and old revision numbers describe the Python baseline or superseded planning, not the native Rust implementation. Rev 0.1 GUI checks are in REV_0.1.md.
+See REV_0.1_CHECKLIST.md for GUI progress. Real-service checks remain deferred until GUI approval. References to GTK/GDK and old revision numbers describe the Python baseline or superseded planning, not the native Rust implementation. Rev 0.1 GUI checks are in REV_0.1.md.
 
-[Regression procedures](KNOWN_ISSUES_AND_FIXES.md) · [Feature scope](Hyprland-Shell-Plan.md)
+Regression procedures in the project packet (KNOWN_ISSUES_AND_FIXES.md) · [Feature scope](Hyprland-Shell-Plan.md)
 
 Add one row per deployed behavior during the source audit. Record the build, observed result and evidence before marking a pass.
 
@@ -91,3 +91,14 @@ All earlier parity gates remain open. See README.md for live checks.
 
 ## Rev 0.1-dev4c
 - Sixteen unit tests passed, including partial overrides and shared defaults. Mesa offscreen readback checked gradient endpoints for all six surfaces and a vertical bar. Live Hyprland decoration and placement remain unverified.
+
+## Rev 0.1-dev5
+- Release build, locked check, rustfmt, strict Clippy, 22 unit tests, all seven TOML files and a separate diagnostic offscreen test passed. New tests exercise row and column sizing, grids, overlay geometry, alternate snapshot data, repeated close, affected surfaces and dev4c pointer targets.
+- Compared dev4c and dev5 raw RGBA outputs under the same Mesa llvmpipe GLES 3.2 and fonts. Bar, WiFi hover, vertical bar, launcher, wallpaper, notification and power captures are identical. Both 780×560 playground captures differ only in the build label at x 313–466 and y 47–57, top-left origin.
+- tests/dev4c-targets.txt stores 48 reference lists in view order. Six surfaces, four sizes and two title/close combinations use the same deterministic bar measurement. This checks geometry and action identity independently of installed fonts.
+- A headless compositor could not create a Unix socket in the build environment. No live input, GPU performance or Hyprland results are claimed. On Arch, test preview toggles and window closes, hover and press states, media right-edge clicks, resizing and live config reload while a selection is active.
+
+## Rev 0.1-dev6
+- User confirmed dev5 looked unchanged. Recorded as visual feedback only.
+- Formatting, locked check, strict Clippy, release build, seven TOML files, 29 unit tests and Mesa llvmpipe offscreen readback passed. The XKB test loads a US map from a descriptor positioned at EOF and exercises modifiers and repeat. Search tests include mixed case, Unicode edits, empty results, focus loss, paging, resize, reopening and original app identity after filtering.
+- See docs/captures/filtered.png, empty.png and scrolled.png. The seven prior offscreen captures outside the playground matched dev5 byte-for-byte. No hardware or live input claim. Unix socket creation was denied here. Run the launcher check in the Rust README on Arch.

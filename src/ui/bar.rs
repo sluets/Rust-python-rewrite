@@ -1,0 +1,152 @@
+use super::*;
+impl View<'_> {
+    pub fn bar(
+        &self,
+        w: f32,
+        h: f32,
+        mut measure: impl FnMut(&str, f32, &str, bool) -> f32,
+    ) -> Scene {
+        let t = &self.config.theme;
+        let b = &self.config.bar;
+        let m = self.model;
+        let mut s = Scene::frame(w, h, t);
+        let mut items = vec![];
+        use Module::*;
+        for module in &b.modules {
+            match module {
+                Workspaces => {
+                    for &n in &m.workspaces {
+                        items.push((n.to_string(), Some(Action::Workspace(n)), m.workspace == n))
+                    }
+                }
+                Media => items.push((
+                    m.media[usize::from(!m.playing)].clone(),
+                    Some(Action::Media),
+                    false,
+                )),
+                Space => items.push((String::new(), None, false)),
+                Network => items.push(("WiFi".into(), Some(Action::Network), false)),
+                Bluetooth => items.push(("BT".into(), Some(Action::Bluetooth), false)),
+                Volume => items.push((m.volume.clone(), Some(Action::Volume), false)),
+                Clock => items.push((
+                    m.clock[usize::from(!m.date)].clone(),
+                    Some(Action::Clock),
+                    false,
+                )),
+                Power => items.push(("PWR".into(), Some(Action::Power), m.open[3])),
+            }
+        }
+        let br = &b.brackets;
+        let font = br.font.as_deref().unwrap_or(&t.font);
+        let size = br.size.unwrap_or(t.size + 2) as f32;
+        let bold = br.bold.unwrap_or(true);
+        let slot = if br.enabled.unwrap_or(true) {
+            measure("[", size, font, bold).max(measure("]", size, font, bold))
+        } else {
+            0.
+        };
+        let mut label_width = |text: &str| measure(text, t.size as f32, &t.font, false);
+        let mut row = Line::new();
+        let mut last_workspace = false;
+        for (text, action, on) in items {
+            let module = match action {
+                Some(Action::Workspace(_)) => Workspaces,
+                Some(Action::Media) => Media,
+                Some(Action::Network) => Network,
+                Some(Action::Bluetooth) => Bluetooth,
+                Some(Action::Volume) => Volume,
+                Some(Action::Clock) => Clock,
+                Some(Action::Power) => Power,
+                None => Space,
+                _ => unreachable!(),
+            };
+            let workspace = module == Workspaces;
+            let gap = if workspace && last_workspace {
+                b.workspace_gap
+            } else {
+                b.gap
+            };
+            let pad = if workspace {
+                b.workspace_padding
+            } else {
+                b.module_padding
+            };
+            // Reserve both states before laying out the row, independent of hover.
+            let content = match module {
+                Space => 0.,
+                Media => label_width(&m.media[0]).max(label_width(&m.media[1])),
+                _ => label_width(&text),
+            };
+            let sizing = match b.widths.get(&module).copied().unwrap_or(0) {
+                _ if module == Space => Size::Fill,
+                0 => Size::Auto,
+                pixels => Size::Fixed(pixels as f32),
+            };
+            row.push(
+                gap as f32,
+                sizing,
+                (content + 2. * (slot + pad as f32)).ceil(),
+                (text, action, on, content),
+            );
+            last_workspace = workspace;
+        }
+        let edge = b.edge_padding as f32;
+        for (r, (text, action, on, content)) in
+            row.layout(Axis::Row, Rect(edge, 4., (w - 2. * edge).max(0.), h - 8.))
+        {
+            if let Some(a) = action {
+                let x = r.0;
+                let button = s.button(r, a, self.pointer(), on);
+                let hot = button.hot;
+                let hover = &b.hover;
+                if hot {
+                    let bg = hover.background.unwrap_or(t.panel);
+                    let top = if button.pressed {
+                        hover.pressed.unwrap_or(t.secondary)
+                    } else {
+                        bg
+                    };
+                    s.paint.push(Paint::Box(
+                        r,
+                        top,
+                        bg,
+                        t.radius as f32,
+                        if hover.border.is_some() { 1. } else { 0. },
+                        hover.border.unwrap_or(bg),
+                    ));
+                }
+                let color = if hot {
+                    hover.text.unwrap_or(t.hot())
+                } else if on {
+                    t.active()
+                } else {
+                    t.foreground
+                };
+                // Keep the complete label and both brackets inside even a narrow override.
+                let fit = (r.2 / (content + 2. * slot).max(1.)).min(1.);
+                let side = slot * fit;
+                let inner = Rect(r.0 + side, r.1, (r.2 - 2. * side).max(0.), r.3);
+                s.label(inner, &text, t.size as f32 * fit, color);
+                if (hot || on) && side > 0. {
+                    let tint = if hot {
+                        hover.brackets.unwrap_or(color)
+                    } else {
+                        br.color.unwrap_or(color)
+                    };
+                    let offset = (r.2 - (content * fit + 2. * side)) * 0.5;
+                    for (mark, left) in [("[", x + offset), ("]", x + r.2 - offset - side)] {
+                        s.paint.push(Paint::Bracket(
+                            Rect(left, r.1, side, r.3),
+                            mark,
+                            size * fit,
+                            tint,
+                            font.into(),
+                            bold,
+                        ));
+                    }
+                }
+            }
+        }
+        s
+    }
+}

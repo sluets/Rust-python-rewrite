@@ -37,3 +37,12 @@ Added five per-view layout files, inherited styles, view placement and atomic va
 
 ## Rev 0.1-dev4c
 - Shared the gradient frame across all six surfaces. Per-view tables inherit each missing field from theme.toml. Existing bar overrides retain precedence. No dependencies or compositor changes.
+
+## Rev 0.1-dev5 · 2026-12-16
+- Separated mock content and typed actions, view composition, TOML, widgets, layout and rendering. Added shared geometry and button feedback and a dev4c target regression fixture.
+- Kept dev4c settings, app IDs, dependencies, scripts and visual design. Updated the playground revision label. Utility clicks and preview closure now avoid unrelated redraws.
+- Included the living checklist and active design documents. Search, keyboard, scrolling and real services remain outside this build.
+
+## Rev 0.1-dev6 · 2026-12-16
+- Added standalone launcher mode and 50 fake entries, live search, selection, wheel scrolling, keyboard repeat and mock activation. A focused launcher accepts text directly. Escape dismisses focused previews.
+- Linked the system libxkbcommon ABI. Existing TOML and Rust dependencies remain compatible. Preserved dev5 as the preceding architecture baseline.

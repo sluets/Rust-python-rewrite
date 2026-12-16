@@ -1,4 +1,27 @@
-# Active architecture — Rev 0b
+# Active architecture — Rev 0.1
+
+## Implemented through dev6
+
+| Boundary | Ownership |
+|---|---|
+| src/main.rs, src/events.rs | Wayland roles, outputs, event delivery, frame callbacks, file watching and scheduling |
+| src/keyboard.rs | Narrow libxkbcommon FFI, compositor keymap, modifiers and cancellable repeat deadlines |
+| src/input.rs | UTF-8 editor, list cursor and filtered indices into the mock catalog |
+| src/config.rs | Validate and resolve TOML before changing the active configuration |
+| src/state.rs | Snapshot data and typed Action values, independent of platform and graphics APIs |
+| src/mock.rs | Mock content, state transitions and explicit preview close handling |
+| src/ui.rs and src/ui/ | Surface routing and invalidation, bar, playground and preview composition |
+| src/layout.rs | Logical rectangles, row/column sizing, equal fill, overflow compression, uniform grids, anchored overlay and scaling |
+| src/widgets.rs | Scene, reverse-order hit testing, button identity and feedback, shared frames, panels, shapes and labels |
+| src/render.rs, src/egl.rs and GLSL | Shared text measurement, atlas and GPU resources, paint commands and presentation |
+
+The event loop borrows a snapshot for each view. A pointer release over the pressed action routes to the provider. The view determines which surfaces need rebuilding. Hover or press feedback dirties the originating surface. A compositor close sends an explicit close intent. Reloading configuration leaves the provider intact. The GLES draw path receives a paint slice, dimensions, scale and font. Application state and input targets stay outside it.
+
+The launcher accepts edits only during Wayland keyboard focus. The compositor provides the keymap and repeat settings. Seat loss, focus changes and closure cancel repeats. The existing poll loop waits on the earlier of reload and repeat deadlines. No typing timer runs at idle. Search results map to original catalog indices so a filtered row and Enter agree. Only visible rows produce paint commands and hits. A new query resets selection, while a row-count edit preserves it. The editor passes text and a byte-boundary caret to the renderer.
+
+To extend the shell, add data and actions to state.rs, simulate them in mock.rs and define the affected views in ui.rs. Add the view to src/ui and use shared layout and button bounds. Keep pixel and interaction tests independent of real desktop services. The renderer should only change for new drawing primitives.
+
+These are foundations. Scenes are rebuilt when dirty. Full retained hierarchy, disabled states and general keyboard traversal, generalized constraints and image resources remain open. See [the living checklist](REV_0.1_CHECKLIST.md). The following layers describe the target design.
 
 ## Layers
 - Platform: native Wayland registry, outputs, seats, xdg-shell windows and wlr-layer-shell surfaces; EGL/wayland-egl integration. Stable per-app IDs/layer namespaces; distinct test identifiers. Correct configure/ack/commit, buffer scale, input coordinates, output removal and zero-output operation. Fractional scaling and viewporter negotiated when available. Use compositor frame callbacks and avoid idle redraw loops.
@@ -15,4 +38,4 @@ Prefer one resident process/event loop and shared caches, with independent app s
 Use std::os::unix::net::{UnixStream, UnixListener}. Resolve $XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE; .socket.sock for requests, .socket2.sock for event stream. Verify protocol and Lua dispatch syntax against installed version before implementation. No Hyprland wrapper crates. Buffer complete event lines, tolerate unknown events/JSON fields, reconnect with bounded backoff, resnapshot, coalesce bursts, reject stale responses and keep last valid state on error. Distinguish successful empty outputs from failed queries. Keep blocking I/O off GUI loop. Shared service handles workspace switching and existing-window move/focus. Own a separate shell-control socket with GUI-loop ping; use isolated test sockets. D-Bus implementation candidate zbus; no real bus registration in Rev 0.1.
 
 ## Open technical items
-Exact Wayland/EGL bindings, event-loop integration, native linkage and font feature flags must be validated during implementation. OpenGL ES was selected based on suitability and the Noctalia architectural reference, not measured superiority over Vulkan. Noctalia's source is inspiration only; no code imported. Benchmark on AMD RX 9070 XT desktop and 10th-generation Intel i5 laptop; exact laptop GPU to verify. No promised RSS or power numbers.
+See DEPENDENCIES.md for locked bindings and native linkage. Verify runtime linkage and font behavior on both Arch machines. OpenGL ES was selected based on suitability and the Noctalia architectural reference, not measured superiority over Vulkan. Noctalia's source is inspiration only; no code imported. Benchmark on AMD RX 9070 XT desktop and 10th-generation Intel i5 laptop; exact laptop GPU to verify. No promised RSS or power numbers.

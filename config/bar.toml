@@ -1,6 +1,6 @@
 # Omit a group to hide it. "space" absorbs remaining width.
 modules = ["workspaces", "media", "space", "network", "bluetooth", "volume", "clock", "power"]
-height = 32
+height = 38
 margin = 8
 gap = 2
 # Gaps between workspace buttons and extra padding on each side of labels
