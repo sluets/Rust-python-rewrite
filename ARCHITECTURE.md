@@ -1,6 +1,6 @@
 # Active architecture — Rev 0.1
 
-## Implemented through dev9
+## Implemented through dev10
 
 | Boundary | Ownership |
 |---|---|
@@ -32,7 +32,7 @@ src/motion.rs samples monotonic elapsed time and retargets from the current inte
 
 To extend the shell, add data and actions to state.rs, simulate them in mock.rs and define the affected views in ui.rs. Add the view to src/ui and use shared layout and button bounds. Keep pixel and interaction tests independent of real desktop services. The renderer should only change for new drawing primitives.
 
-These are foundations. Scenes are rebuilt when dirty. Full retained hierarchy, disabled states and general keyboard traversal and generalized constraints remain open. See [the living checklist](REV_0.1_CHECKLIST.md). The following layers describe the target design.
+These are foundations. Scenes are rebuilt when dirty. Per-surface keyboard focus follows action IDs across scene rebuilds. Rectangular clip stacks intersect hit targets and crop quad vertices with their original UVs. A four-component vertex attribute supplies corner radii in clockwise order from the upper left. Layout reserves child minima and distributes slack among uncapped fills. A full retained hierarchy remains optional. See [the living checklist](REV_0.1_CHECKLIST.md). The following layers describe the target design.
 
 ## Layers
 - Platform: native Wayland registry, outputs, seats, xdg-shell windows and wlr-layer-shell surfaces; EGL/wayland-egl integration. Stable per-app IDs/layer namespaces; distinct test identifiers. Correct configure/ack/commit, buffer scale, input coordinates, output removal and zero-output operation. Fractional scaling and viewporter negotiated when available. Use compositor frame callbacks and avoid idle redraw loops.

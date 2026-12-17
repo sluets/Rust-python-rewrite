@@ -85,15 +85,21 @@ impl View<'_> {
                 0 => Size::Auto,
                 pixels => Size::Fixed(pixels as f32),
             };
-            row.push(
+            row.bounded(
                 gap as f32,
                 sizing,
                 (content + 2. * (slot + pad as f32)).ceil(),
+                b.limits
+                    .get(&module)
+                    .map_or([0., f32::MAX], |v| v.map(|x| x as f32)),
                 (text, action, on, content),
             );
             last_workspace = workspace;
         }
         let edge = b.edge_padding as f32;
+        if !b.limits.is_empty() {
+            s.begin_clip(Rect(edge, 0., (w - 2. * edge).max(0.), h));
+        }
         for (r, (text, action, on, content)) in
             row.layout(Axis::Row, Rect(edge, 4., (w - 2. * edge).max(0.), h - 8.))
         {
@@ -167,6 +173,9 @@ impl View<'_> {
                     }
                 }
             }
+        }
+        if !b.limits.is_empty() {
+            s.end_clip();
         }
         s
     }

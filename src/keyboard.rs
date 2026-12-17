@@ -81,6 +81,7 @@ impl State {
                 };
             }
             let key = match sym {
+                0xff09 | 0xfe20 => Tab(sym == 0xfe20 || active(c"Shift")),
                 0xff1b => Escape,
                 0xff0d | 0xff8d | 0xfe34 => Enter,
                 0xff08 => Backspace,
@@ -98,7 +99,7 @@ impl State {
                         .filter(|c| !c.is_control())?,
                 ),
             };
-            let repeat = !matches!(key, Escape | Enter)
+            let repeat = !matches!(key, Escape | Enter | Tab(_))
                 && xkb_keymap_key_repeats(xkb_state_get_keymap(state), code) > 0;
             Some((key, repeat))
         }
@@ -196,6 +197,10 @@ mod tests {
         file.write_all(text.to_bytes_with_nul()).unwrap();
         k.keymap(file.into(), text.to_bytes_with_nul().len() as u32);
         k.settings(30, 0);
+        assert_eq!(k.press(15), Some(Key::Tab(false)));
+        k.modifiers(1, 0, 0, 0);
+        assert_eq!(k.press(15), Some(Key::Tab(true)));
+        k.modifiers(0, 0, 0, 0);
         assert_eq!(k.press(30), Some(Key::Text('a')));
         k.modifiers(1, 0, 0, 0);
         assert_eq!(k.due(), Some(Key::Text('A')));

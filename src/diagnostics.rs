@@ -27,6 +27,7 @@ impl DebugOptions {
             let n = s.paint.len();
             for i in 1..n {
                 let r = match &s.paint[i] {
+                    Paint::Corners(_) | Paint::PushClip(_) | Paint::PopClip => continue,
                     Paint::Image(r, ..)
                     | Paint::Input(r, ..)
                     | Paint::GradientFrame(r, ..)
@@ -48,7 +49,7 @@ impl DebugOptions {
                     },
                 ));
             }
-            for &(r, _, _) in &s.sliders {
+            for &(r, _, _, _) in &s.sliders {
                 s.paint.push(outline(r, [1., 0.25, 0.6, 1.]));
             }
         }

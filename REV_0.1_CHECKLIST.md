@@ -1,12 +1,45 @@
 # Rev 0.1 | Living GUI checklist
 
-**Updated 2026-12-16 · Current build 0.1-dev9 · Visual baseline dev4c · Milestone open**
+**Updated 2026-12-16 · Current build 0.1-dev10 · Visual baseline dev4c · Milestone open**
 
-The playground, bar and eight previews use simulated data. General focus traversal, layout constraints, clipping, independent corner radii and full hardware validation remain open.
+## Dev10 · 16 December 2026
 
-**Next proposed step — RC1 preparation.** Review open GUI requirements, address gaps and run matched hardware checks before considering GUI acceptance. Keep real services deferred.
+The native renderer now supports independent corners on frames and images. Nested rectangular viewports crop geometry, UVs and pointer targets together. The shared row and column solver handles min/max sizes, capped fill redistribution and overconstraint. The bar exposes per-module limits. Keyboard traversal uses action identities, supports reverse navigation, and confines focus to an open tray menu. Disabled controls omit hit and traversal targets. Existing TOML files still work.
+
+The locked Rust 1.90.0 release build, formatting, all-target check, strict Clippy, 58 unit tests, all eleven TOML files and one separate offscreen GLES test passed. Mesa llvmpipe rendered the samples. Pixel assertions cover asymmetric corners, gradient framing and intersecting viewports at 1.5×. The original dev4c target fixture remains unchanged. Software rendering does not establish GPU performance. This host denied Unix domain socket creation, so Wayland and Hyprland checks remain open.
+
+**Next step** — test dev10 on the Intel laptop and AMD desktop before RC1. The earlier measurements below remain historical.
+
+- [ ] Check Tab and Shift+Tab in Playground, Samples and Power. Confirm the disabled sample is skipped, Enter or Space activates a mock button and moving the pointer returns control.
+- [ ] Open a tray menu by keyboard. Tab through commands, Escape to the icon, then test Left and Right on volume and seek sliders.
+- [ ] Edit the four corner keys, try bar limits, shrink and restore tiled windows. Compare paint and input overlays at native and fractional scales. Check valid, invalid, repaired and atomically replaced files.
+- [ ] Repeat section 6, including workspace switching, reconnect and an idle measurement with playback paused. Capture driver names and compare the same workload.
+
+### Historical dev9 pre-RC audit · 16 December 2026
+
+The original Rev 0b and current REV_0.1.md agree on the ten views and required foundation. All ten have demo paths. The tray hosts the menu and volume popup. Burst is a notification stress case. History, real application discovery, system actions and service ownership are outside this gate.
+
+| Area | Evidence in dev9 | Remaining acceptance check |
+|---|---|---|
+| Rendering | Native Wayland, EGL, GLES, custom shaders, Cosmic Text, shared glyph and image caches. src/fragment.glsl uses one radius. | Set four different radii in TOML and check that fill, image and gradient border agree, including at fractional scale. |
+| Clipping | src/render.rs limits each glyph to its label. Lists and grids choose visible entries. | Clip nested content and hit targets to the same viewport. Test partially visible rows and long labels in a narrow window. |
+| Layout | src/layout.rs supports rows, columns, grids, overlays and fixed/auto/fill sizes. Line scales even fixed children during overflow. | Add child min/max constraints and define overflow behavior. Test shrinking a window and restoring it without overlap or hit drift. |
+| Input | src/main.rs routes keys by view. Launcher, gallery, calendar and tray have navigation. src/ui/playground.rs shows a disabled sample. | Demonstrate focus moving between controls, visible keyboard focus, activation, skipping disabled controls and restoring focus after dismissal. Check both pointer and keyboard. |
+| Configuration | Eleven files validate. config/bar.toml reserves space by default following user feedback. | Keep reservation enabled unless changed by agreement. Verify both settings. Exercise live valid, invalid, repaired and atomically replaced files while interacting. |
+| Live acceptance | Earlier Intel retest and Radeon output removal are useful evidence. Dev9 statistics and cyan bounds confirmed by user. | Run section 6 on the same candidate on both machines. Check pink input bounds, Square/Alpha, workspace switches during media and burst, reconnect, zero outputs, sleep/wake and clean exit. |
+
+**Audit rerun.** All archived dev9 files matched the working source before documentation updates. The existing release test binary passed 51 tests and the separately invoked offscreen GLES pixel test. In a temporary config copy, an unknown bar module returned exit status 1 and restoring it passed. This exercised startup validation only. No fresh compilation, live compositor test or hardware measurement was performed in this audit.
+
+**Scope.** The behaviors above are the proposed sign-off checks. A retained widget tree, a particular traversal algorithm and a general theme inheritance system are implementation options. The section 6 hardware matrix and final GUI approval remain open.
+
+### Desktop report · 2026-12-16
+
+- [x] Ryzen 7 7800X3D, RX 9070 XT, 32 GB. All demo windows open. User screenshot image(10).webp shows one shell-lab --demo process, 10 threads, 82M memory and 0.0% CPU in btop. Reported during dev9 testing. Exact build, driver, active outputs, scale and duration are unconfirmed. Earlier Intel readings used different builds. No cause assigned to the difference.
+- **Optional later preference** — a single per-window TOML scale for size, text, artwork, spacing and pointer targets. Canvas currently scales down to fit. Keep separate from compositor DPI and the Rev 0.1 acceptance criteria.
 
 ### Evidence at dev9
+
+- [x] User screenshot confirms --debug-render statistics in the playground and media panel. Cyan paint bounds require --debug-layout. User confirmed the cyan layout boundaries work. Input hitboxes were not reported separately.
 
 - [x] Three playground tabs, shared transitions, animated burst cards, keyboard tray navigation, seven mock scenarios and optional layout, input and render diagnostics. Preserved dev8a per-surface pacing and the locked dependency versions.
 - [x] 51 unit tests, one Mesa llvmpipe GLES readback test, formatting, strict Clippy, locked release build and validation of all eleven TOML files passed. Live dev9 behavior on both Arch systems is pending.
@@ -74,8 +107,8 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 - [x] Cosmic Text shaping, shared label cache and glyph atlas with coverage and color glyph rendering.
 - [x] Premultiplied transparency, antialiased rounded boxes, solid borders, fills and two-color angled border gradients.
 - [x] Dirty surfaces, frame callbacks and event-driven waiting for Wayland and configuration events.
-- [ ] **Partial** — glyphs clip to label bounds. Add nested widget and scroll viewport clipping, wrapping and predictable truncation.
-- [ ] Add independent corner radii.
+- [x] Nested rectangular paint and hit clipping in the launcher and gallery. Text wraps and ellipses remain view-specific.
+- [x] Independent corner radii for outer frames and images. Verify visually on both systems.
 - [x] Decode sample images off the UI thread, upload textures and render icons, artwork and thumbnails with correct alpha.
 - [x] Share a bounded image cache and work queue. Test reuse, eviction, bad images and rapid scrolling.
 - [ ] **Partial** — output handling, integer and fractional scaling and viewporter paths exist. Complete the hardware matrix below.
@@ -86,13 +119,13 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 - [x] Mouse hit testing, hover, press and selected visuals. Model state survives style changes.
 - [x] dev5 separates the mock provider, read-only snapshot, typed actions, layout, widgets and TOML configuration. The renderer consumes paint commands. Preview closure is idempotent. Affected surfaces are selected by action.
 - [x] Shared button state, panel, label, shape and frame primitives. Action identities are local to each scene. Shared rows and columns support fixed, auto and fill sizes. Uniform grids and top-right overlay placement share the same logical coordinates as hit testing.
-- [ ] **Partial** — extend the current flat scene with retained widget identities, ownership, focus and disabled states. Current actions identify clickable targets within a surface.
-- [ ] **Partial** — add nested min/max constraints, general overlay anchoring and scroll clipping. Some internal child placement still uses view-specific calculations.
+- [x] Shared disabled controls and per-surface focus identities. Scenes still rebuild from snapshots.
+- [x] Constrained row and column children and nested viewport clipping. View-specific positioning remains.
 - [x] Wayland keyboard, XKB layout and modifiers, surface focus, key repeat, launcher arrows, Enter and Escape.
-- [ ] **Partial** — add focus traversal between multiple widgets and extend navigation to other views.
+- [x] Tab traversal, reverse navigation, activation, focus ring, tray command scope and focus return. Live validation pending.
 - [x] Single-line editor with caret movement, insertion, deletion, select-all and clear.
 - [x] Launcher wheel input, reusable list cursor, visible selection and keyboard priority over stationary pointer.
-- [ ] General scroll containers with nested clipping and scrolling grids.
+- [x] Shared viewport clipping for scrolling lists and grids. Wheel behavior remains specific to each view.
 - [x] Shared elapsed-time transitions with configurable duration, immediate zero duration, interruption and idle stop.
 
 **Suggested component inventory** — Button, Label, Image, TextInput, Slider, ScrollView, Row, Column, Grid, Overlay, Menu and Tooltip. These names are design suggestions. Full IME, clipboard and accessibility support require separate implementation and testing later.
@@ -106,7 +139,7 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 - [x] WiFi, BT and volume show transient feedback only. No device toggles, utility launches or application tracking.
 - [x] Tray icon pair opens the simulated tray menu panel.
 - [x] Desktop dev8a dual-monitor test and one-output removal showed no duplicate bars.
-- [ ] Verify reservation in both modes, reconnect, wake and zero-output recovery on dev9.
+- [ ] Verify reservation in both modes, reconnect, wake and zero-output recovery on dev10.
 - [ ] **Decision** — original demo specified no reservation. dev4c ships with reserve_space = true after reports of windows covering the bar. Keep current behavior pending a final choice. Set false when testing alongside a reserving Python bar.
 
 ### Launcher
@@ -161,7 +194,7 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 - [x] Live reload, debounced saves and atomic replacement. Invalid candidates retain the last good configuration.
 - [x] Colors and alpha, fonts, dimensions, gaps, padding, margins, radius, borders, gradients, visibility and bar module order.
 - [x] Optional titles and close buttons on previews. Shared gradient fields can be overridden individually. A local border of zero permits compositor decoration.
-- [ ] **Partial** — extend layout hierarchy, widget-level overrides, animation timing and per-corner settings as shared widgets arrive.
+- [x] Per-corner styling and bar limits. Deeper style inheritance and widget-level timing remain optional.
 - [ ] **Verify** valid edit, invalid edit, repair and atomic editor rename during interaction on both systems. Preserve state and pointer alignment.
 
 ## 5. Playground and diagnostics
@@ -175,7 +208,7 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 
 | Scenario | Exercise | Status |
 |---|---|---|
-| Normal | Typical desktop with all mock views | Demo, live dev9 pending |
+| Normal | Typical desktop with all mock views | Demo, live dev10 pending |
 | Empty | No apps, notifications or media | empty fixture |
 | Crowded | Excess workspaces and tray icons | crowded fixture, 20 workspaces and 10 tray icons |
 | Long text | Overflow, clipping, truncation and wrapping | long-text fixture. General wrapping open |
@@ -196,9 +229,9 @@ Desktop — Ryzen 7 7800X3D, RX 9070 XT, dual 2560×1440. Laptop — 10th-genera
 | Enumeration, reservation and multiple outputs where available | Dev8a dual displays working. Reservation not measured | Pending |
 | Unplug, reconnect, wake, zero outputs and recovery | Dev8a disabling one passed. Remaining cases pending | Pending |
 | Workspace switching with media and burst | Pending | Dev8a retest clean. Monitor recurrence |
-| Idle CPU, redraws and wakeups | Pending | Pending |
+| Idle CPU, redraws and wakeups | btop 0.0% in one sample. Sustained idle pending | Pending |
 | CPU during gallery and launcher scrolling | Pending | Up to 1.1% observed with all windows open |
-| RSS and PSS at idle and under load | Pending | Dev7 ps 61.7 MiB RSS. Dev8 btop 58M all open. Idle and PSS pending |
+| RSS and PSS at idle and under load | btop 82M all open. Matched RSS/PSS pending | Dev7 ps 61.7 MiB RSS. Dev8 btop 58M all open. Idle and PSS pending |
 | GPU utilization and VRAM or shared memory | Pending | Pending |
 | Frame times and smoothness under matched scenarios | Pending | Pending |
 | Idle power where measurable | Pending | Pending |
@@ -220,6 +253,7 @@ For each run record date, build, host, compositor and driver, outputs, scale, re
 | dev8 (delivered) | Window identities, floating sizes, optional Lua rules, clock, calendar, notifications, media, tray, menus and remaining mock actions |
 | dev8a (laptop retest passed) | Frame pacing and workspace stall investigation |
 | dev9 (delivered) | Animations, playground, debugging and stress scenarios |
+| dev10 (delivered) | Corner radii, viewport clipping, constraints, keyboard focus and disabled controls |
 | RC1 | Matched hardware checks, profiling, regression review and documentation |
 | 0.1 | GUI acceptance and archived checklist |
 | 0.2 or later | After approval, start real integration with native Hyprland IPC and workspaces |
@@ -249,3 +283,8 @@ Real Hyprland IPC, workspace and window tracking, D-Bus ownership, MPRIS, notifi
 | 2026-12-16 | dev8a laptop | No repeat of the warning during logged retest. Continue to monitor during dev9. |
 | 2026-12-16 | dev8a desktop | Dual monitors and disabling one passed without duplicate bars. |
 | 2026-12-16 | 0.1-dev9 | Playground samples, reusable motion, debug overlays, tray keyboard input and scenarios. 51 unit tests and separate GLES test passed. |
+| 2026-12-16 | dev9 feedback | Render statistics visible. General feedback positive. |
+| 2026-12-16 | dev9 feedback | Confirmed --debug-layout cyan boundaries on live desktop. |
+| 2026-12-16 | dev9 audit | Compared Rev 0b to dev9, reran release tests and configuration checks. Proposed dev10 before RC1. No runtime changes. |
+| 2026-12-16 | Desktop report | Recorded all-open btop snapshot and optional whole-window scaling preference. Matched profiling remains open. |
+| 2026-12-16 | 0.1-dev10 | Constrained layout, corners, viewport clipping and keyboard traversal. 58 unit tests and offscreen GLES passed. Hardware verification open. |

@@ -1,5 +1,12 @@
 # Verification ledger
 
+## Dev10 · 16 December 2026
+
+The native renderer now supports independent corners on frames and images. Nested rectangular viewports crop geometry, UVs and pointer targets together. The shared row and column solver handles min/max sizes, capped fill redistribution and overconstraint. The bar exposes per-module limits. Keyboard traversal uses action identities, supports reverse navigation, and confines focus to an open tray menu. Disabled controls omit hit and traversal targets. Existing TOML files still work.
+
+The locked Rust 1.90.0 release build, formatting, all-target check, strict Clippy, 58 unit tests, all eleven TOML files and one separate offscreen GLES test passed. Mesa llvmpipe rendered the samples. Pixel assertions cover asymmetric corners, gradient framing and intersecting viewports at 1.5×. The original dev4c target fixture remains unchanged. Software rendering does not establish GPU performance. This host denied Unix domain socket creation, so Wayland and Hyprland checks remain open.
+
+
 See REV_0.1_CHECKLIST.md for GUI progress. Real-service checks remain deferred until GUI approval. References to GTK/GDK and old revision numbers describe the Python baseline or superseded planning, not the native Rust implementation. Rev 0.1 GUI checks are in REV_0.1.md.
 
 Regression procedures in the project packet (KNOWN_ISSUES_AND_FIXES.md) · [Feature scope](Hyprland-Shell-Plan.md)
@@ -136,3 +143,7 @@ Three playground tabs, shared transitions, animated burst cards, keyboard tray n
 The dev8a Intel user retest had no recurrence. All 1,142 logged frame starts completed. The first playground frame was 533.92 ms. The subsequent median was 0.47 ms. This is historical client timing. No dev9 hardware comparison yet.
 
 Dev9 tests cover zero-duration and elapsed motion, end-of-run idle, 100 burst replacements with timers cleared, empty and crowded states, tray navigation, sample wheel limits and diagnostic hit safety. See docs/captures in the source archive for actual offscreen samples. The build host denies Unix socket creation. Test real input, suspension, workspace switching and output lifecycle on Arch.
+
+## Dev9 pre-RC audit - 2026-12-16
+
+All ten mock views accounted for. Existing release tests passed (51 plus one offscreen GLES test). Invalid module rejected and repair accepted at startup. Independent corners, nested clipping, sizing constraints, cross-control focus and matched live checks remain open. See REV_0.1_CHECKLIST.md. Documentation only.

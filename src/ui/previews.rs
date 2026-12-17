@@ -45,6 +45,9 @@ impl View<'_> {
                 fg,
             )
         }
+        if i != 2 {
+            s.begin_clip(canvas.rect(0., 0., width, height + head));
+        }
         let selected = |j| self.model.selected[i] == j;
         match i {
             0 => {
@@ -78,6 +81,7 @@ impl View<'_> {
                         editor.all && search_state.focused,
                     ));
                 }
+                s.begin_clip(r(0., search + g, a, height - search - g));
                 let apps = &self.model.apps;
                 let count = search_state.count(apps.len());
                 let first = search_state.cursor.first;
@@ -133,8 +137,10 @@ impl View<'_> {
                     s.label(r(d + 14., y, a * 0.57 - d - 14., b), app, size, fg);
                     s.label(r(a * 0.58, y, a * 0.4, b), kind, size * 0.84, muted);
                 }
+                s.end_clip();
             }
             1 => {
+                s.begin_clip(r(0., 0., width, height));
                 let grid = Grid::new(Rect(0., 0., a, b), g, cols);
                 let start = self.model.first_wall_row * cols;
                 for (slot, path) in self
@@ -166,6 +172,7 @@ impl View<'_> {
                         Some((format!("{:02}", j + 1), size, muted)),
                     ));
                 }
+                s.end_clip();
             }
             2 => {
                 s.hits.push((Rect(0., 0., w, h), Action::Close(2)));
@@ -209,6 +216,9 @@ impl View<'_> {
                     s.label(r(x, b * 0.56, a, b * 0.4), name, size * 0.88, fg);
                 }
             }
+        }
+        if i != 2 {
+            s.end_clip();
         }
         if l.show_close {
             let close = Rect(0., 0., w - 2., h).overlay(7., 40., 40.);

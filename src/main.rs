@@ -71,6 +71,7 @@ struct Surface {
     stats: diagnostics::Stats,
     waiting_images: bool,
     scene: Scene,
+    nav: Option<Action>,
     hover: Option<Action>,
     pressed: Option<Action>,
 }
@@ -252,6 +253,7 @@ impl App {
                 waiting_images: false,
                 window: None,
                 scene: Scene::default(),
+                nav: None,
                 hover: None,
                 pressed: None,
             },
@@ -320,7 +322,10 @@ impl App {
             s.scene = build(view);
             // A configuration edit or resize can move a target under a stationary pointer.
             let mut rehit = false;
-            if self.focus == Some(id) && !Self::suppressed(self.suppress_hover, id) {
+            if self.focus == Some(id)
+                && s.nav.is_none()
+                && !Self::suppressed(self.suppress_hover, id)
+            {
                 let target = s.scene.hit(self.pointer_xy.0, self.pointer_xy.1);
                 rehit = s.hover != target;
                 s.hover = target;
@@ -333,6 +338,12 @@ impl App {
                 s.scene = build(updated);
             }
             let theme = surface.theme(&self.config);
+            if self.keyboard_focus == Some(id)
+                && let Some(target) = s.nav
+                && !s.scene.focus_ring(target, theme.foreground)
+            {
+                s.nav = None;
+            }
             self.debug.annotate(&mut s.scene, size, s.hover, &s.stats);
             renderer.draw(&s.scene.paint, w, h, s.scale, &theme.font);
             s.waiting_images = renderer.waiting;
@@ -389,6 +400,11 @@ impl App {
             self.dispatch(Action::Menu(None));
         }
         self.keyboard.cancel();
+        for key in [self.keyboard_focus, id].into_iter().flatten() {
+            if let Some(surface) = self.surfaces.get_mut(&key) {
+                surface.frames.dirty = true;
+            }
+        }
         self.keyboard_focus = id;
         self.model.focus_search(id == Some(PREVIEW));
         if let Some(s) = self.surfaces.get_mut(&PREVIEW) {
@@ -411,6 +427,56 @@ impl App {
         }
     }
     fn on_key(&mut self, key: Key) {
+        let Some(id) = self.keyboard_focus else {
+            return;
+        };
+        let Some(s) = self.surfaces.get_mut(&id) else {
+            return;
+        };
+        if let Key::Tab(reverse) = key {
+            s.nav = s.scene.traverse(s.nav, reverse);
+            s.frames.dirty = true;
+            s.hover = None;
+            if let Some(a) = s.nav {
+                self.model.point_at(Some(a));
+                if matches!(id, PREVIEW | WALL) {
+                    self.suppress_pointer(id);
+                }
+            }
+            return;
+        }
+        if let Some(target) = s.nav {
+            let m = self.model.snapshot();
+            let delta = if key == Key::Left { -5 } else { 5 };
+            match (target, key) {
+                (Action::Seek(_), Key::Left | Key::Right) => {
+                    self.dispatch(Action::Seek(m.seconds.saturating_add_signed(delta)));
+                    return;
+                }
+                (Action::Level(_), Key::Left | Key::Right) => {
+                    self.dispatch(Action::Level(m.level.saturating_add_signed(delta)));
+                    return;
+                }
+                (Action::Seek(_) | Action::Level(_), Key::Enter | Key::Text(' ')) => return,
+                (_, Key::Enter | Key::Text(' ')) => {
+                    if matches!(target, Action::Menu(Some(_))) {
+                        s.nav = Some(Action::Command(0));
+                    }
+                    self.dispatch(target);
+                    if matches!(target, Action::Menu(Some(_))) {
+                        self.dispatch(Action::HighlightCommand(0));
+                    }
+                    if matches!(target, Action::Choose(1, _)) {
+                        self.dispatch(Action::Close(1));
+                    }
+                    return;
+                }
+                _ => {
+                    s.nav = None;
+                    s.frames.dirty = true;
+                }
+            }
+        }
         match self.keyboard_focus {
             Some(PREVIEW) => {
                 self.suppress_pointer(PREVIEW);
@@ -443,6 +509,9 @@ impl App {
         }
     }
     fn scroll_view(&mut self, value: f64) {
+        if let Some(s) = self.focus.and_then(|id| self.surfaces.get_mut(&id)) {
+            s.frames.dirty |= s.nav.take().is_some();
+        }
         if self.focus == Some(0) && self.model.snapshot().page == 1 {
             self.wheel += value;
             let steps = (self.wheel / 10.).trunc();
@@ -479,6 +548,13 @@ impl App {
         }
     }
     fn dispatch(&mut self, action: Action) {
+        if matches!(action, Action::Menu(None) | Action::Command(_))
+            && let Some(icon) = self.model.snapshot().menu
+            && self.keyboard_focus == Some(PREVIEW + 6)
+            && let Some(s) = self.surfaces.get_mut(&(PREVIEW + 6))
+        {
+            s.nav = Some(Action::Menu(Some(icon)));
+        }
         if self.debug.input {
             eprintln!(
                 "input action={action:?} focus={:?}",
@@ -596,6 +672,9 @@ impl App {
             self.suppress_hover[(id - PREVIEW) as usize] = false;
         }
         if let Some(s) = self.focus.and_then(|id| self.surfaces.get_mut(&id)) {
+            if !moved && s.nav.is_some() {
+                return;
+            }
             let next = s.scene.hit(x as f32, y as f32);
             if self.debug.input && next != s.hover {
                 eprintln!("pointer {x:.1},{y:.1} target={next:?}");
@@ -603,6 +682,7 @@ impl App {
             let previous = self.model.snapshot().selected[1];
             let old_command = self.model.snapshot().highlighted;
             if moved {
+                s.frames.dirty |= s.nav.take().is_some();
                 self.model.point_at(next);
             }
             s.frames.dirty |= old_command != self.model.snapshot().highlighted
@@ -927,7 +1007,7 @@ handler!(wl_keyboard, WlKeyboard, (), |a, k, e, _id, _q| {
             key,
             state: WEnum::Value(wl_keyboard::KeyState::Pressed),
             ..
-        } if a.keyboard_focus.is_some_and(|id| id >= PREVIEW) => {
+        } if a.keyboard_focus.is_some_and(|id| id == 0 || id >= PREVIEW) => {
             if let Some(event) = a.keyboard.press(key) {
                 if !matches!(a.keyboard_focus, Some(PREVIEW | WALL)) {
                     a.keyboard.cancel();
@@ -1006,11 +1086,12 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
             if let Some(s) = a.focus.and_then(|id| a.surfaces.get_mut(&id)) {
                 s.frames.dirty = true;
                 if state == wl_pointer::ButtonState::Pressed {
+                    s.nav = None;
+                    s.hover = s.scene.hit(a.pointer_xy.0, a.pointer_xy.1);
                     if let Some(id @ (PREVIEW | WALL)) = a.focus
                         && a.suppress_hover[(id - PREVIEW) as usize]
                     {
                         a.suppress_hover[(id - PREVIEW) as usize] = false;
-                        s.hover = s.scene.hit(a.pointer_xy.0, a.pointer_xy.1);
                     }
                     a.model.point_at(s.hover);
                     s.pressed = s.hover

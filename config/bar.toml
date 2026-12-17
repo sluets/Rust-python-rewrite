@@ -18,6 +18,11 @@ reserve_space = true
 
 # Total clickable width in logical pixels. 0 measures the label and brackets.
 # Fixed widths include padding. Try network = 46 for a tighter WiFi button.
+# Optional [minimum, maximum] widths in logical pixels.
+# [limits]
+# network = [48, 72]
+# media = [170, 260]
+
 [widths]
 workspaces = 0 # per workspace
 media = 0      # automatically holds the larger of playing and paused

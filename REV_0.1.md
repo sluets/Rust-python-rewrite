@@ -1,5 +1,5 @@
 # Rev 0.1 — GUI proof of concept
-Status — in progress at dev9. See [the living checklist](REV_0.1_CHECKLIST.md) for current evidence and open work. Goal: render all agreed views using the final stack, not a temporary toolkit or screenshot. No real desktop actions or service ownership.
+Status — in progress at dev10. See [the living checklist](REV_0.1_CHECKLIST.md) for current evidence and open work. Goal: render all agreed views using the final stack, not a temporary toolkit or screenshot. No real desktop actions or service ownership.
 
 ## Views
 | View | Simulated content and interaction |

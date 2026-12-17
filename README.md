@@ -1,4 +1,4 @@
-# Shell Lab · Rev 0.1-dev9
+# Shell Lab · Rev 0.1-dev10
 
 Native GUI experiment for Arch Linux and Hyprland. Everything on the bar is simulated, including power, volume and time. There are no commands behind the buttons, production sockets, D-Bus services, installation steps or Hyprland edits. You can keep the Python shell running. Two reserving bars can stack.
 
@@ -27,7 +27,36 @@ The playground is a normal xdg toplevel. Hyprland may tile it. Close it with you
 
 The scripts resolve their own directory. run.sh builds only if the binary is absent. Re-run build.sh after Rust or GLSL edits. If the extractor strips executable bits, use `chmod +x build.sh run.sh test.sh`. Cargo writes build products under target and uses its normal user cache. Rustup may fetch the pinned toolchain. A first build needs these downloads unless already cached. No vendor tree is included.
 
-## Dev9 playground
+## Dev10 checks
+
+Start with the shipped settings. For keyboard testing, focus the playground or an ordinary preview window. The bar and noninteractive layer overlays do not request keyboard focus.
+
+- Press Tab or Shift+Tab. The foreground outline marks keyboard focus. The accent outline still marks selection. Enter or Space activates the focused button. Arrow navigation and text input continue to work in the launcher. Tab visits visible controls. Scroll or use the normal navigation keys to reach other results.
+- Open Samples. The disabled button is skipped. Try the power grid and the tray. Escape dismisses a tray menu and returns focus to its icon. Tab to the volume or seek slider and use Left or Right to adjust by five units.
+- Try the following in the existing [style] section of config/power.toml. To apply globally, use config/theme.toml above [border_gradient]. Each override accepts 0–64 logical pixels. Omitted keys inherit global settings or the existing uniform radius. The shader caps each corner at half the shorter side. Overrides affect outer frames and image quads. Internal controls keep their own radii.
+
+```toml
+radius_top_left = 0
+radius_top_right = 36
+radius_bottom_left = 36
+radius_bottom_right = 0
+```
+
+![Offscreen focus on Reboot with asymmetric frame](docs/captures/focus.png)
+
+Uncomment the example [limits] section in config/bar.toml or add this table once.
+
+```toml
+[limits]
+network = [48, 72]
+media = [170, 260]
+```
+
+The pair is a minimum and maximum in logical pixels, applied after [widths] or auto measurement. The range is 0–3840 with a positive maximum. The flexible space module takes remaining room. Workspace limits apply to each button. On narrow outputs the solver compresses gaps and widths down to the configured minima, then clips excess at the content edge. Choose small minima if the bar needs to fit narrow displays.
+
+Run `./run.sh --demo --debug-input --debug-layout` to check clipped targets, then repeat without overlays. Switch workspaces during playback and burst animation. Pause playback before measuring idle. Whole-window zoom remains optional future work.
+
+## Playground
 
 No Hyprland rules are required. Keep the previous folder for rollback. Your eleven dev8a TOML files remain compatible. All desktop actions and stress data stay simulated.
 
@@ -61,7 +90,7 @@ An explicit --app restricts which view opens. Scenarios select simulated startup
 
 ### Regression checks
 
-The dev8a laptop retest did not repeat the unresponsive warning. The desktop handled disabling one of two displays without duplicate bars. Repeat both checks on dev9. If a stall returns, capture a short trace with `env SHELL_LAB_TRACE=1 ./run.sh --demo 2>&1 | tee dev9.log`. Try Media playing and paused, with and without Burst. Return to the workspace and verify repaint. Share relevant lines around any warning. See REV_0.1_CHECKLIST.md and FEATURES.md for evidence and outstanding checks.
+The dev8a laptop retest did not repeat the unresponsive warning. The desktop handled disabling one of two displays without duplicate bars. Repeat both checks on dev10. If a stall returns, capture a short trace with `env SHELL_LAB_TRACE=1 ./run.sh --demo 2>&1 | tee dev10.log`. Try Media playing and paused, with and without Burst. Return to the workspace and verify repaint. Share relevant lines around any warning. See REV_0.1_CHECKLIST.md and FEATURES.md for evidence and outstanding checks.
 
 ## Dependencies
 
@@ -71,7 +100,7 @@ Cargo.lock is authoritative. The system backend of wayland-client 0.31.15 suppli
 
 ## Try the GUI
 
-The eight switches open previews. You can also use PWR on the bar. The launcher logs a simulated choice and closes. Wallpaper thumbnails come from bundled samples and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. Click the single notification to dismiss it. Make sure the terminal prints Shell Lab 0.1.0-dev9.
+The eight switches open previews. You can also use PWR on the bar. The launcher logs a simulated choice and closes. Wallpaper thumbnails come from bundled samples and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. Click the single notification to dismiss it. Make sure the terminal prints Shell Lab 0.1.0-dev10.
 
 ### Preview checks
 
@@ -186,6 +215,6 @@ The locked release built on Debian x86_64 with Rust 1.90.0. ldd confirmed libway
 2. Repeat on the Radeon desktop. Inspect `hyprctl layers` for exactly one hyprshell-bar per enabled monitor. Confirm tiled windows stop below the bar. Toggle reserve_space to compare the work area. Change the module order and height live.
 3. Disconnect and reconnect each display. Check both-off recovery separately. Compare idle CPU, RSS and PSS under matched conditions. No performance targets have been certified.
 
-Rev 0.1 remains in development. Single-seat mouse and keyboard. Launcher and gallery navigation is implemented. Other widgets still need general focus traversal. No full layout tree, real app discovery, wallpaper changes or system services. Narrow layouts clip labels. Extreme font sizes can clip samples. Cursor shape depends on compositor support. Older compositors without preferred scale or fractional protocols have limited scaling support. No GPU reset recovery or overnight validation yet.
+Rev 0.1 remains in development. Single-seat mouse and keyboard. Launcher and gallery navigation is implemented. Visible controls support keyboard traversal in focused windows. No full layout tree, real app discovery, wallpaper changes or system services. Narrow layouts clip labels. Extreme font sizes can clip samples. Cursor shape depends on compositor support. Older compositors without preferred scale or fractional protocols have limited scaling support. No GPU reset recovery or overnight validation yet.
 
 The original active planning documents are preserved under docs/rev0b for context. Historical links there refer to the separate baseline archive. Python code and private assets are intentionally excluded.

@@ -9,6 +9,26 @@ pub fn popup_left(center: f32, width: f32, parent: f32) -> f32 {
     (center - width * 0.5).clamp(0., (parent - width).max(0.))
 }
 impl Rect {
+    pub fn intersect(self, other: Self) -> Self {
+        // Equivalent design edges may differ by a few ULPs after scaling.
+        let epsilon =
+            4. * f32::EPSILON * (other.0.abs() + other.1.abs() + other.2 + other.3).max(1.);
+        if self.0 >= other.0 - epsilon
+            && self.1 >= other.1 - epsilon
+            && self.0 + self.2 <= other.0 + other.2 + epsilon
+            && self.1 + self.3 <= other.1 + other.3 + epsilon
+        {
+            return self;
+        }
+        let x = self.0.max(other.0);
+        let y = self.1.max(other.1);
+        Self(
+            x,
+            y,
+            ((self.0 + self.2).min(other.0 + other.2) - x).max(0.),
+            ((self.1 + self.3).min(other.1 + other.3) - y).max(0.),
+        )
+    }
     pub fn contains(self, x: f32, y: f32) -> bool {
         x >= self.0 && y >= self.1 && x < self.0 + self.2 && y < self.1 + self.3
     }
@@ -36,9 +56,17 @@ pub enum Size {
 
 /// A row or column. Automatic children use their intrinsic measurement.
 /// Fill children divide slack equally. Overflow compresses gaps and widths together.
+struct Child<T> {
+    gap: f32,
+    preferred: Option<f32>,
+    min: f32,
+    max: f32,
+    value: T,
+}
 #[derive(Default)]
 pub struct Line<T> {
-    items: Vec<(f32, Option<f32>, T)>,
+    items: Vec<Child<T>>,
+    minimum: f32,
     total: f32,
     fills: usize,
 }
@@ -46,11 +74,22 @@ impl<T> Line<T> {
     pub fn new() -> Self {
         Self {
             items: Vec::new(),
+            minimum: 0.,
             total: 0.,
             fills: 0,
         }
     }
     pub fn push(&mut self, gap: f32, size: Size, intrinsic: f32, child: T) {
+        self.bounded(gap, size, intrinsic, [0., f32::MAX], child)
+    }
+    pub fn bounded(
+        &mut self,
+        gap: f32,
+        size: Size,
+        intrinsic: f32,
+        [low, high]: [f32; 2],
+        child: T,
+    ) {
         let gap = if self.items.is_empty() {
             0.
         } else {
@@ -64,26 +103,62 @@ impl<T> Line<T> {
                 None
             }
         };
-        self.total += gap + extent.unwrap_or(0.);
-        self.items.push((gap, extent, child));
+        let extent = extent.map(|v| v.clamp(low, high));
+        self.minimum += low;
+        self.total += gap + extent.unwrap_or(low);
+        self.items.push(Child {
+            gap,
+            preferred: extent,
+            min: low,
+            max: high,
+            value: child,
+        });
     }
-    pub fn layout(self, axis: Axis, area: Rect) -> impl Iterator<Item = (Rect, T)> {
+    pub fn layout(mut self, axis: Axis, area: Rect) -> impl Iterator<Item = (Rect, T)> {
         let (mut at, space) = match axis {
             Axis::Row => (area.0, area.2),
             Axis::Column => (area.1, area.3),
         };
-        let scale = (space.max(0.) / self.total.max(1.)).min(1.);
-        let slack = (space - self.total).max(0.) / self.fills.max(1) as f32;
-        self.items.into_iter().map(move |(gap, extent, item)| {
-            at += gap * scale;
-            let len = extent.map_or(slack, |v| v * scale);
-            let bounds = match axis {
-                Axis::Row => Rect(at, area.1, len, area.3),
-                Axis::Column => Rect(area.0, at, area.2, len),
-            };
-            at += len;
-            (bounds, item)
-        })
+        // Preserve minima, compress gaps and remaining preferred widths together.
+        // If even the minima do not fit, the parent viewport clips the overflow.
+        let scale = ((space - self.minimum).max(0.)
+            / (self.total - self.minimum).max(f32::EPSILON))
+        .min(1.);
+        let mut remaining = (space - self.total).max(0.);
+        // Freeze capped fills and redistribute their unused space.
+        while self.fills > 0 && remaining > 0. {
+            let share = remaining / self.fills as f32;
+            let before = self.fills;
+            for child in &mut self.items {
+                if child.preferred.is_none() && child.max - child.min < share {
+                    remaining -= child.max - child.min;
+                    child.preferred = Some(child.max);
+                    self.fills -= 1;
+                }
+            }
+            if self.fills == before {
+                break;
+            }
+        }
+        let slack = remaining / self.fills.max(1) as f32;
+        self.items.into_iter().map(
+            move |Child {
+                      gap,
+                      preferred: extent,
+                      min: low,
+                      value: item,
+                      ..
+                  }| {
+                at += gap * scale;
+                let len = low + extent.map_or(slack, |v| (v - low) * scale);
+                let bounds = match axis {
+                    Axis::Row => Rect(at, area.1, len, area.3),
+                    Axis::Column => Rect(area.0, at, area.2, len),
+                };
+                at += len;
+                (bounds, item)
+            },
+        )
     }
 }
 
@@ -168,6 +243,32 @@ mod tests {
             cells,
             [(Rect(0., 2., 8., 9.), 0), (Rect(0., 13., 8., 9.), 1)]
         );
+    }
+    #[test]
+    fn bounded_fill_redistributes() {
+        let mut l = Line::new();
+        l.bounded(0., Size::Fill, 0., [10., 20.], 0);
+        l.push(0., Size::Fill, 0., 1);
+        assert_eq!(
+            l.layout(Axis::Row, Rect(0., 0., 100., 20.))
+                .map(|(r, _)| r.2)
+                .collect::<Vec<_>>(),
+            [20., 80.]
+        );
+    }
+    #[test]
+    fn child_limits() {
+        let widths = |space| {
+            let mut l = Line::new();
+            l.bounded(0., Size::Auto, 100., [30., 60.], 0);
+            l.bounded(0., Size::Fixed(1.), 0., [20., 40.], 1);
+            l.layout(Axis::Row, Rect(0., 0., space, 20.))
+                .map(|(r, _)| r.2)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(widths(120.), [60., 20.]);
+        assert_eq!(widths(65.), [45., 20.]);
+        assert_eq!(widths(10.), [30., 20.]);
     }
     #[test]
     fn grid_edges_and_overlay() {

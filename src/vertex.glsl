@@ -5,6 +5,8 @@ layout(location=2) in vec4 style;
 layout(location=3) in vec4 top_color;
 layout(location=4) in vec4 bottom_color;
 layout(location=5) in vec4 stroke;
+layout(location=6) in vec4 radii;
+flat out vec4 corners;
 uniform vec2 screen;
 out vec2 uv;
 out vec2 local;
@@ -25,6 +27,6 @@ void main(){
    float span=max(dot(abs(axis),extent),0.0001);
    uv.x=0.5+dot(local-0.5*extent,axis)/span;
  }
- params=style;
+ corners=radii; params=style;
  a=top_color; b=bottom_color; edge=stroke;
 }
