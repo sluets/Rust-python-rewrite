@@ -16,6 +16,7 @@ pub enum Paint {
     GradientFrame(Rect, Color, f32, f32, BorderGradient),
     StyledLabel(Rect, &'static str, f32, Color, String, bool),
     Box(Rect, Color, Color, f32, f32, Color),
+    Track(Rect, String, f32, Color, bool),
     Label(Rect, String, f32, Color),
 }
 type Slider = (Rect, Rect, u8, fn(u8) -> Action);

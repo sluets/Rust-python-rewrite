@@ -1173,7 +1173,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--allow-software" => software = true,
             "--check-config" => {
                 Config::read()?;
-                println!("All thirteen configuration files passed validation.");
+                println!("Configuration and active colors passed validation.");
                 return Ok(());
             }
             "--help" => {

@@ -150,7 +150,7 @@ mod tests {
         let mut snapshot = Snapshot::default();
         snapshot.apps.clear();
         snapshot.apps.push(("Éditeur".into(), "Text".into()));
-        snapshot.media[0] = "Custom title".into();
+        snapshot.tracks[0].0 = "Custom title";
         let v = View {
             config: &c,
             model: &snapshot,
@@ -170,11 +170,67 @@ mod tests {
         assert!(
             labels(v.bar(1440., 38., measure))
                 .iter()
-                .any(|s| s == "Custom title")
+                .any(|s| s == "II  NoMeansNo - Custom title")
         );
         let launcher = v.preview(0, 460., 400.);
         assert_eq!(launcher.hits.len(), 1);
         assert!(labels(launcher).iter().any(|s| s == "É"));
+    }
+    #[test]
+    fn long_track_and_tray_controls() {
+        let mut c = Config::fixture();
+        let m = Snapshot {
+            track: 1,
+            ..Snapshot::default()
+        };
+        let bar = |c: &Config| {
+            View {
+                config: c,
+                model: &m,
+                hover: None,
+                pressed: None,
+            }
+            .bar(1440., 38., measure)
+        };
+        let title = |s: Scene| {
+            s.paint
+                .into_iter()
+                .find_map(|p| match p {
+                    Paint::Label(_, s, n, _) if s.starts_with("II") => Some((s, n)),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert_eq!(
+            title(bar(&c)).0,
+            format!("II  Sample artist - {}", m.tracks[1].0)
+        );
+        c.bar.max_title_chars = 8;
+        assert_eq!(title(bar(&c)).0, "II  Sample artist - The Very…");
+        c.bar.widths.insert(Module::Media, 110);
+        let (label, size) = title(bar(&c));
+        assert!(label.ends_with('…'));
+        assert_eq!(size, c.theme.size as f32);
+        c.bar.modules = vec![Module::Tray];
+        c.bar.tray = Some(TrayStyle {
+            icon_size: 16,
+            icon_padding: 3,
+            gap: 5,
+        });
+        let scene = bar(&c);
+        let icons: Vec<_> = scene
+            .paint
+            .iter()
+            .filter_map(|p| {
+                if let Paint::Image(r, ..) = p {
+                    Some(r)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(icons[0].2, 16.);
+        assert_eq!(icons[1].0 - icons[0].0, 27.);
     }
     #[test]
     fn media_right_edge_survives_pause() {

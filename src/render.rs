@@ -541,6 +541,29 @@ impl Renderer {
                         );
                     }
                 }
+                Paint::Track(r, text, size, c, wrap) => {
+                    let mut r = physical(*r);
+                    let size = size * scale;
+                    let mut rest = text.as_str();
+                    if *wrap && r.3 >= 2.5 * size && self.measure(text, size, font, false) > r.2 {
+                        let mut split = 0;
+                        for (i, _) in text.match_indices(char::is_whitespace) {
+                            if self.measure(&text[..i], size, font, false) > r.2 {
+                                break;
+                            }
+                            split = i;
+                        }
+                        if split > 0 {
+                            r.3 /= 2.;
+                            self.text(r, &text[..split], size, font, *c, false);
+                            r.1 += r.3;
+                            rest = text[split..].trim_start();
+                        }
+                    }
+                    let shown =
+                        crate::layout::ellipsize(rest, r.2, |s| self.measure(s, size, font, false));
+                    self.text(r, &shown, size, font, *c, false);
+                }
                 Paint::Label(r, text, size, c) => {
                     self.text(physical(*r), text, size * scale, font, *c, false)
                 }
@@ -747,6 +770,91 @@ mod tests {
         tool.expire_timer();
         let done = window(&tool, 2, 356., 118.);
         assert_eq!(done.hit(128., 50.), Some(Action::Close(2)));
+        // Opt-in comparison using the shipped config and the same model/context.
+        // Ordinary regression tests remain independent of personal TOML edits.
+        if let Ok(dir) = std::env::var("CAPTURE_THEMES") {
+            for palette in ["gruvbox", "nord", "catppuccin", "dracula"] {
+                let themed = Config::load(|file| {
+                    let text = std::fs::read_to_string(format!("config/{file}.toml"))
+                        .map_err(|e| e.to_string())?;
+                    Ok(if file == "theme" {
+                        text.replacen("theme = \"gruvbox\"", &format!("theme = \"{palette}\""), 1)
+                    } else {
+                        text
+                    })
+                })
+                .unwrap();
+                let themed_view = View {
+                    config: &themed,
+                    ..view
+                };
+                let theme = &themed.views[3].1;
+                assert!(
+                    themed
+                        .views
+                        .iter()
+                        .all(|(_, t)| t.background == themed.theme.background
+                            && t.accent == themed.theme.accent)
+                );
+                for (name, w, h, scene) in [
+                    (
+                        "long-bar",
+                        1440,
+                        38,
+                        View {
+                            model: alt.snapshot(),
+                            ..themed_view
+                        }
+                        .bar(1440., 38., |s, n, f, b| renderer.measure(s, n, f, b)),
+                    ),
+                    (
+                        "long",
+                        460,
+                        224,
+                        View {
+                            model: alt.snapshot(),
+                            ..themed_view
+                        }
+                        .preview(5, 460., 224.),
+                    ),
+                    ("tray", 396, 296, themed_view.preview(6, 396., 296.)),
+                    ("power", 540, 296, themed_view.preview(3, 540., 296.)),
+                    ("media", 460, 224, themed_view.preview(5, 460., 224.)),
+                    (
+                        "bar",
+                        1440,
+                        38,
+                        View {
+                            hover: Some(Action::Network),
+                            ..themed_view
+                        }
+                        .bar(1440., 38., |s, n, f, b| renderer.measure(s, n, f, b)),
+                    ),
+                ] {
+                    settle(&mut renderer, &scene.paint, w, h, &theme.font, palette);
+                    let mut bytes = vec![0; (w * h * 4) as usize];
+                    unsafe {
+                        renderer.gl.read_pixels(
+                            0,
+                            0,
+                            w,
+                            h,
+                            gl::RGBA,
+                            gl::UNSIGNED_BYTE,
+                            gl::PixelPackData::Slice(Some(&mut bytes)),
+                        );
+                    }
+                    let row = (h / 2 * w * 4) as usize;
+                    for (byte, expected) in bytes[row..row + 3].iter().zip(theme.accent) {
+                        assert!(
+                            (*byte as f32 - expected * 255.).abs() < 2.,
+                            "{palette} {name}"
+                        );
+                    }
+                    std::fs::write(format!("{dir}/{palette}-{name}.rgba"), bytes).unwrap();
+                }
+            }
+        }
         let mut baseline = vec![];
         for (name, w, h, scene) in [
             ("lab", 780, 700, view.lab(780., 700.)),
@@ -774,6 +882,12 @@ mod tests {
             ("media", 460, 224, view.preview(5, 460., 224.)),
             ("tray", 396, 296, view.preview(6, 396., 296.)),
             ("menu", 396, 296, extra.preview(6, 396., 296.)),
+            (
+                "long-bar",
+                1440,
+                38,
+                extra.bar(1440., 38., |s, z, f, b| renderer.measure(s, z, f, b)),
+            ),
             ("long", 460, 224, extra.preview(5, 460., 224.)),
             ("burst", 400, 358, view.preview(7, 400., 358.)),
             (

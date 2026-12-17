@@ -46,7 +46,6 @@ pub struct Snapshot {
     pub apps: Vec<(String, String)>,
     pub power: Vec<(String, String)>,
     pub notification: (String, String),
-    pub media: [String; 2],
     pub clock: [String; 2],
     pub volume: String,
     pub workspace: u8,
