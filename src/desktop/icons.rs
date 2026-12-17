@@ -1,0 +1,166 @@
+//! Resolve desktop entry icons through XDG icon themes and pixmaps.
+use std::{
+    collections::HashSet,
+    env, fs,
+    path::{Component, Path, PathBuf},
+};
+
+pub(super) struct Icons {
+    locations: Vec<PathBuf>,
+}
+
+impl Icons {
+    pub fn open() -> Self {
+        let home = env::var_os("HOME").map(PathBuf::from);
+        let local = env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .or_else(|| home.as_ref().map(|home| home.join(".local/share")));
+        let system = env::var_os("XDG_DATA_DIRS")
+            .filter(|dirs| !dirs.is_empty())
+            .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+        let data: Vec<_> = local
+            .into_iter()
+            .chain(env::split_paths(&system).filter(|path| path.is_absolute()))
+            .collect();
+        let roots: Vec<_> = home
+            .into_iter()
+            .map(|home| home.join(".icons"))
+            .chain(data.iter().map(|path| path.join("icons")))
+            .collect();
+        let theme = env::var("SHELL_LAB_ICON_THEME").unwrap_or_else(|_| "hicolor".into());
+        let mut icons = Self {
+            locations: Vec::new(),
+        };
+        let mut seen = HashSet::new();
+        icons.add_theme(&roots, &theme, &mut seen);
+        icons.add_theme(&roots, "hicolor", &mut seen);
+        icons.locations.extend(roots);
+        icons
+            .locations
+            .extend(data.iter().map(|path| path.join("pixmaps")));
+        icons
+    }
+
+    fn add_theme(&mut self, roots: &[PathBuf], theme: &str, seen: &mut HashSet<String>) {
+        if !plain_name(theme) || seen.len() >= 16 || !seen.insert(theme.into()) {
+            return;
+        }
+        let mut inherited = Vec::new();
+        for root in roots {
+            let theme_dir = root.join(theme);
+            for relative in [
+                "48x48/apps",
+                "scalable/apps",
+                "32x32/apps",
+                "64x64/apps",
+                "256x256/apps",
+            ] {
+                self.locations.push(theme_dir.join(relative));
+            }
+            let index = theme_dir.join("index.theme");
+            if !index
+                .metadata()
+                .is_ok_and(|metadata| metadata.is_file() && metadata.len() <= 1_048_576)
+            {
+                continue;
+            }
+            let Ok(config) = fs::read_to_string(index) else {
+                continue;
+            };
+            let (directories, parents) = theme_header(&config);
+            for directory in directories {
+                let path = Path::new(directory);
+                if !directory.is_empty()
+                    && path
+                        .components()
+                        .all(|part| matches!(part, Component::Normal(_)))
+                {
+                    self.locations.push(theme_dir.join(path));
+                }
+            }
+            inherited.extend(parents.into_iter().map(str::to_owned));
+        }
+        for parent in inherited {
+            self.add_theme(roots, &parent, seen);
+        }
+    }
+
+    pub fn find(&self, value: &str) -> Option<String> {
+        let path = Path::new(value);
+        if path.is_absolute() {
+            return supported(path)
+                .then_some(path)
+                .filter(|path| path.is_file())
+                .and_then(Path::to_str)
+                .map(str::to_owned);
+        }
+        if !plain_name(value) {
+            return None;
+        }
+        for location in &self.locations {
+            for extension in ["svg", "png", "webp", "jpg", "jpeg"] {
+                let name = if supported(path) {
+                    value.to_owned()
+                } else {
+                    format!("{value}.{extension}")
+                };
+                let candidate = location.join(name);
+                if candidate.is_file()
+                    && let Some(path) = candidate.to_str()
+                {
+                    return Some(path.to_owned());
+                }
+                if supported(path) {
+                    break;
+                }
+            }
+        }
+        None
+    }
+}
+
+fn theme_header(text: &str) -> (Vec<&str>, Vec<&str>) {
+    let mut inside = false;
+    let mut directories = Vec::new();
+    let mut parents = Vec::new();
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            inside = line == "[Icon Theme]";
+        } else if inside && let Some((key, value)) = line.split_once('=') {
+            let values = value
+                .split(',')
+                .map(str::trim)
+                .filter(|value| !value.is_empty());
+            match key.trim() {
+                "Directories" | "ScaledDirectories" => directories.extend(values),
+                "Inherits" => parents.extend(values),
+                _ => (),
+            }
+        }
+    }
+    (directories, parents)
+}
+
+fn supported(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|value| value.to_str()),
+        Some("svg" | "png" | "webp" | "jpg" | "jpeg")
+    )
+}
+
+fn plain_name(name: &str) -> bool {
+    Path::new(name).file_name().and_then(|name| name.to_str()) == Some(name) && !name.is_empty()
+}
+
+#[test]
+fn icon_theme_paths_keep_header_entries_and_reject_traversal() {
+    assert!(plain_name("org.example.Reader"));
+    assert!(!plain_name("../escape"));
+    assert!(!plain_name("/etc/passwd"));
+    let (sizes, parents) = theme_header(
+        "[Icon Theme]\nDirectories=48x48/apps\nInherits=other,hicolor\n[48x48/apps]\nInherits=ignored\n",
+    );
+    assert_eq!(sizes, ["48x48/apps"]);
+    assert_eq!(parents, ["other", "hicolor"]);
+}

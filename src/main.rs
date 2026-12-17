@@ -2,6 +2,7 @@ mod app;
 mod bar_menu;
 mod clock;
 mod config;
+mod desktop;
 mod diagnostics;
 mod editor;
 mod egl;

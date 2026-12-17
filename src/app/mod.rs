@@ -151,6 +151,7 @@ struct App {
     live_workspaces: Option<crate::hyprland::workspaces::Snapshot>,
     workspace_feed: Option<crate::hyprland::workspaces::Feed>,
     window_switcher: Option<crate::hyprland::windows::Switcher>,
+    desktop_launcher: Option<crate::desktop::Catalog>,
     menu_anchors: [Option<bar_menu::Anchor>; 10],
     pointer_xy: (f32, f32),
     focus: Option<Id>,
@@ -186,12 +187,20 @@ fn set_identity(
     l: &Layout,
     i: usize,
     title: &str,
-    window_switcher: bool,
+    launcher_source: crate::state::LauncherSource,
 ) {
-    if i == 0 && window_switcher {
-        top.set_app_id(crate::hyprland::windows::APP_ID.into());
-        top.set_title("Shell Lab • Window switcher".into());
-        return;
+    use crate::state::LauncherSource;
+    if i == 0 {
+        let identity = match launcher_source {
+            LauncherSource::Windows => Some((crate::hyprland::windows::APP_ID, "Window switcher")),
+            LauncherSource::Installed => Some((crate::desktop::APP_ID, "Application launcher")),
+            LauncherSource::Demo => None,
+        };
+        if let Some((app_id, title)) = identity {
+            top.set_app_id(app_id.into());
+            top.set_title(format!("Shell Lab • {title}"));
+            return;
+        }
     }
     top.set_app_id(
         l.app_id

@@ -27,6 +27,12 @@
 - [x] Rev 0.2-dev5 — refresh window switcher rows on Hyprland events and preserve marks by window identity.
 - [x] Rev 0.2-dev5 — display workspace on window rows and follow the moved picker's actual workspace as the destination.
 - [ ] Reuse live window data in other views as those views need it.
+- [x] Rev 0.2-dev6 — search and launch installed graphical applications from an opt-in launcher.
+- [x] Rev 0.2-dev7 — add fuzzy match ranking, favorites, hide and restore controls, launch frequency and recency, and direct web URLs.
+- [x] Rev 0.2-dev7 — reuse existing windows through exact startup-class and desktop-ID matching.
+- [x] Rev 0.2-dev7 — add Kitty terminal entry support, themed application icons, and opt-in read-only Firefox bookmark search.
+- [x] Rev 0.2-dev8 — add slash shortcuts, recent websites, and built-in Shell Lab apps.
+- [ ] Extend the application launcher with an explicit action to move a matching window to the current workspace.
 - Special-workspace controls and music-player placement are deferred until the user chooses how to set them up.
 - [ ] Integrate media, notifications, tray, launcher parity, wallpaper, power and confirmed utilities separately. Retain mock mode.
 - [ ] Before production cutover — matched benchmarks, regression ledger, overnight zero-output and stress tests, rollback rehearsal and optional startup integration.

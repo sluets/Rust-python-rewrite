@@ -10,7 +10,10 @@ impl Default for Snapshot {
                 .map(|i| format!("assets/wallpapers/{i:02}.{}", ["webp", "png", "jpg"][i % 3]))
                 .collect(),
             artwork: "assets/record.svg".into(),
-            window_switcher: false,
+            launcher_source: crate::state::LauncherSource::Demo,
+            desktop_icons: Vec::new(),
+            website_row: None,
+            hidden_apps_only: false,
             window_move_destination: None,
             marked_windows: Default::default(),
             apps: vec![

@@ -21,6 +21,8 @@ struct Client {
     accepts_input: Option<bool>,
     pid: i64,
     class: String,
+    #[serde(default)]
+    initial_class: String,
     title: String,
     workspace: Option<WorkspaceRef>,
     #[serde(default, rename = "focusHistoryID")]
@@ -40,6 +42,7 @@ struct Window {
     identity: Identity,
     title: String,
     class: String,
+    initial_class: String,
     recent: Option<i32>,
     workspace: Option<WorkspaceRef>,
 }
@@ -93,6 +96,7 @@ fn client_snapshot(payload: &str, picker_pid: i64) -> serde_json::Result<ClientS
                     title
                 },
                 class,
+                initial_class: client.initial_class,
                 recent: client.focus_history.filter(|&rank| rank >= 0),
                 workspace: client.workspace,
             })
@@ -371,6 +375,51 @@ fn focus_request(identity: &Identity) -> String {
     )
 }
 
+/// Prefer an existing, focusable window with the exact desktop-entry class.
+/// A missing compositor connection leaves ordinary desktop activation available.
+pub fn focus_application(desktop_id: &str, startup_class: Option<&str>) -> io::Result<bool> {
+    let Ok(socket) = command_socket() else {
+        return Ok(false);
+    };
+    let snapshot = match snapshot(&socket) {
+        Ok(snapshot) => snapshot,
+        Err(error) => {
+            eprintln!("Could not check open application windows: {error}");
+            return Ok(false);
+        }
+    };
+    let Some(target) = match_application(&snapshot.windows, desktop_id, startup_class) else {
+        return Ok(false);
+    };
+    let request = focus_request(&target.identity);
+    if send(&socket, request.as_bytes(), 4096)?.trim() != "ok" {
+        return Err(io::Error::other(
+            "Hyprland rejected focus for the existing application window",
+        ));
+    }
+    Ok(true)
+}
+
+fn match_application<'a>(
+    windows: &'a [Window],
+    desktop_id: &str,
+    startup_class: Option<&str>,
+) -> Option<&'a Window> {
+    let stem = desktop_id.strip_suffix(".desktop").unwrap_or(desktop_id);
+    let matches = |window: &&Window, class: &str| {
+        window.class.eq_ignore_ascii_case(class) || window.initial_class.eq_ignore_ascii_case(class)
+    };
+    // Prefer an explicit desktop-entry class to a desktop ID fallback.
+    startup_class
+        .filter(|class| !class.is_empty())
+        .and_then(|class| windows.iter().find(|window| matches(window, class)))
+        .or_else(|| {
+            (!stem.is_empty())
+                .then(|| windows.iter().find(|window| matches(window, stem)))
+                .flatten()
+        })
+}
+
 fn check_destination(destination: &Destination, workspaces: &str) -> io::Result<()> {
     if !destination
         .still_exists(workspaces)
@@ -398,6 +447,30 @@ mod tests {
 
     fn decode(payload: &str) -> serde_json::Result<Vec<Window>> {
         Ok(client_snapshot(payload, -9)?.windows)
+    }
+
+    #[test]
+    fn installed_apps_reuse_exact_classes_with_startup_class_precedence() {
+        let windows = decode(r#"[
+          {"address":"0x1","mapped":true,"hidden":false,"pid":101,"class":"kitty-preview","title":"Preview","focusHistoryID":0},
+          {"address":"0x2","mapped":true,"hidden":false,"pid":102,"class":"org.demo.Kitty","title":"Fallback","focusHistoryID":1},
+          {"address":"0x3","mapped":true,"hidden":false,"pid":103,"class":"custom","initialClass":"kitty","title":"Terminal","focusHistoryID":2}
+        ]"#).unwrap();
+        assert_eq!(
+            match_application(&windows, "org.demo.Kitty.desktop", Some("Kitty"))
+                .unwrap()
+                .identity
+                .address,
+            3
+        );
+        assert_eq!(
+            match_application(&windows, "org.demo.Kitty.desktop", None)
+                .unwrap()
+                .identity
+                .address,
+            2
+        );
+        assert!(match_application(&windows, "unrelated.desktop", Some("kit")).is_none());
     }
 
     #[test]

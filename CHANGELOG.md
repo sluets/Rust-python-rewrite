@@ -1,5 +1,25 @@
 # Changelog
 
+## Rev 0.2-dev8 launcher website history and shell apps · 17 December 2026
+
+Added `/domain` as an HTTPS shortcut and a searchable recent website list under `/`. Added Calculator, Timer, Theme Editor and Playground as searchable apps with the same preferences and usage ranking as installed apps. The local database keeps existing preferences when website history is first saved.
+
+Locked build, strict Clippy and 15 focused tests passed. Project-local fixtures verified persistence, browser address delivery and Calculator routing. See the [verification ledger](FEATURES.md) for test scope.
+
+## Rev 0.2-dev7 launcher search and activation · 17 December 2026
+
+Added fuzzy launcher search, favorite and hide controls, local launch frequency and recency, and reuse of matching Hyprland windows. Added explicit web URL activation, Kitty support for terminal entries, themed icons, and opt-in Firefox bookmark search from a read-only database.
+
+**Verification** — Locked build, strict Clippy, config validation, and eleven focused tests passed. Project-local fixtures covered SQLite preferences, themed icon lookup, Kitty arguments, and URI delivery. The user confirmed fuzzy search, favoriting and launch on Intel Hyprland. The reuse test confirmed the existing playground received focus without a duplicate. See the [verification ledger](FEATURES.md) for evidence by test type.
+
+## Rev 0.2-dev6 installed application launcher · 17 December 2026
+
+The opt-in `--app applications` lists visible installed graphical desktop entries and searches their names and descriptions. Selecting a row revalidates the desktop entry before launching it through GIO. The demo launcher and window switcher remain separate. Terminal entries, themed icons, and matching an already running application remain open. The new optional native path uses the existing system GIO library and already-pinned libloading.
+
+**Build and simulated checks** — Rust 1.90.0 formatting, locked all-target check, strict Clippy, locked release build, and config validation passed. Seventeen focused tests passed for live application rows, description search, display text, and existing GUI behavior. The full suite was not rerun.
+
+**Live Intel** — The installed catalog listed 27 graphical entries and rendered on Hyprland. An isolated catalog displayed only its visible test entry, excluding its Hidden, NoDisplay and Terminal entries. The user selected Shell Lab Launcher Check, GIO accepted the activation, and the launched playground rendered a frame. The user confirmed it opened. The test used a project-local desktop entry and did not activate third-party applications.
+
 ## Rev 0.2-dev5 picker workspace and row labels · 17 December 2026
 
 The move destination now follows the window switcher's own Hyprland client record as the picker is sent between workspaces. At move activation, the switcher rereads its location before closing. Each result shows its workspace and application class beside its title, so duplicate titles can be distinguished. Special workspace destinations remain disabled.

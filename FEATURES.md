@@ -1,5 +1,31 @@
 # Verification ledger
 
+## Rev 0.2-dev8 launcher website history and shell apps · 17 December 2026
+
+A leading slash opens website history. Typing a complete address after the slash offers to open it over HTTPS. The list filters as the user types and remembers addresses accepted by the default browser. Calculator, Timer, Theme Editor and Playground appear in the app list and use the same favorite, hide and usage ranking as installed applications.
+
+**Build and simulated checks** — Formatting, locked all-target check, strict Clippy, locked release build, config validation, and 15 focused tests passed. Tests cover keyboard and pointer history rows, URL parsing and fuzzy search, existing-window matching, and the demo GUI baseline.
+
+**Isolated integration** — An existing-format SQLite fixture kept its app record while the new history table was created. A project-local GIO handler received the HTTPS shorthand, explicit HTTP URL, and a recalled address. Reopening the launcher catalog preserved the order, and revisiting a URL moved it first without creating a duplicate. The calculator entry passed its standalone arguments to a test process and saved its launch count. The new behavior was exercised with fixtures. Live desktop coverage remains open.
+
+## Rev 0.2-dev7 launcher search and activation · 17 December 2026
+
+Installed application search now ranks fuzzy name and description matches. Favorites, hidden entries, and accepted launch or focus counts persist by desktop ID in project-local SQLite. Matched graphical entries focus the most recently used existing Hyprland window. The launcher also opens explicit HTTP(S) URLs, launches terminal entries through Kitty, resolves installed icon themes, and accepts an explicit read-only Firefox bookmark database.
+
+**Build and simulated checks** — Formatting, locked all-target check, strict Clippy, locked release build, and config validation passed on Rust 1.90.0. Eleven focused tests passed, covering fuzzy ranking, icon and fallback paint commands, class matching, preference ordering, bookmark filtering, URL validation, Kitty quoting, and demo GUI baseline targets. The full suite was not rerun. No dependency versions changed.
+
+**Isolated integration** — A project-local catalog and SQLite fixture verified favoriting across launches, hiding and restoring rows with their icons, and read-only bookmark import with an unchanged database and no WAL or SHM files. A Kitty fixture captured the exact desktop command arguments. An isolated GIO URI handler received both a typed URL and an imported bookmark URL. Real Kitty window rendering and a real Firefox profile were outside this pass.
+
+**Live Intel** — The user found the test playground with `slc`, favorited it, and launched it. In the reuse pass, Enter dismissed the launcher and Hyprland focused the existing playground without creating a second window. SQLite contained the favorite and one accepted activation. The test stopped its dedicated playground after collecting evidence.
+
+## Rev 0.2-dev6 installed application launcher · 17 December 2026
+
+The opt-in `--app applications` lists visible installed graphical desktop entries and searches their names and descriptions. Selecting a row revalidates the desktop entry before launching it through GIO. The demo launcher and window switcher remain separate. Terminal entries, themed icons, and matching an already running application remain open. The new optional native path uses the existing system GIO library and already-pinned libloading.
+
+**Build and simulated checks** — Rust 1.90.0 formatting, locked all-target check, strict Clippy, locked release build, and config validation passed. Seventeen focused tests passed for live application rows, description search, display text, and existing GUI behavior. The full suite was not rerun.
+
+**Live Intel** — The installed catalog listed 27 graphical entries and rendered on Hyprland. An isolated catalog displayed only its visible test entry, excluding its Hidden, NoDisplay and Terminal entries. The user selected Shell Lab Launcher Check, GIO accepted the activation, and the launched playground rendered a frame. The user confirmed it opened. The test used a project-local desktop entry and did not activate third-party applications.
+
 ## Rev 0.2-dev5 picker workspace and row labels · 17 December 2026
 
 The move destination now follows the window switcher's own Hyprland client record as the picker is sent between workspaces. At move activation, the switcher rereads its location before closing. Each result shows its workspace and application class beside its title, so duplicate titles can be distinguished. Special workspace destinations remain disabled.

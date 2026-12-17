@@ -1,8 +1,8 @@
-# Shell Lab · Rev 0.2-dev5
+# Shell Lab · Rev 0.2-dev8
 
 Native GUI experiment for Arch Linux and Hyprland. The opt-in live bar uses live workspaces and your local time. The graphical demo can run alongside the Python shell. Two reserving bars can stack.
 
-WiFi, BT and volume show hover and press feedback only. Their future targets are nmtui, Blueman and pavucontrol. This build launches nothing and tracks no utility windows.
+WiFi, BT and volume show hover and press feedback only. Their future targets are nmtui, Blueman and pavucontrol.
 
 ## Read-only Hyprland snapshots
 
@@ -23,13 +23,28 @@ The live bar lists workspaces on each output and highlights the active one. Left
 
 The live clock shows local time and updates at each minute boundary. Left-click it to open the calendar with today's date highlighted. Right-click toggles the date beside the time. The existing month arrows let you browse other months. Use `./run.sh --app bar` or `./run.sh --demo` for the fixed demo date and simulated workspaces. Set `reserve_space = false` in an isolated test config if you do not want the test bar to reserve space alongside an existing bar.
 
+## Installed applications
+
+`./run.sh --app applications` searches installed applications and Shell Lab's Calculator, Timer, Theme Editor and Playground. Search for `stopwatch` or `alarm` to find Timer. Fuzzy search accepts abbreviations such as `ffx` and a single typo in a sufficiently long word. Exact and prefix matches rank first. Click a row or press Enter to open it. On Hyprland a matching installed app focuses its most recently used window. Escape closes the launcher.
+
+- **Ctrl+D** toggles the highlighted app's favorite. The launcher marks favorites with a star and places them first when search is empty.
+- **Ctrl+H** hides the highlighted app. **Ctrl+Shift+H** shows the hidden list. Press Ctrl+H there to restore an app.
+- After favorites, the unfiltered list sorts by how often each app was opened from this launcher, then when it was last opened, then by name. Both accepted launches and focus actions count. Search relevance takes priority while typing.
+- Type `/` to list the 100 most recently opened website addresses. Use the arrow keys and Enter or click a row to reopen it. Keep typing to filter the list. Type `/chatgpt.com` and press Enter to open `https://chatgpt.com`, or enter a full `http://` or `https://` URL.
+
+Preferences, app usage and website history save to `.local-archive/launcher/state.sqlite3` using the existing `sqlite3` command. Website history records complete addresses opened from the launcher, including paths and query strings. The launcher still works when SQLite is unavailable. Entries that declare `Terminal=true` open through Kitty. Desktop icons use the `hicolor` theme by default and fall back to letter tiles. Set `SHELL_LAB_ICON_THEME` to choose a different installed theme.
+
+Add `--firefox-bookmarks /absolute/path/to/places.sqlite` to include up to 2,000 of the most recently modified Firefox web bookmarks. The launcher opens the supplied database read-only and sees bookmark changes once Firefox checkpoints them and the launcher is reopened. Search by bookmark title or host and select a result to open it in the default browser.
+
+Use `./run.sh --app windows` to move existing windows or `./run.sh --app launcher` for the simulated launcher.
+
 ## Window switcher
 
 `./run.sh --app windows` opens a searchable list of focusable windows from Hyprland. Each row shows its workspace and application class beside the title. Type part of a title, class, or workspace label, then select a row with the mouse or arrow keys and Enter. Escape dismisses the list. Open rows keep their order, and search and marks follow the same windows as the list changes. The switcher checks that a selected window still exists before requesting focus or moving it.
 
 Enter and a row click focus the existing window on its workspace. **Shift+click** marks or unmarks a row. **Ctrl+click**, **Ctrl+Enter**, and **Move to workspace** move the marked group. If nothing is marked, Ctrl+click moves the clicked row and the other two actions move the highlighted row. Marks survive search changes until you close the picker.
 
-Moves target the regular workspace the picker is currently on. If you send the picker to another workspace, the Move button updates to that destination. The switcher rechecks its location before closing and focuses the last confirmed window after the move. Launching installed applications remains separate work, and the demo launcher keeps its sample app list.
+Moves target the regular workspace the picker is currently on. If you send the picker to another workspace, the Move button updates to that destination. The switcher rechecks its location before closing and focuses the last confirmed window after the move.
 
 ## Rev 0.1 baseline
 
@@ -244,7 +259,7 @@ The four new panels use item_width and item_height for their entire content area
 
 Run `./run.sh --app wallpaper`. Scroll through the 72 samples. Click to select and log a path while keeping the grid open. Use arrows, Page Up, Page Down, Home and End to navigate. Enter logs the selection and closes the picker. Escape dismisses it. The desktop wallpaper stays unchanged. Try changing the grid dimensions in config/wallpaper.toml while the last item is selected.
 
-In config/launcher.toml set `enabled = false` under `[icons]` to restore letter tiles. Set it back to true and edit `size = 36` to compare sizes. The 17 sample designs represent categories. Desktop entry and icon theme lookup come later. Toggle show_art in config/notifications.toml to compare notification layouts.
+In config/launcher.toml set `enabled = false` under `[icons]` to restore letter tiles. Set it back to true and edit `size = 36` to compare sizes. The 17 demo designs represent categories. Toggle show_art in config/notifications.toml to compare notification layouts.
 
 Only bundled paths are read. Missing images use the fallback until cache eviction or restart. Restart after replacing an asset. TOML reload remains live.
 
@@ -344,6 +359,6 @@ The locked release built on Debian x86_64 with Rust 1.90.0. ldd confirmed libway
 2. Repeat on the Radeon desktop. Inspect `hyprctl layers` for exactly one hyprshell-bar per enabled monitor. Confirm tiled windows stop below the bar. Toggle reserve_space to compare the work area. Change the module order and height live.
 3. Disconnect and reconnect each display. Check both-off recovery separately. Compare idle CPU, RSS and PSS under matched conditions. No performance targets have been certified.
 
-Rev 0.2 begins with read-only monitor and workspace queries. Single-seat mouse and keyboard. Launcher and gallery navigation is implemented. Visible controls support keyboard traversal in focused windows. No full layout tree, real app discovery, wallpaper changes or system services. Narrow layouts clip labels. Extreme font sizes can clip samples. Cursor shape depends on compositor support. Older compositors without preferred scale or fractional protocols have limited scaling support. No GPU reset recovery or overnight validation yet.
+Rev 0.2 adds opt-in desktop features while keeping the demo available. Single-seat mouse and keyboard. Launcher and gallery navigation is implemented. Visible controls support keyboard traversal in focused windows. Full layout trees, wallpaper changes and service ownership remain open. Narrow layouts clip labels. Extreme font sizes can clip samples. Cursor shape depends on compositor support. Older compositors without preferred scale or fractional protocols have limited scaling support. No GPU reset recovery or overnight validation yet.
 
 The original active planning documents are preserved under docs/rev0b for context. Historical links there refer to the separate baseline archive. Python code and private assets are intentionally excluded.

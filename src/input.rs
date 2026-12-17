@@ -1,6 +1,15 @@
 //! Single-line UTF-8 editing and scrollable selection, independent of Wayland.
 #![forbid(unsafe_code)]
 
+mod fuzzy;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SearchMode {
+    Name,
+    NameAndDetail,
+    Applications { web_start: Option<usize> },
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Key {
     Tab(bool),
@@ -19,6 +28,9 @@ pub enum Key {
     PageDown,
     Enter,
     ControlEnter,
+    FavoriteApp,
+    HideApp,
+    ToggleHiddenApps,
     Escape,
 }
 
@@ -146,30 +158,61 @@ impl Search {
             None => (row < total).then_some(row),
         }
     }
-    fn update_matches(&mut self, apps: &[(String, String)], search_detail: bool) {
+    fn update_matches(&mut self, apps: &[(String, String)], mode: SearchMode) {
+        if let SearchMode::Applications { web_start } = mode {
+            let query = self.editor.text.trim();
+            let app_count = web_start.unwrap_or(apps.len());
+            self.matches = if let Some(start) = web_start
+                && crate::desktop::is_web_query(query)
+            {
+                let direct = crate::desktop::web_address(query);
+                let mut matching: Vec<_> = direct.as_ref().map(|_| start).into_iter().collect();
+                if let Some(needle) = query.strip_prefix('/') {
+                    let needle = needle.to_lowercase();
+                    matching.extend(apps.iter().enumerate().skip(start + 1).filter_map(
+                        |(row, (url, _))| {
+                            let address = url
+                                .split_once("://")
+                                .map_or(url.as_str(), |(_, address)| address);
+                            (direct.as_deref() != Some(url.as_str())
+                                && address.to_lowercase().contains(&needle))
+                            .then_some(row)
+                        },
+                    ));
+                }
+                Some(matching)
+            } else if query.is_empty() {
+                web_start.map(|start| (0..start).collect())
+            } else {
+                Some(fuzzy::rank(query, &apps[..app_count]))
+            };
+            return;
+        }
         let needle = self.editor.text.to_lowercase();
         self.matches = (!needle.is_empty()).then(|| {
             apps.iter()
                 .enumerate()
                 .filter_map(|(i, (name, detail))| {
                     (name.to_lowercase().contains(&needle)
-                        || (search_detail && detail.to_lowercase().contains(&needle)))
+                        || (mode == SearchMode::NameAndDetail
+                            && detail.to_lowercase().contains(&needle)))
                     .then_some(i)
                 })
                 .collect()
         });
     }
 
-    pub fn refresh_windows(
+    pub fn refresh_rows(
         &mut self,
         apps: &[(String, String)],
         previous_indices: &[Option<usize>],
         rows: usize,
+        mode: SearchMode,
     ) {
         let selected = self
             .app(self.cursor.index, previous_indices.len())
             .and_then(|index| previous_indices.get(index).copied().flatten());
-        self.update_matches(apps, true);
+        self.update_matches(apps, mode);
         let count = self.count(apps.len());
         if let Some(selected) = selected
             && let Some(row) = (0..count).find(|&row| self.app(row, apps.len()) == Some(selected))
@@ -179,7 +222,7 @@ impl Search {
         self.cursor.reveal(count, rows);
     }
 
-    pub fn key(&mut self, key: Key, apps: &[(String, String)], rows: usize, search_detail: bool) {
+    pub fn key(&mut self, key: Key, apps: &[(String, String)], rows: usize, mode: SearchMode) {
         let count = self.count(apps.len());
         match key {
             Key::Up => self.cursor.move_by(-1, count, rows),
@@ -194,7 +237,7 @@ impl Search {
                 self.cursor.move_by(delta, count, rows);
             }
             _ if self.editor.edit(key) => {
-                self.update_matches(apps, search_detail);
+                self.update_matches(apps, mode);
                 self.cursor = ListCursor::default();
             }
             _ => {}

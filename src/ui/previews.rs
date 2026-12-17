@@ -1,4 +1,5 @@
 use super::*;
+use crate::state::LauncherSource;
 impl View<'_> {
     pub fn preview(&self, i: usize, w: f32, h: f32) -> Scene {
         if i >= 4 {
@@ -13,7 +14,8 @@ impl View<'_> {
         let move_destination = (i == 0)
             .then_some(self.model.window_move_destination.as_deref())
             .flatten();
-        let move_height = if move_destination.is_some() {
+        let installed = i == 0 && self.model.launcher_source == LauncherSource::Installed;
+        let footer_height = if move_destination.is_some() || installed {
             34. + g
         } else {
             0.
@@ -31,7 +33,7 @@ impl View<'_> {
             0.
         };
         let (width, height) = match i {
-            0 => (a, search + rows as f32 * (b + g) + move_height),
+            0 => (a, search + rows as f32 * (b + g) + footer_height),
             1 => (cols as f32 * (a + g) - g, rows as f32 * (b + g) - g),
             2 => (art + a + if l.show_close { 36. } else { 0. }, b),
             _ => (3. * a + 2. * g, 2. * b + g),
@@ -48,7 +50,7 @@ impl View<'_> {
         if l.title {
             s.label(
                 canvas.rect(0., 0., if l.show_close { width - 48. } else { width }, 40.),
-                if i == 0 && self.model.window_switcher {
+                if i == 0 && self.model.launcher_source == LauncherSource::Windows {
                     "Window switcher"
                 } else {
                     NAMES[i]
@@ -63,7 +65,8 @@ impl View<'_> {
         let selected = |j| self.model.selected[i] == j;
         match i {
             0 => {
-                let windows = self.model.window_switcher;
+                let windows = self.model.launcher_source == LauncherSource::Windows;
+                let demo = self.model.launcher_source == LauncherSource::Demo;
                 let field = r(0., 0., if l.show_close { a - 44. } else { a }, search);
                 s.shape(field, panel, panel, radius);
                 let search_state = &self.model.search;
@@ -73,6 +76,10 @@ impl View<'_> {
                         field,
                         if windows {
                             "Search open windows…"
+                        } else if installed && self.model.hidden_apps_only {
+                            "Search hidden applications…"
+                        } else if installed {
+                            "Search apps  ·  / for websites"
                         } else {
                             "Search applications…"
                         },
@@ -103,7 +110,7 @@ impl View<'_> {
                         editor.all && search_state.focused,
                     ));
                 }
-                let list_bounds = Rect(0., search + g, a, height - search - g - move_height);
+                let list_bounds = Rect(0., search + g, a, height - search - g - footer_height);
                 s.begin_clip(r(
                     list_bounds.0,
                     list_bounds.1,
@@ -111,6 +118,8 @@ impl View<'_> {
                     list_bounds.3,
                 ));
                 let apps = &self.model.apps;
+                let web =
+                    self.model.website_row.is_some() && crate::desktop::is_web_query(&editor.text);
                 let count = search_state.count(apps.len());
                 let first = search_state.cursor.first;
                 let selected =
@@ -124,6 +133,8 @@ impl View<'_> {
                             } else {
                                 "No matching windows"
                             }
+                        } else if web {
+                            "No matching websites"
                         } else {
                             "No matching applications"
                         },
@@ -158,10 +169,17 @@ impl View<'_> {
                         .next()
                         .map(|c| c.to_string())
                         .unwrap_or_default();
-                    if enabled && !windows {
+                    let icon = if demo {
+                        Some(format!("assets/icons/{kind}.svg"))
+                    } else if self.model.launcher_source == LauncherSource::Installed {
+                        self.model.desktop_icons.get(j).cloned().flatten()
+                    } else {
+                        None
+                    };
+                    if enabled && let Some(icon) = icon {
                         s.paint.push(Paint::Image(
                             tile,
-                            format!("assets/icons/{kind}.svg"),
+                            icon,
                             7. * unit,
                             Some((letter, size, t.active())),
                         ));
@@ -172,12 +190,14 @@ impl View<'_> {
                     }
                     let (title_fraction, detail_start, detail_width) = if windows {
                         (0.67, 0.68, 0.29)
+                    } else if web {
+                        (0.97, 0., 0.)
                     } else {
                         (0.57, 0.58, 0.4)
                     };
                     s.paragraph(
                         r(d + 14., y, a * title_fraction - d - 14., b),
-                        if !windows && kind == "Timer" {
+                        if demo && kind == "Timer" {
                             "Timer"
                         } else {
                             app
@@ -198,10 +218,10 @@ impl View<'_> {
                             size * 0.77,
                             muted,
                         );
-                    } else {
+                    } else if !web {
                         s.paragraph(
                             r(a * detail_start, y, a * detail_width, b),
-                            if kind == "Timer" {
+                            if demo && kind == "Timer" {
                                 "Stopwatch · Alarm"
                             } else {
                                 kind
@@ -243,6 +263,15 @@ impl View<'_> {
                         size * 0.86,
                         if action.is_some() { fg } else { muted },
                     );
+                } else if installed {
+                    let hint = if self.model.hidden_apps_only {
+                        "Ctrl+H restore  ·  Ctrl+Shift+H show apps"
+                    } else if web {
+                        "Type /example.org to open a website"
+                    } else {
+                        "Ctrl+D favorite  ·  Ctrl+H hide  ·  Ctrl+Shift+H hidden"
+                    };
+                    s.label(r(0., height - 34., a, 34.), hint, size * 0.73, muted);
                 }
             }
             1 => {
