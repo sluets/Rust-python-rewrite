@@ -1,4 +1,14 @@
-# Active architecture — Rev 0.1
+# Active architecture — Rev 0.2
+
+## Read-only compositor snapshots
+
+The opt-in command-line queries use src/hyprland.rs to request monitors or workspaces from Hyprland's command socket. Each opens its own connection and returns the JSON response. Response reads are bounded by time and size. The CLI branches exit before connecting to Wayland.
+
+The opt-in live bar subscribes to Hyprland's event socket before fetching typed monitor and workspace snapshots on a worker thread. Workspace and monitor events schedule a refresh. The worker coalesces nearby events, reconnects after a failure and publishes the latest successful snapshot through a wake socket. The GUI matches each bar to its Wayland output name and redraws when workspace data changes. Until a snapshot is available, the bar reports that workspaces are unavailable.
+
+Left-clicks on regular workspaces queue a typed focus request to the worker. The worker checks that the workspace still belongs to the clicked output and passes its selector as an escaped string to Hyprland's Lua dispatcher. Workspace highlights follow event-driven snapshots. The demo uses its mock workspace list and does not start the worker.
+
+The [Hyprland IPC reference](https://wiki.hypr.land/ipc/) documents the runtime directory and query socket.
 
 ## Dev18 implementation and RC2 source organization (live review pending)
 

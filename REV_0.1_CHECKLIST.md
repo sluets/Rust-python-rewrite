@@ -1,6 +1,10 @@
 # Rev 0.1 | Living GUI checklist
 
-**Updated 2026-12-17 · Current build 0.1-rc2 · Visual baseline dev4c · Milestone open**
+**Updated 2026-12-17 · Approved build 0.1-rc2 · Visual baseline dev4c · GUI signed off**
+
+## Rev 0.1 sign-off · 17 December 2026
+
+The user approved the GUI and asked to begin functional integration. RC2 is the approved GUI baseline. AMD verification was deferred by the user. Remaining hardware and regression coverage stays open in this record. Rev 0.2 begins with read-only Hyprland queries.
 
 ## RC2 standalone playground compositor capture · 17 December 2026
 
@@ -493,3 +497,4 @@ Real Hyprland IPC, workspace and window tracking, D-Bus ownership, MPRIS, notifi
 | 2026-12-17 | 0.1-rc2 playground feedback | User reported Square and Alpha still showed no visual change. Theme editor feedback was positive. |
 | 2026-12-17 | 0.1-rc2 playground trace | Round and Fade changed internal state and submitted frames. User still saw no visible change. |
 | 2026-12-17 | 0.1-rc2 playground capture | Live standalone compositor captures confirmed Square to Circle and Alpha 90% to 15%. User clarified that they expected a whole-playground change. |
+| 2026-12-17 | 0.1-rc2 GUI sign-off | User approved the GUI and authorized functional integration. AMD verification remains deferred. |

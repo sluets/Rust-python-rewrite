@@ -3,6 +3,7 @@ use super::*;
 
 pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut theme_editor = false;
+    let mut live_workspaces = false;
     let mut standalone = None;
     let mut log_memory = false;
     let mut debug = diagnostics::DebugOptions::default();
@@ -12,6 +13,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--demo" => {
+                live_workspaces = false;
                 theme_editor = false;
                 standalone = None;
                 bars = true;
@@ -19,6 +21,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             "--app" => {
                 theme_editor = false;
+                live_workspaces = false;
                 match args.next().as_deref() {
                     Some("theme") => {
                         theme_editor = true;
@@ -31,10 +34,11 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                         bars = false;
                         lab = false;
                     }
-                    Some("bar") => {
+                    Some(name @ ("bar" | "live-bar")) => {
                         standalone = None;
                         lab = false;
-                        bars = true
+                        bars = true;
+                        live_workspaces = name == "live-bar";
                     }
                     Some("playground") => {
                         standalone = None;
@@ -55,10 +59,21 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 println!("Configuration and active colors passed validation.");
                 return Ok(());
             }
+            "--hyprland-monitors" | "--hyprland-workspaces" => {
+                let query = if arg == "--hyprland-monitors" {
+                    crate::hyprland::Query::Monitors
+                } else {
+                    crate::hyprland::Query::Workspaces
+                };
+                println!("{}", crate::hyprland::snapshot(query)?.trim());
+                return Ok(());
+            }
             "--help" => {
                 println!(
                     "shell-lab [--demo | --app theme | --app bar | --app launcher | --app wallpaper | --app playground | --app clock | --app media | --app tray | --app burst | --app power | --app notifications | --app calculator | --app timer] [--scenario normal|empty|crowded|long-text|burst|wallpaper|animation] [--debug-layout] [--debug-render] [--debug-memory] [--debug-input] [--allow-software] [--check-config]"
                 );
+                println!("shell-lab --hyprland-monitors | --hyprland-workspaces");
+                println!("shell-lab --app live-bar");
                 return Ok(());
             }
             _ => return Err(format!("Unknown argument {arg}").into()),
@@ -69,6 +84,9 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let initial = model.scenario(&scenario)?;
     let mut watch = events::Watch::new()?;
     let config = Config::read()?;
+    let workspace_feed = live_workspaces
+        .then(crate::hyprland::workspaces::Feed::start)
+        .transpose()?;
     let conn = Connection::connect_to_env()?;
     let mut queue = conn.new_event_queue();
     let q = queue.handle();
@@ -88,6 +106,8 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         renderer: None,
         config,
         model,
+        live_workspaces: live_workspaces.then(Default::default),
+        workspace_feed,
         debug,
         menu_anchors: [None; 10],
         pointer_xy: (0., 0.),
@@ -133,6 +153,17 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut memory = log_memory.then(diagnostics::MemoryLog::new);
     loop {
         queue.dispatch_pending(&mut app)?;
+        if let Some(snapshot) = app.workspace_feed.as_mut().and_then(|feed| feed.take())
+            && app.live_workspaces.as_ref() != Some(&snapshot)
+        {
+            if app.trace {
+                eprintln!("Live workspaces refreshed: {snapshot:?}");
+            }
+            app.live_workspaces = Some(snapshot);
+            for (&id, surface) in &mut app.surfaces {
+                surface.frames.dirty |= surface_kind(id) == SurfaceKind::Bar;
+            }
+        }
         if let Some(log) = memory.as_mut() {
             log.sample(false);
         }
@@ -169,6 +200,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .chain(memory.as_ref().map(|log| log.next))
                 .min(),
             app.renderer.as_ref().map_or(-1, render::Renderer::image_fd),
+            app.workspace_feed.as_ref().map_or(-1, |feed| feed.fd()),
             app.model.snapshot().timer.alarm_at,
         )? {
             app.reload()

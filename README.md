@@ -1,12 +1,29 @@
-# Shell Lab · Rev 0.1-rc2 (working build; live review pending)
+# Shell Lab · Rev 0.2-dev1
 
-Native GUI experiment for Arch Linux and Hyprland. The time utilities run locally. The regular bar clock, power and volume are simulated. There are no commands behind the buttons, production sockets, D-Bus services, installation steps or Hyprland edits. You can keep the Python shell running. Two reserving bars can stack.
+Native GUI experiment for Arch Linux and Hyprland. The time utilities run locally. The bar clock, power and volume are simulated. The graphical demo can run alongside the Python shell. Two reserving bars can stack.
 
 WiFi, BT and volume show hover and press feedback only. Their future targets are nmtui, Blueman and pavucontrol. This build launches nothing and tracks no utility windows.
 
-## RC2 validation
+## Read-only Hyprland snapshots
 
-Read [RC2_REVIEW.md](RC2_REVIEW.md) before testing. The source was reorganized without intended behavior changes. Automated checks passed. Repeat `./test.sh --offscreen` before live review. Retain dev18 for rollback. Use the following dev18 regression cases on RC2.
+Run either command inside your Hyprland session after building.
+
+```sh
+./run.sh --hyprland-monitors
+./run.sh --hyprland-workspaces
+```
+
+Each command prints the compositor's JSON response and exits without opening a window. These snapshots may include monitor identifiers and window titles.
+
+```sh
+./run.sh --app live-bar
+```
+
+The live bar lists workspaces on each output and highlights the active one. Left-click a regular workspace label to focus it through Hyprland's Lua dispatcher. The highlight updates from Hyprland events, whether you switch by clicking or using a shortcut. Special workspaces appear as indicators and still use your Hyprland shortcuts. Other modules still use simulated data. Use `./run.sh --app bar` or `./run.sh --demo` for the simulated workspaces. Set `reserve_space = false` in an isolated test config if you do not want the test bar to reserve space alongside an existing bar.
+
+## Rev 0.1 baseline
+
+The user approved the RC2 GUI as the Rev 0.1 baseline. See [the final checklist](REV_0.1_CHECKLIST.md) and [RC2 review](RC2_REVIEW.md) for the verification record. Keep RC2 available for rollback.
 
 ## Dev18 visual regression
 
@@ -191,7 +208,7 @@ The dev8a laptop retest did not repeat the unresponsive warning. The desktop han
 
 Use rustup with 1.90.0, rustfmt and Clippy, a linker (Arch base-devel), pkgconf, wayland with wayland-client and wayland-egl, libffi, libglvnd with EGL, Mesa and a working GLES 3 driver. Install fonts separately if needed. JetBrains Mono matches the Python CSS. Cosmic Text uses system fallback. The protocol crates supply XML bindings. No GTK, Qt, Vulkan, Quickshell or COSMIC session needed. The shell links the system libxkbcommon.so.0 (Arch package libxkbcommon). The keyboard test reads the US layout from xkeyboard-config. Image decoding uses image 0.25.8 and resvg 0.45.1. No additional system image libraries are required.
 
-Cargo.lock is authoritative. The system backend of wayland-client 0.31.15 supplies the native handles to EGL. wayland-protocols 0.32.13 includes staging fractional scaling and cursor shape with its tablet protocol dependency. wayland-protocols-wlr 0.3.12 supplies layer-shell. Direct EGL and wayland-egl bindings cover a small API. glow 0.16.0 loads GLES entry points, cosmic-text 0.14.2 shapes and rasterizes, serde and toml 0.8 handle configuration. Linux poll and inotify use libc. No shell IPC in this build.
+Cargo.lock is authoritative. The system backend of wayland-client 0.31.15 supplies the native handles to EGL. wayland-protocols 0.32.13 includes staging fractional scaling and cursor shape with its tablet protocol dependency. wayland-protocols-wlr 0.3.12 supplies layer-shell. Direct EGL and wayland-egl bindings cover a small API. glow 0.16.0 loads GLES entry points, cosmic-text 0.14.2 shapes and rasterizes, serde and toml 0.8 handle configuration. Linux poll and inotify use libc. The optional monitor and workspace queries use native Hyprland IPC.
 
 ## Try the GUI
 
@@ -317,6 +334,6 @@ The locked release built on Debian x86_64 with Rust 1.90.0. ldd confirmed libway
 2. Repeat on the Radeon desktop. Inspect `hyprctl layers` for exactly one hyprshell-bar per enabled monitor. Confirm tiled windows stop below the bar. Toggle reserve_space to compare the work area. Change the module order and height live.
 3. Disconnect and reconnect each display. Check both-off recovery separately. Compare idle CPU, RSS and PSS under matched conditions. No performance targets have been certified.
 
-Rev 0.1 remains in development. Single-seat mouse and keyboard. Launcher and gallery navigation is implemented. Visible controls support keyboard traversal in focused windows. No full layout tree, real app discovery, wallpaper changes or system services. Narrow layouts clip labels. Extreme font sizes can clip samples. Cursor shape depends on compositor support. Older compositors without preferred scale or fractional protocols have limited scaling support. No GPU reset recovery or overnight validation yet.
+Rev 0.2 begins with read-only monitor and workspace queries. Single-seat mouse and keyboard. Launcher and gallery navigation is implemented. Visible controls support keyboard traversal in focused windows. No full layout tree, real app discovery, wallpaper changes or system services. Narrow layouts clip labels. Extreme font sizes can clip samples. Cursor shape depends on compositor support. Older compositors without preferred scale or fractional protocols have limited scaling support. No GPU reset recovery or overnight validation yet.
 
 The original active planning documents are preserved under docs/rev0b for context. Historical links there refer to the separate baseline archive. Python code and private assets are intentionally excluded.

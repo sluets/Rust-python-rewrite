@@ -192,6 +192,7 @@ impl MockProvider {
             }
             Replay => state.cards = [true; 3],
             Workspace(n) => state.workspace = n,
+            LiveWorkspace(_) => return,
             Media => state.playing ^= true,
             // External utility shortcuts have no persistent selection in the mock.
             Network | Bluetooth | Volume => {}

@@ -1,9 +1,30 @@
 use super::*;
+use crate::hyprland::workspaces::Label;
+
+enum WorkspaceDisplay<'a> {
+    Demo,
+    Live(Option<&'a [Label]>),
+}
 impl View<'_> {
-    pub fn bar(
+    pub fn bar(&self, w: f32, h: f32, measure: impl FnMut(&str, f32, &str, bool) -> f32) -> Scene {
+        self.build_bar(w, h, WorkspaceDisplay::Demo, measure)
+    }
+
+    pub fn live_bar(
         &self,
         w: f32,
         h: f32,
+        labels: Option<&[Label]>,
+        measure: impl FnMut(&str, f32, &str, bool) -> f32,
+    ) -> Scene {
+        self.build_bar(w, h, WorkspaceDisplay::Live(labels), measure)
+    }
+
+    fn build_bar(
+        &self,
+        w: f32,
+        h: f32,
+        display: WorkspaceDisplay<'_>,
         mut measure: impl FnMut(&str, f32, &str, bool) -> f32,
     ) -> Scene {
         let t = &self.config.theme;
@@ -41,35 +62,52 @@ impl View<'_> {
             .map_or((auto, auto, auto), |v| v.metrics(count, w, h - 8.));
         let mut items = vec![];
         use Module::*;
-        for module in &b.modules {
+        for &module in &b.modules {
+            let mut item = |text, action, active| items.push((module, text, action, active));
             match module {
-                Workspaces => {
-                    for &n in &m.workspaces {
-                        items.push((n.to_string(), Some(Action::Workspace(n)), m.workspace == n))
+                Workspaces => match display {
+                    WorkspaceDisplay::Demo => {
+                        for &n in &m.workspaces {
+                            item(n.to_string(), Some(Action::Workspace(n)), m.workspace == n);
+                        }
                     }
-                }
-                Media => items.push((
+                    WorkspaceDisplay::Live(Some([])) => {
+                        item("No workspaces".into(), None, false);
+                    }
+                    WorkspaceDisplay::Live(Some(labels)) => {
+                        for label in labels {
+                            let action = label
+                                .can_focus()
+                                .then_some(Action::LiveWorkspace(label.key));
+                            item(label.name.clone(), action, label.active);
+                        }
+                    }
+                    WorkspaceDisplay::Live(None) => {
+                        item("Workspaces unavailable".into(), None, false);
+                    }
+                },
+                Media => item(
                     media[usize::from(!m.playing)].clone(),
                     Some(Action::Media),
                     false,
-                )),
-                Space => items.push((String::new(), None, false)),
-                Network => items.push(("WiFi".into(), Some(Action::Network), false)),
-                Bluetooth => items.push(("BT".into(), Some(Action::Bluetooth), false)),
-                Volume => items.push((m.volume.clone(), Some(Action::Volume), false)),
-                Clock => items.push((
+                ),
+                Space => item(String::new(), None, false),
+                Network => item("WiFi".into(), Some(Action::Network), false),
+                Bluetooth => item("BT".into(), Some(Action::Bluetooth), false),
+                Volume => item(m.volume.clone(), Some(Action::Volume), false),
+                Clock => item(
                     m.clock[usize::from(!m.date)].clone(),
                     Some(Action::Clock),
                     false,
-                )),
+                ),
                 Timer => {
                     if let Some(text) = m.timer.status() {
-                        items.push((text, Some(Action::Toggle(9)), m.timer.paused))
+                        item(text, Some(Action::Toggle(9)), m.timer.paused);
                     }
                 }
                 Tray if count == 0 => (),
-                Tray => items.push(("•••".into(), Some(Action::Toggle(6)), m.open[6])),
-                Power => items.push(("PWR".into(), Some(Action::Power), m.open[3])),
+                Tray => item("•••".into(), Some(Action::Toggle(6)), m.open[6]),
+                Power => item("PWR".into(), Some(Action::Power), m.open[3]),
             }
         }
         let br = &b.brackets;
@@ -84,20 +122,7 @@ impl View<'_> {
         let mut media_slot = 0.;
         let mut row = Line::new();
         let mut last_workspace = false;
-        for (text, action, on) in items {
-            let module = match action {
-                Some(Action::Workspace(_)) => Workspaces,
-                Some(Action::Media) => Media,
-                Some(Action::Network) => Network,
-                Some(Action::Bluetooth) => Bluetooth,
-                Some(Action::Volume) => Volume,
-                Some(Action::Clock) => Clock,
-                Some(Action::Toggle(6)) => Tray,
-                Some(Action::Toggle(9)) => Timer,
-                Some(Action::Power) => Power,
-                None => Space,
-                _ => unreachable!(),
-            };
+        for (module, text, action, on) in items {
             let workspace = module == Workspaces;
             let gap = if workspace && last_workspace {
                 b.workspace_gap
@@ -156,7 +181,7 @@ impl View<'_> {
                 b.limits
                     .get(&module)
                     .map_or([0., f32::MAX], |v| v.map(|x| x as f32)),
-                (text, action, on, content, slot, label_size, strong),
+                (module, text, action, on, content, slot, label_size, strong),
             );
             last_workspace = workspace;
         }
@@ -165,22 +190,22 @@ impl View<'_> {
         row.shrink_first(
             w - 2. * edge,
             label_width(&media[1]) + 2. * (media_slot + b.module_padding as f32),
-            |v| v.1 == Some(Action::Media),
+            |v| v.0 == Media,
         );
         if !b.limits.is_empty() {
             s.begin_clip(Rect(edge, 0., (w - 2. * edge).max(0.), h));
         }
-        for (r, (text, action, on, content, slot, label_size, strong)) in
+        for (r, (module, text, action, on, content, slot, label_size, strong)) in
             row.layout(Axis::Row, Rect(edge, 4., (w - 2. * edge).max(0.), h - 8.))
         {
-            if let Some(a) = action {
+            if module != Space {
                 let x = r.0;
-                let button = s.button(r, a, self.pointer(), on);
-                let hot = button.hot;
+                let button = action.map(|action| s.button(r, action, self.pointer(), on));
+                let hot = button.as_ref().is_some_and(|button| button.hot);
                 let hover = &b.hover;
                 if hot {
                     let bg = hover.background.unwrap_or(t.panel);
-                    let top = if button.pressed {
+                    let top = if button.is_some_and(|button| button.pressed) {
                         hover.pressed.unwrap_or(t.secondary)
                     } else {
                         bg
@@ -202,7 +227,7 @@ impl View<'_> {
                     t.foreground
                 };
                 // Keep the complete label and both brackets inside even a narrow override.
-                let content = if a == Action::Media {
+                let content = if module == Media {
                     content.min((r.2 - 2. * (slot + b.module_padding as f32)).max(0.))
                 } else {
                     content
@@ -210,7 +235,7 @@ impl View<'_> {
                 let fit = (r.2 / (content + 2. * slot).max(1.)).min(1.);
                 let side = slot * fit;
                 let inner = Rect(r.0 + side, r.1, (r.2 - 2. * side).max(0.), r.3);
-                if a == Action::Toggle(6) {
+                if module == Tray {
                     let d = icon * fit;
                     for (i, name) in m.tray.iter().take(2).map(|entry| entry.1).enumerate() {
                         let tile = Rect(
@@ -228,7 +253,7 @@ impl View<'_> {
                             None,
                         ));
                     }
-                } else if a == Action::Media {
+                } else if module == Media {
                     let shown = crate::layout::ellipsize(&text, content, &mut label_width);
                     s.label(inner, &shown, t.size as f32, color);
                 } else if strong {
@@ -268,4 +293,52 @@ impl View<'_> {
         }
         s
     }
+}
+
+#[test]
+fn live_workspaces_draw_active_labels_with_distinct_hit_targets() {
+    use crate::state::WorkspaceKey;
+    let config = Config::fixture();
+    let model = crate::mock::MockProvider::default();
+    let view = View {
+        config: &config,
+        model: model.snapshot(),
+        hover: None,
+        pressed: None,
+    };
+    let measure = |text: &str, size, _: &str, _| text.chars().count() as f32 * size * 0.5;
+    let labels = [
+        Label::fixture(WorkspaceKey::Id(-1337), "research", true, true),
+        Label::fixture(WorkspaceKey::Id(-99), "special:tools", false, false),
+    ];
+    let live = view.live_bar(1920., 38., Some(&labels), measure);
+    assert!(live.paint.iter().any(|paint| match paint {
+        Paint::Label(_, label, _, color) | Paint::StyledLabel(_, label, _, color, ..) => {
+            label == "research" && *color == config.theme.active()
+        }
+        _ => false,
+    }));
+    assert!(
+        !live
+            .hits
+            .iter()
+            .any(|(_, action)| matches!(action, Action::Workspace(_)))
+    );
+    assert!(
+        live.hits
+            .iter()
+            .any(|(_, action)| *action == Action::LiveWorkspace(WorkspaceKey::Id(-1337)))
+    );
+    assert!(
+        !live
+            .hits
+            .iter()
+            .any(|(_, action)| *action == Action::LiveWorkspace(WorkspaceKey::Id(-99)))
+    );
+    let demo = view.bar(1920., 38., measure);
+    assert!(
+        demo.hits
+            .iter()
+            .any(|(_, action)| matches!(action, Action::Workspace(_)))
+    );
 }

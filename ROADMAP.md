@@ -17,9 +17,12 @@
 - [x] Dev18 — fixed menu baseline, multiline labels and pointer checks.
 - [x] Rev 0.1-rc1 source preparation — separate large modules and tests; preserve dev18 behavior and locked dependencies.
 - [x] RC2 repaired the shared output ID import and passed automated checks.
-- [ ] RC2 matched Intel and AMD hardware checks and profiling.
-- [ ] Rev 0.1 — verify both hardware targets. Follow [the living checklist](REV_0.1_CHECKLIST.md) for detailed status and RC1 preparation.
-- [ ] After GUI approval — begin native Hyprland IPC, shared monitor, workspace and window state, move/focus behavior and real bar and clock services. Rev 0.2 is a proposed label.
+- [x] Rev 0.1 GUI approval — RC2 accepted. [Intel evidence and deferred AMD coverage](REV_0.1_CHECKLIST.md).
+- [x] Rev 0.2-dev1 — native read-only Hyprland monitor and workspace queries.
+- [x] Rev 0.2-dev1 — decode snapshots, subscribe to workspace and monitor events, and show live workspace state in the opt-in bar.
+- [x] Rev 0.2-dev1 — focus regular workspaces from the opt-in bar with a left-click.
+- [ ] Add shared window state, move and focus behavior, and real bar and clock services.
+- Special-workspace controls and music-player placement are deferred until the user chooses how to set them up.
 - [ ] Integrate media, notifications, tray, launcher parity, wallpaper, power and confirmed utilities separately. Retain mock mode.
 - [ ] Before production cutover — matched benchmarks, regression ledger, overnight zero-output and stress tests, rollback rehearsal and optional startup integration.
 

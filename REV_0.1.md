@@ -1,5 +1,5 @@
 # Rev 0.1 — GUI proof of concept
-Status — RC2 automated checks passed, hardware acceptance pending. See [the living checklist](REV_0.1_CHECKLIST.md) for current evidence and open work. Goal: render all agreed views using the final stack, not a temporary toolkit or screenshot. No real desktop actions or service ownership.
+Status — The user approved the RC2 GUI on 17 December 2026. See [the final checklist](REV_0.1_CHECKLIST.md) for the sign-off and remaining hardware coverage. Rev 0.1 renders native views with simulated desktop data.
 
 ## Views
 | View | Simulated content and interaction |
@@ -25,7 +25,7 @@ config/theme.toml, bar.toml, launcher.toml, wallpaper.toml, clock.toml, power.to
 
 ## Acceptance criteria
 
-Track individual checks in REV_0.1_CHECKLIST.md. Final acceptance is pending.
+The user approved the GUI. The final checklist preserves the scope and remaining coverage for each item.
 - Build on Arch with locked dependencies and no GUI framework; run from extracted folder without installing shell.
 - Every listed view renders via actual GLES and Cosmic Text, interacts with mock state; verify AMD and Intel hardware paths (no silent software fallback).
 - Live working-copy activation, shared color references, typography, gaps, rounding, dimensions, visibility and module arrangement; invalid file recovery.

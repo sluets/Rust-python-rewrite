@@ -5,6 +5,7 @@ mod diagnostics;
 mod editor;
 mod egl;
 mod events;
+mod hyprland;
 mod images;
 mod input;
 mod keyboard;

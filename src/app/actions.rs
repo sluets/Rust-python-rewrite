@@ -6,6 +6,14 @@ impl App {
         let Some(action) = bar_menu::click(button, right, self.config.bar.left_click_menus) else {
             return;
         };
+        if let Action::LiveWorkspace(id) = action {
+            if let Some(output) = self.focus.and_then(|id| self.globals.output_names.get(&id))
+                && let Some(feed) = &mut self.workspace_feed
+            {
+                feed.focus(output, id);
+            }
+            return;
+        }
         if let Action::Toggle(index @ 4..=6) = action
             && self.config.views[index].0.position == Position::Bar
             && let Some(output) = self.focus
