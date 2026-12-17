@@ -1,5 +1,21 @@
 # Changelog
 
+## RC2 standalone playground compositor capture · 17 December 2026
+
+Restarted the traced standalone playground and captured the same focused 731×685 window region in Hyprland at baseline, after Square, and after Alpha. The compositor captures show the left sample changing from a square labeled Square to a circle labeled Circle. The middle sample visibly dimmed and changed from Alpha 90% to Alpha 15%. The settled state passed on this standalone run. The user clarified that they expected the controls to change the whole playground. The controls intentionally change only their own sample cards. No full-demo failure is confirmed. Captures are retained locally outside the source archive.
+
+## RC2 playground frame trace · 17 December 2026
+
+Ran the standalone playground with SHELL_LAB_TRACE=1 under live Intel Hyprland. Round and Fade toggled the internal circle and faded flags and produced completed frame submissions through the end of each animation. Traced buffer sizes included 466×483 and 1019×778. The user still reported no visible change. The trace confirms input handling and client frame submission. It does not verify the pixels presented on screen. Compare before and after pixels from the live window to narrow down the rendering or presentation issue.
+
+## RC2 Intel text and configuration reload · 17 December 2026
+
+The user confirmed the long launcher and notification text looked fine on Intel. RC2 logged selection of the long multilingual launcher entry. Keyboard scrolling and focus alignment were not confirmed.
+
+The demo used a separate config with bar reservation enabled at the user's request. Changing the open clock menu from offsets (0, 6) to (-120, 46) reloaded successfully and visibly moved the menu. A string in the integer offset was rejected and the user confirmed the menu held its position. Restoring the original offsets reloaded successfully. This covers the clock on one output.
+
+RC2 logged Square, Alpha and Reset actions. A separate theme editor instance used the same isolated config. The isolated working theme changed and the demo reloaded it. Main configuration and bundled preset files matched their original contents. The user reported that the theme editor worked well. Revert and preset isolation were not individually confirmed. The user saw no visual change from Square or Alpha despite logged actions. Live playground feedback remains unresolved.
+
 ## RC2 continuation decision · 17 December 2026
 
 The user approved moving forward with RC2 based on the Intel live results. AMD verification is deferred and does not block further development. AMD behavior remains unverified.
