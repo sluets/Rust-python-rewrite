@@ -1,6 +1,6 @@
 # Active architecture — Rev 0.1
 
-## Implemented through dev16b
+## Implemented through dev17
 
 Media views share track metadata. Bar sizing measures both states and the popup wraps with the renderer’s font metrics. TrayStyle computes padded icon geometry for both views.
 
@@ -62,3 +62,7 @@ The theme command uses the native xdg window slot normally used by the playgroun
 The optional editor target separates role selection from palette editing. src/editor/menu.rs uses the renderer’s existing Cosmic Text database. Menu highlights and search strings stay in memory. Only a confirmed choice updates the draft.
 
 The current file snapshot guards Apply. The last loaded or saved draft is the Restore baseline. The preset browser never writes. Save As checks src/editor/bundled.txt and verifies a custom target against its on-disk snapshot before confirmation and publication. Revert re-reads the current file. No editor preferences persist.
+
+## Bar menus
+
+src/bar_menu.rs maps clicks and uses fixed left (media) and right (clock and tray) bar edges. src/main.rs binds the overlay to the selected wl_output and requests a top-left layer anchor with exclusive zone zero. With reservation enabled the compositor offsets the usable area. Otherwise the shell adds the bar’s top margin and height. Bar resizing updates layer margins, output changes recreate the layer, and removal closes the associated menus. No Hyprland IPC or global pointer coordinates are required.

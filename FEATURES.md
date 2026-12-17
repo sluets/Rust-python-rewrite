@@ -1,5 +1,15 @@
 # Verification ledger
 
+## Dev17a · 17 December 2026
+
+Long titles shifted the media menu in dev17. All three menus now use fixed bar edges on the clicked output. Media starts on the left, clock and tray on the right. The supplied tray offset is -150. Existing dev17 offsets still apply from the new edges. Change x_offset and y_offset in each menu TOML while open. Verify with a long title, workspace hover and date changes on both displays.
+
+## Dev17 · 17 December 2026
+
+The user approved dev16b as the theme editor baseline. The clock, media and tray now open as layer-shell overlays on the clicked bar’s output. Each has independent live X and Y offsets. Left-click toggles menus. Right-click switches date/time or playback. Notification defaults and all themes are unchanged.
+
+The pinned Rust release build, formatting, strict Clippy, all-target checks, 90 tests, config validation and Mesa GLES offscreen test passed. Five menu tests cover button mapping, signed offsets, reservation, edge clamping, narrow outputs, reordered modules and config validation. Three offscreen composites model placement. The environment denied Unix socket creation, so no live compositor run was completed.
+
 ## Dev16b · 17 December 2026
 
 Dev16a settings carried into other palettes. Dev16b makes theme.toml a complete active working copy. Browse and search 36 presets, edit in memory and Apply or Revert independently of Save As. Bundled names are protected and custom replacement requires explicit confirmation. Each preset includes its own border gradient, font, size and opacity. Per-app overrides remain separate.

@@ -1,6 +1,20 @@
 # Rev 0.1 | Living GUI checklist
 
-**Updated 2026-12-17 · Current build 0.1-dev16b · Visual baseline dev4c · Milestone open**
+**Updated 2026-12-17 · Current build 0.1-dev17a · Visual baseline dev4c · Milestone open**
+
+## Dev17a · 17 December 2026
+
+Long titles shifted the media menu in dev17. All three menus now use fixed bar edges on the clicked output. Media starts on the left, clock and tray on the right. The supplied tray offset is -150. Existing dev17 offsets still apply from the new edges. Change x_offset and y_offset in each menu TOML while open. Verify with a long title, workspace hover and date changes on both displays.
+
+## Dev17 · 17 December 2026
+
+The user approved dev16b as the theme editor baseline. The clock, media and tray now open as layer-shell overlays on the clicked bar’s output. Each has independent live X and Y offsets. Left-click toggles menus. Right-click switches date/time or playback. Notification defaults and all themes are unchanged.
+
+The pinned Rust release build, formatting, strict Clippy, all-target checks, 90 tests, config validation and Mesa GLES offscreen test passed. Five menu tests cover button mapping, signed offsets, reservation, edge clamping, narrow outputs, reordered modules and config validation. Three offscreen composites model placement. The environment denied Unix socket creation, so no live compositor run was completed.
+
+- [x] User accepted dev16b editor behavior. Preserve its working copy and preset design.
+- [ ] Test all three menus on each display. Move a menu between monitors, change offsets live and remove a display with a menu open.
+- [ ] Check the gap with reserve_space true and false, with and without a second bar, plus fractional scaling and right-click actions.
 
 ## Dev16b · 17 December 2026
 
@@ -87,7 +101,7 @@ The native renderer now supports independent corners on frames and images. Neste
 
 The locked Rust 1.90.0 release build, formatting, all-target check, strict Clippy, 58 unit tests, all eleven TOML files and one separate offscreen GLES test passed. Mesa llvmpipe rendered the samples. Pixel assertions cover asymmetric corners, gradient framing and intersecting viewports at 1.5×. The original dev4c target fixture remains unchanged. Software rendering does not establish GPU performance. This host denied Unix domain socket creation, so Wayland and Hyprland checks remain open.
 
-**Next step** — test dev16b on the Intel laptop and AMD desktop before RC1. The earlier measurements below remain historical.
+**Next step** — test dev17a on the Intel laptop and AMD desktop before RC1. The earlier measurements below remain historical.
 
 - [ ] Check Tab and Shift+Tab in Playground, Samples and Power. Confirm the disabled sample is skipped, Enter or Space activates a mock button and moving the pointer returns control.
 - [ ] Open a tray menu by keyboard. Tab through commands, Escape to the icon, then test Left and Right on volume and seek sliders.
@@ -218,7 +232,7 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 - [x] WiFi, BT and volume show transient feedback only. No device toggles, utility launches or application tracking.
 - [x] Tray icon pair opens the simulated tray menu panel.
 - [x] Desktop dev8a dual-monitor test and one-output removal showed no duplicate bars.
-- [ ] Verify reservation in both modes, reconnect, wake and zero-output recovery on dev16b.
+- [ ] Verify reservation in both modes, reconnect, wake and zero-output recovery on dev17.
 - [ ] **Decision** — original demo specified no reservation. dev4c ships with reserve_space = true after reports of windows covering the bar. Keep current behavior pending a final choice. Set false when testing alongside a reserving Python bar.
 
 ### Launcher
@@ -289,7 +303,7 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 
 | Scenario | Exercise | Status |
 |---|---|---|
-| Normal | Typical desktop with all mock views | Demo, live dev16b pending |
+| Normal | Typical desktop with all mock views | Demo, live dev17 pending |
 | Empty | No apps, notifications or media | empty fixture |
 | Crowded | Excess workspaces and tray icons | crowded fixture, 20 workspaces and 10 tray icons |
 | Long text | Overflow, clipping, truncation and wrapping | long-text fixture. General wrapping open |
@@ -304,6 +318,7 @@ Desktop — Ryzen 7 7800X3D, RX 9070 XT, dual 2560×1440. Laptop — 10th-genera
 | Check | AMD desktop | Intel laptop |
 |---|---|---|
 | Dynamic hover, selection and click alignment | Pending | dev15 default movement accepted. Edge checks pending |
+| Bar menu alignment, switching outputs and live offsets | Pending | Pending |
 | Dev16b theme isolation, Apply and borders | Pending | Pending |
 | Dev16a selection, menus and focus | Pending | Pending |
 | Native editor, disk conflicts and demo reload | Pending | Pending |
@@ -348,6 +363,7 @@ For each run record date, build, host, compositor and driver, outputs, scale, re
 | dev16 (delivered) | Standalone shared theme editor |
 | dev16a (delivered) | Direct role selection and typography menus |
 | dev16b (delivered) | Working copy, protected themes and preset browser |
+| dev17 (delivered) | Output-specific bar menu placement and offsets |
 | RC1 | Matched hardware checks, profiling, regression review and documentation |
 | 0.1 | GUI acceptance and archived checklist |
 | 0.2 or later | After approval, start real integration with native Hyprland IPC and workspaces |
@@ -391,3 +407,4 @@ Real Hyprland IPC, workspace and window tracking, D-Bus ownership, MPRIS, notifi
 | 2026-12-17 | 0.1-dev16 | Native theme editor, local TOML actions and file conflict checks. Hardware checks open. |
 | 2026-12-17 | 0.1-dev16a | Corrected color assignments and field focus. Added searchable font menu and numeric dropdowns. |
 | 2026-12-17 | 0.1-dev16b | Independent theme copies, protected presets, custom replacement checks and gradient capture tests. |
+| 2026-12-17 | 0.1-dev17 | Clock, media and tray layer overlays, click remapping and independent live offsets. Live placement pending. |

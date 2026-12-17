@@ -773,6 +773,83 @@ mod tests {
         tool.expire_timer();
         let done = window(&tool, 2, 356., 118.);
         assert_eq!(done.hit(128., 50.), Some(Action::Close(2)));
+        // Optional visual check using actual module advances and the same margin calculation
+        // as the Wayland adapter. This models one otherwise unreserved desktop.
+        if let Ok(dir) = std::env::var("CAPTURE_MENUS") {
+            let live = Config::read().unwrap();
+            let b = &live.bar;
+            let width = 1280 - 2 * b.margin;
+            let height = b.height as i32;
+            for index in 4..=6 {
+                let mut snapshot = MockProvider::default();
+                let button = crate::bar_menu::button(index).unwrap();
+                let toggle = crate::bar_menu::click(button, false, b.left_click_menus).unwrap();
+                assert_eq!(toggle, Action::Toggle(index));
+                snapshot.activate(toggle, 0);
+                let panel = View {
+                    config: &live,
+                    model: snapshot.snapshot(),
+                    hover: Some(button),
+                    pressed: None,
+                };
+                let bar = panel.bar(width as f32, height as f32, |s, z, f, b| {
+                    renderer.measure(s, z, f, b)
+                });
+                let (layout, style) = &live.views[index];
+                let pos = crate::bar_menu::Anchor::read(1, index, &bar, width, height)
+                    .unwrap()
+                    .placement(b, layout);
+                let top = pos.top
+                    + if b.reserve_space {
+                        b.margin + height
+                    } else {
+                        0
+                    };
+                let menu = View {
+                    hover: None,
+                    ..panel
+                }
+                .preview(index, pos.width as f32, layout.height as f32);
+                let mut output = image::RgbaImage::from_pixel(
+                    1280,
+                    (top + layout.height as i32 + 12) as u32,
+                    image::Rgba([22, 24, 28, 255]),
+                );
+                for (scene, x, y, w, h, font) in [
+                    (bar, b.margin, b.margin, width, height, &live.theme.font),
+                    (
+                        menu,
+                        pos.left,
+                        top,
+                        pos.width as i32,
+                        layout.height as i32,
+                        &style.font,
+                    ),
+                ] {
+                    assert!(w <= 1440 && h <= 700 && y >= 0);
+                    settle(&mut renderer, &scene.paint, w, h, font, "bar menu");
+                    let mut pixels = image::RgbaImage::new(w as u32, h as u32);
+                    // SAFETY: the current test framebuffer covers this size and RGBA8
+                    // matches the tightly packed, four-byte aligned destination.
+                    unsafe {
+                        renderer.gl.read_pixels(
+                            0,
+                            0,
+                            w,
+                            h,
+                            gl::RGBA,
+                            gl::UNSIGNED_BYTE,
+                            gl::PixelPackData::Slice(Some(pixels.as_mut())),
+                        )
+                    }
+                    image::imageops::flip_vertical_in_place(&mut pixels);
+                    image::imageops::overlay(&mut output, &pixels, x.into(), y.into());
+                }
+                output
+                    .save(format!("{dir}/{}.png", crate::config::FILES[index]))
+                    .unwrap();
+            }
+        }
         // Opt-in comparison using the shipped config and the same model/context.
         // Ordinary regression tests remain independent of personal TOML edits.
         if let Ok(dir) = std::env::var("CAPTURE_THEMES") {

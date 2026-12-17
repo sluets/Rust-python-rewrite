@@ -1,4 +1,4 @@
-# Shell Lab · Rev 0.1-dev16b
+# Shell Lab · Rev 0.1-dev17a
 
 Native GUI experiment for Arch Linux and Hyprland. The time utilities run locally. The regular bar clock, power and volume are simulated. There are no commands behind the buttons, production sockets, D-Bus services, installation steps or Hyprland edits. You can keep the Python shell running. Two reserving bars can stack.
 
@@ -25,6 +25,24 @@ The playground is a normal xdg toplevel. Hyprland may tile it. Close it with you
 | ./test.sh | Formatting, check, strict Clippy, release tests and release build |
 | ./test.sh --offscreen | Also exercise all ten views on a Mesa surfaceless EGL pbuffer |
 | ./run.sh --demo --allow-software | Explicit software diagnostic, unsuitable for performance measurements |
+
+## Bar menus
+
+Use `./run.sh --app bar` or `./run.sh --demo`. Left-click the clock, media label or tray to open the matching layer-shell panel on the clicked display. Repeat to close it. Clicking the same module on the other display moves the panel there. Right-click the clock for date/time or media for play/pause. To swap the two clock and media buttons back, set `left_click_menus = false` at the top of config/bar.toml. The tray stays on left-click.
+
+Each menu has independent settings in config/clock.toml, config/media.toml and config/tray.toml. Change the existing top-level entries and save while a panel is open.
+
+```toml
+position = "bar"
+x_offset = 0
+y_offset = 6
+```
+
+Media starts at the left bar edge. Clock and tray start at the right edge. The supplied tray config shifts it 150 px left (x_offset = -150). Module size and position never move these panels. Offsets use signed logical pixels. Positive X moves right and positive Y moves down. Negative X moves left and negative Y moves up. X is clamped to the bar bounds. Y is the gap below the bar, so negative values can overlap the bar. Large Y values can put a menu off screen. In bar mode margin is ignored. The compositor accounts for reserved space. Test the gap if other reserving panels are running.
+
+When migrating an existing installation, keep the dev16b theme and presets. Add the new keys to the three menu files and change each existing position to "bar". An old position of "window" still requests a normal window. The playground switches and standalone previews retain normal windows when there is no source button. Fixed corner positions use margin plus signed offsets. The notification defaults are unchanged.
+
+For placement diagnostics, `./run.sh --app bar --debug-input` prints the output and layer margins for each opened panel. A reserved bar’s height is already excluded by the compositor. The example images in docs/bar-menus model the default spacing without other reserved surfaces. Generate fresh examples with `mkdir -p target/menus` and `env CAPTURE_MENUS=target/menus ./test.sh --offscreen` using the shipped config.
 
 ## Theme editor
 
@@ -135,7 +153,7 @@ No Hyprland rules are required. Keep the previous folder for rollback. Your elev
 
 ### Optional diagnostics
 
-For overnight monitoring run `./run.sh --demo --debug-memory 2>&1 | tee dev16b.log`. Add `env SHELL_LAB_TRACE=1` before ./run.sh for frame and ping details. Memory lines include Unix seconds, monotonic elapsed seconds and resident KiB from /proc/self/status at startup, roughly every minute and on normal window close. The timer wakes the event loop without scheduling a redraw. A stalled or suspended loop can leave gaps. Ctrl+C can skip the final sample.
+For overnight monitoring run `./run.sh --demo --debug-memory 2>&1 | tee dev17a.log`. Add `env SHELL_LAB_TRACE=1` before ./run.sh for frame and ping details. Memory lines include Unix seconds, monotonic elapsed seconds and resident KiB from /proc/self/status at startup, roughly every minute and on normal window close. The timer wakes the event loop without scheduling a redraw. A stalled or suspended loop can leave gaps. Ctrl+C can skip the final sample.
 
 ```sh
 ./run.sh --demo --scenario animation --debug-render
@@ -159,7 +177,7 @@ An explicit --app restricts which view opens. Scenarios select simulated startup
 
 ### Regression checks
 
-The dev8a laptop retest did not repeat the unresponsive warning. The desktop handled disabling one of two displays without duplicate bars. Repeat both checks on dev16b. If a stall returns, capture a short trace with `env SHELL_LAB_TRACE=1 ./run.sh --demo 2>&1 | tee dev16b.log`. Try Media playing and paused, with and without Burst. Return to the workspace and verify repaint. Share relevant lines around any warning. See REV_0.1_CHECKLIST.md and FEATURES.md for evidence and outstanding checks.
+The dev8a laptop retest did not repeat the unresponsive warning. The desktop handled disabling one of two displays without duplicate bars. Repeat both checks on dev17a. If a stall returns, capture a short trace with `env SHELL_LAB_TRACE=1 ./run.sh --demo 2>&1 | tee dev17a.log`. Try Media playing and paused, with and without Burst. Return to the workspace and verify repaint. Share relevant lines around any warning. See REV_0.1_CHECKLIST.md and FEATURES.md for evidence and outstanding checks.
 
 ## Dependencies
 
@@ -169,7 +187,7 @@ Cargo.lock is authoritative. The system backend of wayland-client 0.31.15 suppli
 
 ## Try the GUI
 
-The eight switches open previews. You can also use PWR on the bar. The launcher opens either internal utility or logs a simulated external choice. Wallpaper thumbnails come from bundled samples and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. Click the single notification to dismiss it. Make sure the terminal prints Shell Lab 0.1.0-dev16b.
+The eight switches open previews. You can also use PWR on the bar. The launcher opens either internal utility or logs a simulated external choice. Wallpaper thumbnails come from bundled samples and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. Click the single notification to dismiss it. Make sure the terminal prints Shell Lab 0.1.0-dev17a.
 
 ### Preview checks
 
@@ -177,8 +195,8 @@ Run `./run.sh --app NAME` with any name below. The matching TOML file lives unde
 
 | Name | What to try |
 |---|---|
-| clock | Browse the calendar using the arrows or Left and Right. The simulated date stays at December 16, 2026. Right-click bar time to toggle this view. Left-click still toggles the bar date. |
-| media | Try Previous, Pause, Next and drag the progress slider. Try the long title and missing metadata. Right-click the bar track to toggle the panel. Left-click toggles playback. The simulated track advances only while this panel is open and playing. |
+| clock | Browse the calendar using the arrows or Left and Right. The simulated date stays at December 16, 2026. Left-click bar time to toggle this view. Right-click toggles the bar date. |
+| media | Try Previous, Pause, Next and drag the progress slider. Try the long title and missing metadata. Left-click the bar track to toggle the panel. Right-click toggles playback. The simulated track advances only while this panel is open and playing. |
 | tray | Click the pair of icons on the bar to open this panel. Click or right-click one of its four icons. Choose a simulated command, click away inside the panel or press Escape. Focus loss dismisses the menu. Drag the volume slider and check the bar value. |
 | notifications | Click the persistent sample to close it. |
 | burst | The second of three cards expires after six seconds. Click any card to dismiss it. Replay replaces the stack and resets the timer. Escape when focused or use the playground switch to close. |
@@ -258,11 +276,13 @@ Edit config/bar.toml and save to reload. Keep gap and padding above all tables. 
 - **[widths]** accepts workspaces (each number), media, tray, network, bluetooth, volume, clock and power. Zero or omitted uses Cosmic Text advances plus bracket slots and twice the relevant padding. A value from 1 to 3840 sets the complete button and pointer width in logical pixels. It overrides padding. Narrow non-media targets shrink type to fit, so start near the natural width. If the row exceeds the output, buttons and gaps compress together. The space module takes any slack.
 - **[brackets]** accepts enabled, font, size (6–96), bold and active color. Omit font to follow the bar font and size to follow its size plus two. Keep the height large enough for the font. The shipped reserve_space = false measures brackets only when visible. Set it to true to keep their slots at rest. This setting is independent of top-level reserve_space, which controls desktop work area.
 - **[hover]** applies to every bar button. background falls back to panel, text to the style hover color and brackets to hover text. Optional border draws a one-pixel outline. pressed sets the top of the pressed gradient. Use six or eight hex digits. Explicit hover settings override inherited colors.
-- To check media, click near the right edge of the playing title twice without moving. The paused label centers in the same button. Automatic sizing reserves the wider state. Setting media to a positive width locks both to that width.
+- To check media, right-click near the right edge of the playing title twice without moving. The paused label centers in the same button. Automatic sizing reserves the wider state. Setting media to a positive width locks both to that width.
 
 All eleven view files use logical pixels. width (200–3840) and height (80–2160) set the preferred size. item_width and item_height are capped at 1600 and 800. padding (0–96) is the minimum inset in the design before scaling. gap (0–64) separates items. Content is centered and shrinks proportionally to fit. Extra space stays around the content. Choose a larger surface or smaller items if text is too small. title controls the in-view heading. Each preview accepts `show_close = true` above [style] to restore × independently of title. It defaults to false when omitted and reloads live. Very large fonts can clip.
 
 ### Placement
+
+- `position = "bar"` uses fixed bar edges on the clicked display. See [Bar menus](#bar-menus).
 
 - `position = "window"` gives Hyprland an ordinary xdg toplevel. The compositor controls its actual dimensions and location. The requested size is used at creation when the compositor leaves it unspecified. Live width and height changes request a new buffer size for floating windows. When the compositor reports tiled, maximized, fullscreen or resizing states, its dimensions win. In tiled mode content still scales to fit. The playground always uses this mode.
 - Previews can also use `"center"`, `"top-left"`, `"top-right"`, `"bottom-left"` or `"bottom-right"` for a layer-shell overlay. The compositor chooses the output. Corner placements use margin (0–300). Changing placement between window and overlay recreates the surface while retaining selection. If an overlay covers its switch, enable show_close live to dismiss it. The notification starts at top-right. Without layer-shell, previews fall back to normal windows in playground-only mode.

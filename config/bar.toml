@@ -10,6 +10,8 @@ module_padding = 0
 edge_padding = 10
 # Set false to preserve dev1's overlay behavior.
 reserve_space = true
+# Left-click opens menus. Right-click toggles date or playback. False swaps clock and media clicks.
+left_click_menus = true
 # Title only, excluding artist. 0 uses all available space.
 max_title_chars = 0
 
