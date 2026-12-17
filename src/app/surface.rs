@@ -7,6 +7,7 @@ impl App {
         let wl = g.compositor.as_ref().unwrap().create_surface(q, id);
         let slot = id.saturating_sub(PREVIEW) as usize;
         let (role, width, height) = if id >= PREVIEW
+            && !(slot == 0 && self.window_switcher.is_some())
             && let Some(shell) = g.shell.as_ref()
             && self.config.views[slot].0.position != Position::Window
             && (self.config.views[slot].0.position != Position::Bar
@@ -59,7 +60,13 @@ impl App {
                 top.set_app_id("hyprshell.theme".into());
                 top.set_min_size(660, 501);
             } else {
-                set_identity(&top, &self.config.views[key].0, key, title);
+                set_identity(
+                    &top,
+                    &self.config.views[key].0,
+                    key,
+                    title,
+                    self.window_switcher.is_some(),
+                );
                 top.set_min_size(160, 80);
             }
             (Role::Lab(x, top), w, h)
@@ -349,7 +356,7 @@ impl App {
                             (i, NAMES[i])
                         };
                         let layout = &c.views[i].0;
-                        set_identity(top, layout, i, title);
+                        set_identity(top, layout, i, title, self.window_switcher.is_some());
                         if !s.managed && layout.dimensions() != self.config.views[i].0.dimensions()
                         {
                             (s.width, s.height) = layout.dimensions();

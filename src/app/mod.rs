@@ -150,6 +150,7 @@ struct App {
     model: MockProvider,
     live_workspaces: Option<crate::hyprland::workspaces::Snapshot>,
     workspace_feed: Option<crate::hyprland::workspaces::Feed>,
+    window_switcher: Option<crate::hyprland::windows::Switcher>,
     menu_anchors: [Option<bar_menu::Anchor>; 10],
     pointer_xy: (f32, f32),
     focus: Option<Id>,
@@ -180,7 +181,18 @@ fn surface_kind(id: Id) -> SurfaceKind {
         _ => SurfaceKind::Bar,
     }
 }
-fn set_identity(top: &xdg_toplevel::XdgToplevel, l: &Layout, i: usize, title: &str) {
+fn set_identity(
+    top: &xdg_toplevel::XdgToplevel,
+    l: &Layout,
+    i: usize,
+    title: &str,
+    window_switcher: bool,
+) {
+    if i == 0 && window_switcher {
+        top.set_app_id(crate::hyprland::windows::APP_ID.into());
+        top.set_title("Shell Lab • Window switcher".into());
+        return;
+    }
     top.set_app_id(
         l.app_id
             .clone()

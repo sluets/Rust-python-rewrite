@@ -18,7 +18,21 @@ pub enum Key {
     PageUp,
     PageDown,
     Enter,
+    ControlEnter,
     Escape,
+}
+
+pub(crate) fn window_row_click(
+    action: crate::state::Action,
+    control: bool,
+    shift: bool,
+) -> crate::state::Action {
+    use crate::state::Action;
+    match action {
+        Action::Choose(0, index) if shift => Action::MarkWindow(index),
+        Action::Choose(0, index) if control => Action::MoveWindow(index),
+        _ => action,
+    }
 }
 
 #[derive(Default, Debug)]
@@ -132,7 +146,7 @@ impl Search {
             None => (row < total).then_some(row),
         }
     }
-    pub fn key(&mut self, key: Key, apps: &[(String, String)], rows: usize) {
+    pub fn key(&mut self, key: Key, apps: &[(String, String)], rows: usize, search_detail: bool) {
         let count = self.count(apps.len());
         match key {
             Key::Up => self.cursor.move_by(-1, count, rows),
@@ -151,8 +165,10 @@ impl Search {
                 self.matches = (!needle.is_empty()).then(|| {
                     apps.iter()
                         .enumerate()
-                        .filter_map(|(i, (name, _))| {
-                            name.to_lowercase().contains(&needle).then_some(i)
+                        .filter_map(|(i, (name, detail))| {
+                            (name.to_lowercase().contains(&needle)
+                                || (search_detail && detail.to_lowercase().contains(&needle)))
+                            .then_some(i)
                         })
                         .collect()
                 });

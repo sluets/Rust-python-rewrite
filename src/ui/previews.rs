@@ -10,6 +10,14 @@ impl View<'_> {
         let rows = l.rows.unwrap_or(1) as usize;
         let cols = l.columns.unwrap_or(1) as usize;
         let search = l.search_height.unwrap_or(0) as f32;
+        let move_destination = (i == 0)
+            .then_some(self.model.window_move_destination.as_deref())
+            .flatten();
+        let move_height = if move_destination.is_some() {
+            34. + g
+        } else {
+            0.
+        };
         let art = if l.show_art.unwrap_or(false) {
             b + g
         } else {
@@ -23,7 +31,7 @@ impl View<'_> {
             0.
         };
         let (width, height) = match i {
-            0 => (a, search + rows as f32 * (b + g)),
+            0 => (a, search + rows as f32 * (b + g) + move_height),
             1 => (cols as f32 * (a + g) - g, rows as f32 * (b + g) - g),
             2 => (art + a + if l.show_close { 36. } else { 0. }, b),
             _ => (3. * a + 2. * g, 2. * b + g),
@@ -40,7 +48,11 @@ impl View<'_> {
         if l.title {
             s.label(
                 canvas.rect(0., 0., if l.show_close { width - 48. } else { width }, 40.),
-                NAMES[i],
+                if i == 0 && self.model.window_switcher {
+                    "Window switcher"
+                } else {
+                    NAMES[i]
+                },
                 size * 1.16,
                 fg,
             )
@@ -51,12 +63,22 @@ impl View<'_> {
         let selected = |j| self.model.selected[i] == j;
         match i {
             0 => {
+                let windows = self.model.window_switcher;
                 let field = r(0., 0., if l.show_close { a - 44. } else { a }, search);
                 s.shape(field, panel, panel, radius);
                 let search_state = &self.model.search;
                 let editor = &search_state.editor;
                 if editor.text.is_empty() {
-                    s.label(field, "Search applications…", size, muted);
+                    s.label(
+                        field,
+                        if windows {
+                            "Search open windows…"
+                        } else {
+                            "Search applications…"
+                        },
+                        size,
+                        muted,
+                    );
                 }
                 if search_state.focused || !editor.text.is_empty() {
                     let inset = 12. * unit;
@@ -81,7 +103,13 @@ impl View<'_> {
                         editor.all && search_state.focused,
                     ));
                 }
-                s.begin_clip(r(0., search + g, a, height - search - g));
+                let list_bounds = Rect(0., search + g, a, height - search - g - move_height);
+                s.begin_clip(r(
+                    list_bounds.0,
+                    list_bounds.1,
+                    list_bounds.2,
+                    list_bounds.3,
+                ));
                 let apps = &self.model.apps;
                 let count = search_state.count(apps.len());
                 let first = search_state.cursor.first;
@@ -90,7 +118,15 @@ impl View<'_> {
                 if count == 0 {
                     s.label(
                         r(0., search + g, a, b),
-                        "No matching applications",
+                        if windows {
+                            if apps.is_empty() {
+                                "No open windows"
+                            } else {
+                                "No matching windows"
+                            }
+                        } else {
+                            "No matching applications"
+                        },
                         size,
                         muted,
                     );
@@ -101,12 +137,12 @@ impl View<'_> {
                         list.push(g, Size::Fixed(b), b, (id, &apps[id]));
                     }
                 }
-                for (Rect(_, y, _, _), (j, (app, kind))) in
-                    list.layout(Axis::Column, Rect(0., search + g, a, height - search - g))
-                {
+                for (Rect(_, y, _, _), (j, (app, kind))) in list.layout(Axis::Column, list_bounds) {
                     let row = r(0., y, a, b);
-                    let fill = if selected(j) { panel } else { t.background };
-                    s.button(row, Action::Choose(i, j), self.pointer(), selected(j))
+                    let marked = windows && self.model.marked_windows.contains(&j);
+                    let highlighted = selected(j) || marked;
+                    let fill = if highlighted { panel } else { t.background };
+                    s.button(row, Action::Choose(i, j), self.pointer(), highlighted)
                         .panel(&mut s, t, [fill, fill], radius, 1.5 * unit);
                     let enabled = l
                         .icons
@@ -122,7 +158,7 @@ impl View<'_> {
                         .next()
                         .map(|c| c.to_string())
                         .unwrap_or_default();
-                    if enabled {
+                    if enabled && !windows {
                         s.paint.push(Paint::Image(
                             tile,
                             format!("assets/icons/{kind}.svg"),
@@ -130,19 +166,28 @@ impl View<'_> {
                             Some((letter, size, t.active())),
                         ));
                     } else {
-                        let tint = if selected(j) { t.active() } else { muted };
+                        let tint = if highlighted { t.active() } else { muted };
                         s.shape(tile, tint, tint, 7. * unit);
-                        s.label(tile, &letter, size, t.background);
+                        s.label(tile, if marked { "✓" } else { &letter }, size, t.background);
                     }
+                    let (title_fraction, detail_start, detail_width) = if windows {
+                        (0.73, 0.74, 0.23)
+                    } else {
+                        (0.57, 0.58, 0.4)
+                    };
                     s.paragraph(
-                        r(d + 14., y, a * 0.57 - d - 14., b),
-                        if kind == "Timer" { "Timer" } else { app },
+                        r(d + 14., y, a * title_fraction - d - 14., b),
+                        if !windows && kind == "Timer" {
+                            "Timer"
+                        } else {
+                            app
+                        },
                         size,
                         fg,
                     );
                     s.paragraph(
-                        r(a * 0.58, y, a * 0.4, b),
-                        if kind == "Timer" {
+                        r(a * detail_start, y, a * detail_width, b),
+                        if !windows && kind == "Timer" {
                             "Stopwatch · Alarm"
                         } else {
                             kind
@@ -152,6 +197,38 @@ impl View<'_> {
                     );
                 }
                 s.end_clip();
+                if let Some(destination) = move_destination {
+                    let bounds = r(0., height - 34., a, 34.);
+                    let marks = &self.model.marked_windows;
+                    let action = marks
+                        .first()
+                        .copied()
+                        .or_else(|| search_state.app(search_state.cursor.index, apps.len()))
+                        .map(Action::MoveWindow);
+                    if let Some(action) = action {
+                        s.button(bounds, action, self.pointer(), false).panel(
+                            &mut s,
+                            t,
+                            [panel, panel],
+                            radius,
+                            1.5 * unit,
+                        );
+                    }
+                    let label = if marks.is_empty() {
+                        format!("Move to workspace {destination}  ·  Ctrl+Enter")
+                    } else {
+                        format!(
+                            "Move {} marked to workspace {destination}  ·  Ctrl+Enter",
+                            marks.len()
+                        )
+                    };
+                    s.label(
+                        bounds,
+                        &label,
+                        size * 0.86,
+                        if action.is_some() { fg } else { muted },
+                    );
+                }
             }
             1 => {
                 s.begin_clip(r(0., 0., width, height));

@@ -14,6 +14,12 @@ The [Hyprland IPC reference](https://wiki.hypr.land/ipc/) documents the runtime 
 
 The live bar samples local time on startup and arms a realtime timer for the next minute boundary. The timer descriptor joins the Wayland poll loop, so the clock does not schedule redraws between minute boundaries. If the system time jumps, the timer is canceled and the loop samples the clock again. The bar and calendar share the same reading. When browsing a different month, the selected month stays in place across a clock refresh. The demo keeps its original fixed reading.
 
+## Window switcher
+
+The opt-in window switcher takes a Hyprland client snapshot before opening its xdg window. It reuses the launcher's search and list rendering with title and class filters. Its selections index the same snapshot used to draw the rows. After the picker closes, a second query verifies the selected address and process ID, plus the compositor's stable ID when available. Focus uses a validated hexadecimal address with Hyprland's dispatcher. Title and class data stay in process memory. Neither query runs in the Wayland event loop.
+
+The move actions capture the focused monitor's regular workspace before the picker opens. Marked rows keep their original snapshot indices as filtering changes. Before moving, the switcher checks that the destination still exists on that output and skips selected windows that no longer match their original identity. It verifies each selected window's resulting workspace and reports partial success. It focuses the final confirmed window after the group has been processed.
+
 ## Dev18 implementation and RC2 source organization (live review pending)
 
 Paint::Flow fits text in physical bounds using cached Cosmic Text measurements. Layout breaks long words at grapheme boundaries and limits lines to the available height. Hit regions remain independent of text flow.

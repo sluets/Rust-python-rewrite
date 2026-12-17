@@ -55,6 +55,19 @@ impl App {
         }
     }
     pub(super) fn dispatch(&mut self, action: Action) {
+        if let Some(switcher) = &mut self.window_switcher {
+            match action {
+                Action::Choose(0, index) => {
+                    self.quit |= switcher.select_focus(index);
+                    return;
+                }
+                Action::MoveWindow(index) => {
+                    self.quit |= switcher.select_move(self.model.windows_to_move(index));
+                    return;
+                }
+                _ => (),
+            }
+        }
         if let Some(editor) = self.editor.as_mut() {
             if let Action::Theme(control) = action {
                 self.quit = editor.click(control);
