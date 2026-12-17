@@ -175,6 +175,18 @@ impl App {
                 if let Some(editor) = &self.editor {
                     return editor.scene(size, v.hover, v.pressed, surface.theme(&self.config));
                 }
+                if surface == SurfaceKind::Bar
+                    && let Some(snapshot) = &self.live_workspaces
+                {
+                    let labels = self
+                        .globals
+                        .output_names
+                        .get(&id)
+                        .and_then(|name| snapshot.labels(name));
+                    return v.live_bar(size.0, size.1, labels, |text, size, font, bold| {
+                        renderer.measure(text, size, font, bold)
+                    });
+                }
                 surface.build(&v, size, |text, size, font, bold| {
                     renderer.measure(text, size, font, bold)
                 })

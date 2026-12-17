@@ -60,6 +60,7 @@ handler!(wl_registry, WlRegistry, (), |a, r, e, _id, q| {
                 return;
             }
             if let Some(out) = g.outputs.remove(&name) {
+                g.output_names.remove(&name);
                 a.surfaces.remove(&name);
                 g.closed.remove(&name);
                 if a.focus == Some(name) {
@@ -75,13 +76,25 @@ handler!(wl_registry, WlRegistry, (), |a, r, e, _id, q| {
     }
 });
 handler!(wl_output, WlOutput, Id, |a, _o, e, id, _q| {
-    if let wl_output::Event::Scale { factor } = e
-        && let Some(s) = a.surfaces.get_mut(id)
-        && s.viewport.is_none()
-        && s.wl.version() < 6
-    {
-        s.scale = factor as f32;
-        s.frames.dirty = true;
+    match e {
+        wl_output::Event::Name { name } => {
+            a.globals.output_names.insert(*id, name);
+            if a.live_workspaces.is_some()
+                && let Some(surface) = a.surfaces.get_mut(id)
+            {
+                surface.frames.dirty = true;
+            }
+        }
+        wl_output::Event::Scale { factor } => {
+            if let Some(s) = a.surfaces.get_mut(id)
+                && s.viewport.is_none()
+                && s.wl.version() < 6
+            {
+                s.scale = factor as f32;
+                s.frames.dirty = true;
+            }
+        }
+        _ => {}
     }
 });
 handler!(wl_surface, WlSurface, Id, |a, _o, e, id, _q| {

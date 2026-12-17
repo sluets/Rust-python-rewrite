@@ -1,6 +1,6 @@
 # Dependency and build policy
 
-## RC2 working build (dev18 dependency lock retained)
+## Rev 0.2-dev1
 
 The Rust archive contains the authoritative Cargo.lock and rust-toolchain.toml. Direct versions below come from that lockfile.
 
@@ -16,7 +16,8 @@ The Rust archive contains the authoritative Cargo.lock and rust-toolchain.toml. 
 | Event waiting and file watching | libc 0.2.191 for polling and Linux inotify |
 | Keyboard | Native libxkbcommon.so.0 via src/keyboard.rs on Linux. xkeyboard-config supplies the test layout |
 | Image decoding | image 0.25.8 with PNG, WebP and JPEG only. resvg 0.45.1 for self-contained SVG. Both disable default features |
-| Future decisions | Evaluate serde_json and zbus for later integration |
+| Hyprland workspace snapshots | serde_json pinned to 1.0.145. The lock adds itoa 1.0.19 and ryu 1.0.23. Existing crate versions are unchanged. |
+| Future decisions | Evaluate zbus for D-Bus integrations |
 | Unix sockets | Rust std, no Hyprland wrapper, no socket2 direct requirement |
 | GTK/Qt/Quickshell/Vulkan | Excluded |
 

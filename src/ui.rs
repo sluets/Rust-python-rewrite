@@ -57,7 +57,7 @@ impl SurfaceKind {
             Dismiss(_) | Replay => self == Self::Preview(7),
             Toggle(6) | Close(6) => matches!(self, Self::Bar | Self::Lab),
             Toggle(_) | Close(_) => self == Self::Lab,
-            Workspace(_) | Clock => self == Self::Bar,
+            Workspace(_) | LiveWorkspace(_) | Clock => self == Self::Bar,
             Network | Bluetooth | Volume => false,
         }
     }

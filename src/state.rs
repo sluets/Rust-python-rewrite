@@ -2,6 +2,12 @@
 #![forbid(unsafe_code)]
 use crate::motion::Transition;
 use std::time::Instant;
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum WorkspaceKey {
+    Id(i64),
+    Address(u64),
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Action {
     Theme(crate::editor::Control),
@@ -9,6 +15,7 @@ pub enum Action {
     Time(crate::tools::Tool),
     Tick,
     Workspace(u8),
+    LiveWorkspace(WorkspaceKey),
     Media,
     Network,
     Bluetooth,

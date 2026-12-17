@@ -6,6 +6,41 @@ use std::{
     time::{Duration, Instant},
 };
 use wayland_client::Connection;
+
+/// Wait for compositor events, a GUI request, or a snapshot deadline.
+/// Return false when the GUI end disconnects.
+pub fn wait_workspace_event(
+    events: &impl AsRawFd,
+    gui: &impl AsRawFd,
+    deadline: Option<Instant>,
+) -> io::Result<bool> {
+    let mut fds = [
+        libc::pollfd {
+            fd: events.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        },
+        libc::pollfd {
+            fd: gui.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        },
+    ];
+    let timeout = deadline.map_or(-1, |due| {
+        let millis = due.saturating_duration_since(Instant::now()).as_millis();
+        (millis + 1).min(i32::MAX as u128) as i32
+    });
+    // SAFETY: both descriptors are borrowed for the whole call and fds is
+    // writable storage for exactly the number of supplied pollfd entries.
+    if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, timeout) } < 0 {
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
+    Ok(fds[1].revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) == 0)
+}
+
 pub struct Watch {
     palettes: std::ffi::CString,
     alarm: Option<(i64, File)>,
@@ -76,6 +111,7 @@ impl Watch {
         conn: &Connection,
         repeat: Option<Instant>,
         image_fd: i32,
+        workspace_fd: i32,
         alarm: Option<i64>,
     ) -> Result<bool, Box<dyn std::error::Error>> {
         let Some(guard) = conn.prepare_read() else {
@@ -115,6 +151,11 @@ impl Watch {
             },
             libc::pollfd {
                 fd: image_fd,
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: workspace_fd,
                 events: libc::POLLIN,
                 revents: 0,
             },

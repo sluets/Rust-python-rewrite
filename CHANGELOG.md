@@ -1,5 +1,29 @@
 # Changelog
 
+## Rev 0.2-dev1 workspace clicks · 17 December 2026
+
+Left-clicking a regular workspace in the opt-in live bar now requests focus through Hyprland's Lua dispatcher. The worker checks the clicked output and workspace against its latest snapshot. It uses the compositor's workspace address where available. Active styling follows the workspace event after dispatch. Special workspace indicators and the simulated demo retain their existing behavior.
+
+Rust 1.90.0 formatting, locked all-target checks, strict Clippy, locked release build, and config validation passed. Four focused workspace tests passed, including named address decoding, escaped dispatcher arguments, fragmented events and live hit targets. All five bar menu tests also passed. The full suite was not rerun.
+
+On Hyprland 0.57.2 and Intel UHD, repeated bar clicks between workspaces 1 and 2 returned accepted focus replies, changed the active workspace, and rendered the new bar state. Named workspace selectors were tested in code. Named workspace clicks and switching across multiple outputs were not tested live. The user confirmed regular workspace clicks looked good and deferred special-workspace controls and music-player placement.
+
+## Rev 0.2-dev1 live workspace bar · 17 December 2026
+
+The opt-in `--app live-bar` reads Hyprland monitor and workspace snapshots with pinned serde_json and updates per-output labels from workspace and monitor events. It highlights the active workspace. Live labels have no click dispatch, and other modules still use demo data. Existing `--app bar` and `--demo` paths continue to show simulated workspaces.
+
+**Build and simulated checks** — Rust 1.90.0 formatting, locked all-target check, strict Clippy, locked release build, and configuration validation passed. Three focused tests passed for decoding signed and named workspace IDs, fragmented event lines, and rendering active labels without mock hit targets. The decoding test covers the missing ID in an inactive special-workspace record found in the live JSON. The full suite was not rerun.
+
+**Live Intel** — The isolated layer-shell bar rendered on HDMI-A-1 with Mesa Intel UHD, GLES 3.2. Trace showed active workspace updates and bar frame submissions as workspaces 1 through 5 became active. New workspace labels appeared as Hyprland created them. The user confirmed the live workspace bar appeared to work correctly on this setup. Multi-output behavior, hotplug, and reconnection remain unverified on hardware.
+
+## Rev 0.2-dev1 · 17 December 2026
+
+The user approved the RC2 GUI as Rev 0.1 and requested functional integration. Rev 0.2-dev1 adds opt-in monitor and workspace snapshots through the native Hyprland command socket. The commands return Hyprland's JSON and exit before opening Wayland surfaces. The graphical demo still uses its fixtures. No crate versions changed.
+
+Formatting, locked all-target checks, strict Clippy, locked release build and configuration validation passed on Rust 1.90.0. Three isolated transport tests passed using Unix socket pairs outside the sandbox, which blocked socket timeouts. The tests cover both request paths, empty snapshots, signed workspace data, response limits, and invalid instance paths.
+
+On the Intel Hyprland session, the debug build returned one monitor and two workspaces. Selected fields matched separate read-only `hyprctl -j` queries. Both release commands through run.sh returned the same entry counts. This checks native IPC rather than graphical workspace integration. Next add typed decoding and event handling for an opt-in bar.
+
 ## RC2 standalone playground compositor capture · 17 December 2026
 
 Restarted the traced standalone playground and captured the same focused 731×685 window region in Hyprland at baseline, after Square, and after Alpha. The compositor captures show the left sample changing from a square labeled Square to a circle labeled Circle. The middle sample visibly dimmed and changed from Alpha 90% to Alpha 15%. The settled state passed on this standalone run. The user clarified that they expected the controls to change the whole playground. The controls intentionally change only their own sample cards. No full-demo failure is confirmed. Captures are retained locally outside the source archive.
