@@ -30,7 +30,7 @@ Desktop entry icon names resolve through XDG icon directories, theme inheritance
 
 Each client snapshot includes workspace metadata for every row. The window switcher and application launcher identify their own mapped windows by process and app ID to derive the move destination, including after either picker has moved to a different workspace. They read the destination when a move is requested and while the surface is still mapped. The application launcher resolves its desktop entry to the same window it would normally focus. After the picker closes, both modes use the same move path to check that the workspace still exists, revalidate client identities, confirm the resulting workspace, and focus the final confirmed window.
 
-## Dev18 implementation and RC2 source organization (live review pending)
+## GUI implementation and RC2 source organization
 
 Paint::Flow fits text in physical bounds using cached Cosmic Text measurements. Layout breaks long words at grapheme boundaries and limits lines to the available height. Hit regions remain independent of text flow.
 
@@ -86,7 +86,7 @@ These are foundations. Scenes are rebuilt when dirty. Per-surface keyboard focus
 ## Runtime ownership
 Prefer one resident process/event loop and shared caches, with independent app surfaces and selectable demo views. Keep expensive image decoding off the GUI thread; bounded thumbnail cache, no unbounded queue. Only render dirty surfaces or active animations; frame timing and debug bounds available. Remove resources for closed surfaces and disconnected outputs. Keep the loop responsive with zero outputs. Use normal floating windows or layer surfaces as appropriate; Hyprland owns compositor effects via optional separate Lua rules, not client-emulated effects.
 
-## Later native Hyprland integration (not Rev 0.1)
+## Hyprland IPC design and follow-up
 Use std::os::unix::net::{UnixStream, UnixListener}. Resolve $XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE; .socket.sock for requests, .socket2.sock for event stream. Verify protocol and Lua dispatch syntax against installed version before implementation. No Hyprland wrapper crates. Buffer complete event lines, tolerate unknown events/JSON fields, reconnect with bounded backoff, resnapshot, coalesce bursts, reject stale responses and keep last valid state on error. Distinguish successful empty outputs from failed queries. Keep blocking I/O off GUI loop. Shared service handles workspace switching and existing-window move/focus. Own a separate shell-control socket with GUI-loop ping; use isolated test sockets. D-Bus implementation candidate zbus; no real bus registration in Rev 0.1.
 
 ## Open technical items

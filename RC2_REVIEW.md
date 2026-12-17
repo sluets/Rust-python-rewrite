@@ -1,5 +1,7 @@
 # RC2 review and verification handoff
-17 December 2026 · automated checks passed · dev18 is the fallback
+17 December 2026 · automated checks passed · RC2 approved as the Rev 0.1 GUI baseline
+
+The gate procedures below are the RC2 review plan. The [signed-off checklist](REV_0.1_CHECKLIST.md) records Intel results and the user's decision to defer AMD verification. RC2 is the Rev 0.2 rollback baseline. Dev18 was the fallback during RC2 preparation.
 
 ## Source organization
 
@@ -43,4 +45,4 @@ Run the same candidate and scenario on both systems. Record real GPU/driver, Way
 Use the recorded PID from a separate terminal for the existing Python diagnostic: `python shell-soak.py PID` from the project packet. The sampler is diagnostic only; it does not drive shell actions. Note RSS/PSS, CPU, frame diagnostics and available GPU/memory counters. Compare stable idle with repeated open/close and scrolling workloads; log overnight separately. Run with debug overlays off for measurements. On the dual-monitor desktop, test menu placement and switching outputs, hotplug/reconnect, reservation, fractional scaling, zero outputs and wake/sleep per living checklist. Preserve any failure log locally; do not assume a visual pass proves a performance pass.
 
 ## Next step
-Record live results on both systems and keep dev18 available for rollback. Rev 0.1 remains open until explicit sign-off.
+Use the remaining checks for regression coverage and matched AMD measurements when available. Record new results against the build tested.

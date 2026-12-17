@@ -1,6 +1,6 @@
 # Shell Lab · Rev 0.2-dev9
 
-Native GUI experiment for Arch Linux and Hyprland. The opt-in live bar uses live workspaces and your local time. The graphical demo can run alongside the Python shell. Two reserving bars can stack.
+Native GUI experiment for Arch Linux and Hyprland. The opt-in live bar uses live workspaces and your local time. Its media controls still use simulated playback. The graphical demo can run alongside the Python shell. Two reserving bars can stack.
 
 WiFi, BT and volume show hover and press feedback only. Their future targets are nmtui, Blueman and pavucontrol.
 
@@ -204,7 +204,7 @@ No Hyprland rules are required. Keep the previous folder for rollback. Your elev
 
 ### Optional diagnostics
 
-For overnight monitoring run `./run.sh --demo --debug-memory 2>&1 | tee rc2.log`. Add `env SHELL_LAB_TRACE=1` before ./run.sh for frame and ping details. Memory lines include Unix seconds, monotonic elapsed seconds and resident KiB from /proc/self/status at startup, roughly every minute and on normal window close. The timer wakes the event loop without scheduling a redraw. A stalled or suspended loop can leave gaps. Ctrl+C can skip the final sample.
+For overnight monitoring run `./run.sh --demo --debug-memory 2>&1 | tee demo-memory.log`. Add `env SHELL_LAB_TRACE=1` before `./run.sh` for frame and ping details. Memory lines include Unix seconds, monotonic elapsed seconds and resident KiB from `/proc/self/status` at startup, roughly every minute and on normal window close. The timer wakes the event loop without scheduling a redraw. A stalled or suspended loop can leave gaps. Ctrl+C can skip the final sample.
 
 ```sh
 ./run.sh --demo --scenario animation --debug-render
@@ -224,11 +224,11 @@ Combine the flags or omit them all. Layout outlines paint bounds in cyan. Input 
 | wallpaper | Open the 72-image gallery. Page through it to exceed the 64-slot cache |
 | animation | Start Motion and open Burst. The motion run stops automatically |
 
-An explicit --app restricts which view opens. Scenarios select simulated startup data. Gallery scrolling, dismissal and workspace changes are manual tests. The shell never changes your actual workspace or outputs.
+An explicit `--app` restricts which view opens. Scenarios select simulated startup data. Gallery scrolling, dismissal and workspace changes are manual tests. The demo leaves compositor workspaces and outputs alone.
 
 ### Regression checks
 
-The dev8a laptop retest did not repeat the unresponsive warning. The desktop handled disabling one of two displays without duplicate bars. Repeat both checks on RC2. If a stall returns, capture a short trace with `env SHELL_LAB_TRACE=1 ./run.sh --demo 2>&1 | tee rc2.log`. Try Media playing and paused, with and without Burst. Return to the workspace and verify repaint. Share relevant lines around any warning. See REV_0.1_CHECKLIST.md and FEATURES.md for evidence and outstanding checks.
+The dev8a laptop retest did not repeat the unresponsive warning. The desktop handled disabling one of two displays without duplicate bars. Repeat both checks on the current build. If a stall returns, run `env SHELL_LAB_TRACE=1 ./run.sh --demo` and capture the relevant lines around the warning. Try Media playing and paused, with and without Burst. Return to the workspace and verify repaint. See [the Rev 0.1 checklist](REV_0.1_CHECKLIST.md) and [verification ledger](FEATURES.md) for evidence and outstanding checks.
 
 ## Dependencies
 
@@ -238,7 +238,7 @@ Cargo.lock is authoritative. The system backend of wayland-client 0.31.15 suppli
 
 ## Try the GUI
 
-The eight switches open previews. You can also use PWR on the bar. The launcher opens either internal utility or logs a simulated external choice. Wallpaper thumbnails come from bundled samples and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. Click the single notification to dismiss it. Make sure the terminal prints Shell Lab 0.1.0-rc2.
+The eight switches open previews. You can also use PWR on the bar. The demo launcher opens either internal utility or logs a simulated external choice. Wallpaper thumbnails come from bundled samples and power actions are simulated. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. Click the single notification to dismiss it. The current build prints `Shell Lab 0.2.0-dev9`.
 
 ### Preview checks
 
@@ -350,11 +350,11 @@ src/app/wayland.rs handles registry and protocol dispatch; src/app/surface.rs ow
 
 src/ui.rs routes read-only snapshots to the views in src/ui/. The mock provider owns the data and handles actions. Shared widgets produce paint commands and hit regions. A flexible row arranges bar modules. The playground scales a three-card layout to the window. src/render.rs batches triangles and clips glyph quads to widget boundaries. A 128-entry shaping cache and one 1024×1024 RGBA8 glyph atlas serve all windows. On atlas exhaustion, pending geometry is submitted before reuse. Coverage and color glyphs share storage with separate shader paths. GLSL uses premultiplied alpha, distance-based edges and vertical gradients.
 
-Unsafe calls are confined to egl.rs, render.rs, events.rs, keyboard.rs and images.rs. All EGL/GL operations are single-threaded. The connection outlives the display, each native window retains its display, and the shared context is current before drawing. Eviction deletes image textures while the context is current. A fatal EGL error stops the demo. Known software renderers are rejected by name unless explicitly allowed. Check the reported driver yourself.
+Production unsafe code is confined to the graphics and platform boundaries in `src/egl.rs`, `src/render.rs`, `src/events.rs`, `src/keyboard.rs`, `src/images.rs` and `src/desktop/gio.rs`. All EGL/GL operations are single-threaded. The connection outlives the display, each native window retains its display, and the shared context is current before drawing. Eviction deletes image textures while the context is current. A fatal EGL error stops the demo. Known software renderers are rejected by name unless explicitly allowed. Check the reported driver yourself.
 
 ## Validation and limitations
 
-The locked release built on Debian x86_64 with Rust 1.90.0. ldd confirmed libwayland-client, libwayland-egl and libEGL. 71 unit tests and one explicit offscreen test passed. See FEATURES.md and docs/captures for actual Mesa llvmpipe GLES 3.2 output with fallback fonts. The build environment had no target GPU or live Hyprland session. Unit tests check configuration, hit regions and close actions. Offscreen readback checks both sample changes using deterministic fixtures in tests/defaults. Verify compositor events, redraw, closing, scaling and reservation on Arch.
+Rev 0.2-dev9 passed formatting, locked all-target checks, strict Clippy, a locked release build, configuration validation and 21 focused tests on Rust 1.90.0. Both launcher move shortcuts were verified on Intel Hyprland. The 93 ordinary release tests and separate Mesa surfaceless GLES test are recorded for the RC2 baseline. See [the verification ledger](FEATURES.md) for results by build and [the RC2 checklist](REV_0.1_CHECKLIST.md) for remaining hardware coverage.
 
 1. Start on the Intel laptop first. Confirm Intel graphics in stderr, crisp small text, aligned clicks, idle CPU and smooth radius transitions. Check the display at native scale and your usual fractional setting.
 2. Repeat on the Radeon desktop. Inspect `hyprctl layers` for exactly one hyprshell-bar per enabled monitor. Confirm tiled windows stop below the bar. Toggle reserve_space to compare the work area. Change the module order and height live.

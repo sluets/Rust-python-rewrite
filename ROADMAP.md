@@ -34,7 +34,8 @@
 - [x] Rev 0.2-dev8 — add slash shortcuts, recent websites, and built-in Shell Lab apps.
 - [x] Rev 0.2-dev9 — Ctrl+Enter and Ctrl+click in the application launcher move the matching window to the launcher's current workspace.
 - Special-workspace controls and music-player placement are deferred until the user chooses how to set them up.
-- [ ] Integrate media, notifications, tray, launcher parity, wallpaper, power and confirmed utilities separately. Retain mock mode.
+- [ ] Integrate MPRIS track information and playback controls in the opt-in live bar. Work is paused until the home desktop is available. The first private D-Bus fixture is the likely source of the runaway subprocesses. Its `inspect.py` shadowed Python's standard library module. Use a fresh, bounded fixture when resuming.
+- [ ] Integrate notifications, tray, remaining launcher parity, wallpaper, power and confirmed utilities separately. Retain mock mode.
 - [ ] Before production cutover — matched benchmarks, regression ledger, overnight zero-output and stress tests, rollback rehearsal and optional startup integration.
 
-The old Rev 1–8 order is superseded. Keep historical functional requirements in FEATURES.md and KNOWN_ISSUES_AND_FIXES.md.
+The old Rev 1–8 order is superseded. See the [verification ledger](FEATURES.md) and [historical issues](docs/rev0b/KNOWN_ISSUES_AND_FIXES.md) for prior requirements and evidence.
