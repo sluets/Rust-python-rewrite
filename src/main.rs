@@ -1,3 +1,4 @@
+mod bar_menu;
 mod config;
 mod editor;
 mod egl;
@@ -96,7 +97,18 @@ impl Drop for Surface {
         self.wl.destroy();
     }
 }
-fn overlay_geometry(surface: &layer::ZwlrLayerSurfaceV1, l: &Layout) {
+fn overlay_geometry(
+    surface: &layer::ZwlrLayerSurfaceV1,
+    l: &Layout,
+    placement: Option<bar_menu::Placement>,
+) {
+    if let Some(p) = placement {
+        surface.set_anchor(layer::Anchor::Top | layer::Anchor::Left);
+        surface.set_margin(p.top, 0, 0, p.left);
+        surface.set_size(p.width, l.height);
+        surface.set_exclusive_zone(0);
+        return;
+    }
     use layer::Anchor as A;
     let anchor = match l.position {
         Position::TopLeft => A::Top | A::Left,
@@ -107,7 +119,12 @@ fn overlay_geometry(surface: &layer::ZwlrLayerSurfaceV1, l: &Layout) {
     };
     let m = l.margin as i32;
     surface.set_anchor(anchor);
-    surface.set_margin(m, m, m, m);
+    surface.set_margin(
+        m + l.y_offset,
+        m - l.x_offset,
+        m - l.y_offset,
+        m + l.x_offset,
+    );
     surface.set_size(l.width, l.height);
     surface.set_exclusive_zone(0);
 }
@@ -138,6 +155,7 @@ struct App {
     renderer: Option<render::Renderer>,
     config: Config,
     model: MockProvider,
+    menu_anchors: [Option<bar_menu::Anchor>; 10],
     pointer_xy: (f32, f32),
     focus: Option<Id>,
     keyboard_focus: Option<Id>,
@@ -171,15 +189,19 @@ impl App {
     fn create(&mut self, id: Id, q: &Q) {
         let g = &self.globals;
         let wl = g.compositor.as_ref().unwrap().create_surface(q, id);
+        let slot = id.saturating_sub(PREVIEW) as usize;
         let (role, width, height) = if id >= PREVIEW
             && let Some(shell) = g.shell.as_ref()
-            && self.config.views[(id - PREVIEW) as usize].0.position != Position::Window
+            && self.config.views[slot].0.position != Position::Window
+            && (self.config.views[slot].0.position != Position::Bar
+                || self.menu_anchors[slot].is_some())
         {
-            let index = (id - PREVIEW) as usize;
+            let index = slot;
             let layout = &self.config.views[index].0;
+            let anchor = self.menu_anchors[index];
             let b = shell.get_layer_surface(
                 &wl,
-                None,
+                anchor.and_then(|v| g.outputs.get(&v.output)),
                 layers::Layer::Overlay,
                 layout
                     .namespace
@@ -188,7 +210,11 @@ impl App {
                 q,
                 id,
             );
-            overlay_geometry(&b, layout);
+            overlay_geometry(
+                &b,
+                layout,
+                anchor.map(|a| a.placement(&self.config.bar, layout)),
+            );
             if index != 2 && b.version() >= 4 {
                 b.set_keyboard_interactivity(layer::KeyboardInteractivity::OnDemand);
             }
@@ -293,6 +319,7 @@ impl App {
                 self.create(id, q)
             }
         }
+        let mut moved = [false; 10];
         for (&id, s) in &mut self.surfaces {
             if !s.ready || !s.frames.drawable() || s.width <= 0 || s.height <= 0 {
                 continue;
@@ -354,6 +381,21 @@ impl App {
                 };
                 s.scene = build(updated);
             }
+            if matches!(surface, SurfaceKind::Bar) {
+                for (index, slot) in self.menu_anchors.iter_mut().enumerate() {
+                    if let Some(old) = *slot
+                        && old.output == id
+                        && let Some(anchor) =
+                            bar_menu::Anchor::read(id, index, &s.scene, s.width, s.height)
+                        && old != anchor
+                    {
+                        let layout = &self.config.views[index].0;
+                        moved[index] = old.placement(&self.config.bar, layout)
+                            != anchor.placement(&self.config.bar, layout);
+                        *slot = Some(anchor);
+                    }
+                }
+            }
             let theme = surface.theme(&self.config);
             if self.keyboard_focus == Some(id)
                 && let Some(target) = s.nav
@@ -403,6 +445,22 @@ impl App {
                     surface_name(id),
                     swap_start.elapsed()
                 );
+            }
+        }
+        // Only commit new margins when the measured position changes.
+        for (index, changed) in moved.into_iter().enumerate() {
+            if changed
+                && let Some(anchor) = self.menu_anchors[index]
+                && let Some(s) = self.surfaces.get(&(PREVIEW + index as u32))
+                && let Role::Overlay(layer) = &s.role
+            {
+                let layout = &self.config.views[index].0;
+                overlay_geometry(
+                    layer,
+                    layout,
+                    Some(anchor.placement(&self.config.bar, layout)),
+                );
+                s.wl.commit();
             }
         }
     }
@@ -606,6 +664,43 @@ impl App {
             }
         }
     }
+    fn bar_click(&mut self, button: Action, right: bool) {
+        let Some(action) = bar_menu::click(button, right, self.config.bar.left_click_menus) else {
+            return;
+        };
+        if let Action::Toggle(index @ 4..=6) = action
+            && self.config.views[index].0.position == Position::Bar
+            && let Some(output) = self.focus
+            && let Some(bar) = self.surfaces.get(&output)
+            && let Some(anchor) =
+                bar_menu::Anchor::read(output, index, &bar.scene, bar.width, bar.height)
+        {
+            // An existing layer cannot be moved between outputs. Recreate it there.
+            if self.model.snapshot().open[index]
+                && self.menu_anchors[index].is_none_or(|old| old.output != output)
+            {
+                self.close_preview(PREVIEW + index as u32);
+            }
+            if !self.model.snapshot().open[index] {
+                self.menu_anchors[index] = Some(anchor);
+                if self.debug.input {
+                    eprintln!(
+                        "{} output={output} {:?}",
+                        FILES[index],
+                        anchor.placement(&self.config.bar, &self.config.views[index].0)
+                    );
+                }
+            }
+        }
+        self.dispatch(action);
+    }
+    fn close_output_menus(&mut self, output: Id) {
+        for index in 4..=6 {
+            if self.menu_anchors[index].is_some_and(|a| a.output == output) {
+                self.close_preview(PREVIEW + index as u32);
+            }
+        }
+    }
     fn close_preview(&mut self, id: Id) {
         self.dispatch(Action::Close((id - PREVIEW) as usize));
         self.surfaces.remove(&id);
@@ -666,6 +761,11 @@ impl App {
             self.set_keyboard_focus(None);
         }
         let now = self.model.snapshot();
+        for index in 4..=6 {
+            if !now.open[index] {
+                self.menu_anchors[index] = None;
+            }
+        }
         let timer_changed = old_timer != now.timer.bar_state();
         let notice_changed = old_notice != now.timer_notice;
         for (&id, s) in &mut self.surfaces {
@@ -693,7 +793,13 @@ impl App {
                 // Role changes require a fresh wl_surface. Keep the mock model alive.
                 if self.globals.shell.is_some() {
                     for index in 0..10 {
-                        if c.views[index].0.namespace != self.config.views[index].0.namespace
+                        let bar_changed = (c.views[index].0.position == Position::Bar)
+                            != (self.config.views[index].0.position == Position::Bar);
+                        if bar_changed {
+                            self.menu_anchors[index] = None;
+                        }
+                        if bar_changed
+                            || c.views[index].0.namespace != self.config.views[index].0.namespace
                             || (c.views[index].0.position == Position::Window)
                                 != (self.config.views[index].0.position == Position::Window)
                         {
@@ -733,7 +839,13 @@ impl App {
                         }
                     }
                     if let Role::Overlay(layer) = &s.role {
-                        overlay_geometry(layer, &c.views[(id - PREVIEW) as usize].0);
+                        let index = (id - PREVIEW) as usize;
+                        let layout = &c.views[index].0;
+                        overlay_geometry(
+                            layer,
+                            layout,
+                            self.menu_anchors[index].map(|v| v.placement(&c.bar, layout)),
+                        );
                         s.wl.commit();
                     }
                     if let Role::Bar(b) = &s.role
@@ -890,6 +1002,7 @@ handler!(wl_registry, WlRegistry, (), |a, r, e, _id, q| {
                 if out.version() >= 3 {
                     out.release()
                 }
+                a.close_output_menus(name);
             }
         }
         _ => (),
@@ -1026,6 +1139,7 @@ handler!(layer, ZwlrLayerSurfaceV1, Id, |a, o, e, id, _q| {
             }
             a.surfaces.remove(id);
             a.globals.closed.insert(*id);
+            a.close_output_menus(*id);
             if a.focus == Some(*id) {
                 a.focus = None
             }
@@ -1171,14 +1285,12 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
             && a.focus
                 .is_some_and(|id| matches!(surface_kind(id), SurfaceKind::Bar)) =>
         {
-            match a
+            if let Some(action) = a
                 .focus
                 .and_then(|id| a.surfaces.get(&id))
                 .and_then(|s| s.hover)
             {
-                Some(Action::Media) => a.dispatch(Action::Toggle(5)),
-                Some(Action::Clock) => a.dispatch(Action::Toggle(4)),
-                _ => (),
+                a.bar_click(action, true)
             }
         }
         wl_pointer::Event::Button {
@@ -1220,7 +1332,11 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
                 } else if let Some(action) = s.pressed.take()
                     && Some(action) == s.hover
                 {
-                    a.dispatch(action);
+                    if matches!(s.role, Role::Bar(_)) {
+                        a.bar_click(action, false)
+                    } else {
+                        a.dispatch(action);
+                    }
                 }
             }
         }
@@ -1315,6 +1431,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         config,
         model,
         debug,
+        menu_anchors: [None; 10],
         pointer_xy: (0., 0.),
         focus: None,
         keyboard_focus: None,

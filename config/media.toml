@@ -1,6 +1,10 @@
 width = 460
 height = 224
-position = "window"
+# Fixed at the left bar edge on the clicked monitor. Use "window" for an xdg window.
+position = "bar"
+x_offset = 0  # positive moves right, negative moves left
+y_offset = 6  # gap below the bar in logical pixels
+# Used for fixed corner positions only
 margin = 20
 padding = 16
 gap = 8

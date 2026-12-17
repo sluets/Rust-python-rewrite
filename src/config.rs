@@ -95,6 +95,8 @@ pub struct Bar {
     pub edge_padding: u32,
     #[serde(default)]
     pub reserve_space: bool,
+    #[serde(default = "default_left_click_menus")]
+    pub left_click_menus: bool,
     #[serde(default)]
     pub limits: std::collections::HashMap<Module, [u32; 2]>,
     #[serde(default)]
@@ -146,6 +148,9 @@ pub struct BarHover {
     #[serde(default, deserialize_with = "optional_color")]
     pub pressed: Option<Color>,
 }
+fn default_left_click_menus() -> bool {
+    true
+}
 fn edge() -> u32 {
     10
 }
@@ -165,6 +170,7 @@ pub const FILES: [&str; 11] = [
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "kebab-case")]
 pub enum Position {
+    Bar,
     Window,
     Center,
     TopLeft,
@@ -216,6 +222,10 @@ pub struct Layout {
     #[serde(default)]
     pub show_close: bool,
     pub position: Position,
+    #[serde(default)]
+    pub x_offset: i32,
+    #[serde(default)]
+    pub y_offset: i32,
     pub margin: u32,
     pub item_width: u32,
     pub item_height: u32,
@@ -243,6 +253,13 @@ impl Layout {
         (self.width as i32, self.height as i32)
     }
     fn validate(&self, i: usize) -> Result<(), String> {
+        if self.position == Position::Bar && !(4..=6).contains(&i) {
+            return Err("position = bar requires clock, media or tray".into());
+        }
+        if !(-16384..=16384).contains(&self.x_offset) || !(-16384..=16384).contains(&self.y_offset)
+        {
+            return Err("offset outside -16384..16384 logical pixels".into());
+        }
         let valid = match i {
             0 => matches!(self.rows, Some(1..=6)) && matches!(self.search_height, Some(24..=120)),
             1 => matches!(self.columns, Some(1..=8)) && matches!(self.rows, Some(1..=6)),
