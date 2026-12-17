@@ -15,6 +15,33 @@ use std::{
 
 const RESPONSE_LIMIT: usize = 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(2);
+const MAX_EVENT: usize = 16 * 1024;
+
+/// Socket2 delivers a byte stream. Discard incomplete oversized lines before
+/// matching event names so refresh listeners cannot grow without bound.
+#[derive(Default)]
+struct EventLines {
+    line: Vec<u8>,
+    overflow: bool,
+}
+
+impl EventLines {
+    fn push(&mut self, bytes: &[u8], relevant_event: impl Fn(&[u8]) -> bool) -> bool {
+        let mut relevant = false;
+        for &byte in bytes {
+            if byte == b'\n' {
+                relevant |= !self.overflow && relevant_event(&self.line);
+                self.line.clear();
+                self.overflow = false;
+            } else if self.line.len() == MAX_EVENT {
+                self.overflow = true;
+            } else if !self.overflow {
+                self.line.push(byte);
+            }
+        }
+        relevant
+    }
+}
 
 fn lua_string_value(value: &str) -> String {
     let mut escaped = String::new();

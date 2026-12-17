@@ -1,4 +1,4 @@
-# Shell Lab · Rev 0.2-dev4
+# Shell Lab · Rev 0.2-dev5
 
 Native GUI experiment for Arch Linux and Hyprland. The opt-in live bar uses live workspaces and your local time. The graphical demo can run alongside the Python shell. Two reserving bars can stack.
 
@@ -25,11 +25,11 @@ The live clock shows local time and updates at each minute boundary. Left-click 
 
 ## Window switcher
 
-`./run.sh --app windows` opens a searchable list of focusable windows from Hyprland. Type part of a window title or application class, then select a row with the mouse or arrow keys and Enter. Escape dismisses the list. The switcher reads the window list at launch, so reopen it to see newly opened windows. It checks that the selected window still exists before requesting focus.
+`./run.sh --app windows` opens a searchable list of focusable windows from Hyprland. Each row shows its workspace and application class beside the title. Type part of a title, class, or workspace label, then select a row with the mouse or arrow keys and Enter. Escape dismisses the list. Open rows keep their order, and search and marks follow the same windows as the list changes. The switcher checks that a selected window still exists before requesting focus or moving it.
 
 Enter and a row click focus the existing window on its workspace. **Shift+click** marks or unmarks a row. **Ctrl+click**, **Ctrl+Enter**, and **Move to workspace** move the marked group. If nothing is marked, Ctrl+click moves the clicked row and the other two actions move the highlighted row. Marks survive search changes until you close the picker.
 
-Moves target the regular workspace where the picker opened. The button shows the destination and the number of marked windows. The switcher focuses the last confirmed window after the move. Launching installed applications remains separate work, and the demo launcher keeps its sample app list.
+Moves target the regular workspace the picker is currently on. If you send the picker to another workspace, the Move button updates to that destination. The switcher rechecks its location before closing and focuses the last confirmed window after the move. Launching installed applications remains separate work, and the demo launcher keeps its sample app list.
 
 ## Rev 0.1 baseline
 

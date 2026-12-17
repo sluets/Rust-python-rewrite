@@ -171,7 +171,7 @@ impl View<'_> {
                         s.label(tile, if marked { "✓" } else { &letter }, size, t.background);
                     }
                     let (title_fraction, detail_start, detail_width) = if windows {
-                        (0.73, 0.74, 0.23)
+                        (0.67, 0.68, 0.29)
                     } else {
                         (0.57, 0.58, 0.4)
                     };
@@ -185,16 +185,31 @@ impl View<'_> {
                         size,
                         fg,
                     );
-                    s.paragraph(
-                        r(a * detail_start, y, a * detail_width, b),
-                        if !windows && kind == "Timer" {
-                            "Stopwatch · Alarm"
-                        } else {
-                            kind
-                        },
-                        size * 0.84,
-                        muted,
-                    );
+                    if windows && let Some((workspace, class)) = kind.split_once('\n') {
+                        s.paragraph(
+                            r(a * detail_start, y, a * detail_width, b * 0.5),
+                            workspace,
+                            size * 0.84,
+                            fg,
+                        );
+                        s.paragraph(
+                            r(a * detail_start, y + b * 0.5, a * detail_width, b * 0.5),
+                            class,
+                            size * 0.77,
+                            muted,
+                        );
+                    } else {
+                        s.paragraph(
+                            r(a * detail_start, y, a * detail_width, b),
+                            if kind == "Timer" {
+                                "Stopwatch · Alarm"
+                            } else {
+                                kind
+                            },
+                            size * 0.84,
+                            muted,
+                        );
+                    }
                 }
                 s.end_clip();
                 if let Some(destination) = move_destination {

@@ -1,12 +1,28 @@
 # Changelog
 
+## Rev 0.2-dev5 picker workspace and row labels · 17 December 2026
+
+The move destination now follows the window switcher's own Hyprland client record as the picker is sent between workspaces. At move activation, the switcher rereads its location before closing. Each result shows its workspace and application class beside its title, so duplicate titles can be distinguished. Special workspace destinations remain disabled.
+
+**Build and simulated checks** — Rust 1.90.0 formatting, locked all-target check, strict Clippy, locked release build, and config validation passed. Thirteen focused tests passed, including picker identity, duplicate Kitty title with separate rendered workspace labels, preserved marks after a refresh, and the GUI baseline. No full-suite run or dependency changes.
+
+**Live Intel** — A dedicated picker opened on workspace 1. Sending only that picker to workspaces 2 and 3 with follow disabled updated its reported destination from 1 to 2 to 3. Each update matched a fresh Hyprland client query. The test stopped only its dedicated picker. Group relocation after moving the picker was not rerun live in this pass. The user confirmed the updated behavior looked correct on their setup.
+
+## Rev 0.2-dev5 live window list updates · 17 December 2026
+
+The open picker now follows Hyprland client events. It keeps surviving rows in order, preserves the search text and marks by window identity, and clears a pending click if a row changes under the pointer. New windows appear without reopening the picker. Closing a window removes its mark. The picker freezes its list after a focus or move action has been selected.
+
+**Build and simulated checks** — Rust 1.90.0 formatting, locked all-target check, strict Clippy, locked release build, and configuration validation passed. Twelve focused tests passed, covering event framing, row reconciliation and ID reuse, selection and mark preservation, existing window moves, workspace parsing, and GUI baseline targets. The full suite was not rerun. No dependencies changed.
+
+**Live Intel** — Opened the dev5 picker with three windows. Starting a dedicated Shell Lab probe raised the displayed list to four, changing its title triggered another four-row refresh, and stopping the probe returned the list to three without reopening the picker. The picker rendered new frames after the updates. The test stopped its two Shell Lab processes only. Reconnect behavior was not exercised live.
+
 ## Rev 0.2-dev4 modifier clicks and group moves · 17 December 2026
 
 Shift+click toggles individual window marks. Marks survive search changes, and the footer shows the number marked. Ctrl+click, Ctrl+Enter and the Move button act on the same marked group. With no marks, Ctrl+click moves the clicked row and Ctrl+Enter or the button moves the highlighted row. Plain clicks still focus the chosen window on its existing workspace.
 
 **Build and simulated checks** — Formatting, locked all-target check, strict Clippy, locked release build, and config validation passed on Rust 1.90.0. Twenty focused tests passed, including modifier routing, marks across search changes, destination validation, and demo GUI regression checks.
 
-**Live Intel** — A single Ctrl+click moved one window. In the corrected group build, Shift+click marked three windows on workspace 2 and toggled an additional row on and off. A group action from the picker on workspace 1 moved all three marked windows. Hyprland readback confirmed all three arrived with zero failures, and the picker exited successfully.
+**Live Intel** — A single Ctrl+click moved one window. In the corrected group build, Shift+click marked three windows on workspace 2 and toggled an additional row on and off. A group action from the picker on workspace 1 moved all three marked windows. Hyprland readback confirmed all three arrived with zero failures, and the picker exited successfully. The user confirmed the move behaved as expected.
 
 ## Rev 0.2-dev4 move a selected window · 17 December 2026
 

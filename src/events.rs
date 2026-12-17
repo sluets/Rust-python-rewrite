@@ -9,7 +9,7 @@ use wayland_client::Connection;
 
 /// Wait for compositor events, a GUI request, or a snapshot deadline.
 /// Return false when the GUI end disconnects.
-pub fn wait_workspace_event(
+pub fn wait_ipc_event(
     events: &impl AsRawFd,
     gui: &impl AsRawFd,
     deadline: Option<Instant>,
@@ -111,7 +111,7 @@ impl Watch {
         conn: &Connection,
         repeat: Option<Instant>,
         image_fd: i32,
-        workspace_fd: i32,
+        ipc_fd: i32,
         clock_fd: i32,
         alarm: Option<i64>,
     ) -> Result<bool, Box<dyn std::error::Error>> {
@@ -156,7 +156,7 @@ impl Watch {
                 revents: 0,
             },
             libc::pollfd {
-                fd: workspace_fd,
+                fd: ipc_fd,
                 events: libc::POLLIN,
                 revents: 0,
             },

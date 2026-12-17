@@ -30,6 +30,23 @@ impl MockProvider {
             self.0.marked_windows.iter().copied().collect()
         }
     }
+    pub fn refresh_open_windows(
+        &mut self,
+        next: Vec<(String, String)>,
+        previous_indices: &[Option<usize>],
+        destination: Option<String>,
+        rows: usize,
+    ) {
+        let state = &mut self.0;
+        state.window_move_destination = destination;
+        state.marked_windows = state
+            .marked_windows
+            .iter()
+            .filter_map(|&old| previous_indices.get(old).copied().flatten())
+            .collect();
+        state.search.refresh_windows(&next, previous_indices, rows);
+        state.apps = next;
+    }
     pub fn update_clock(&mut self, clock: crate::clock::Reading) -> bool {
         let state = &mut self.0;
         if clock == state.clock {
@@ -358,6 +375,45 @@ impl MockProvider {
             eprintln!("mock {a:?}");
         }
     }
+}
+
+#[test]
+fn refreshed_window_rows_keep_search_and_marks_on_surviving_windows() {
+    use crate::input::Key;
+
+    let mut model = MockProvider::default();
+    model.set_open_windows(
+        vec![
+            ("Doc A".into(), "editor".into()),
+            ("Doc B".into(), "editor".into()),
+            ("Doc C".into(), "editor".into()),
+        ],
+        Some("1".into()),
+    );
+    model.activate(Action::Toggle(0), 0);
+    model.focus_search(true);
+    model.activate(Action::MarkWindow(0), 0);
+    model.activate(Action::MarkWindow(2), 0);
+    model.search_key(Key::Text('d'), 6);
+    model.search_key(Key::Down, 6);
+    model.search_key(Key::Down, 6);
+    model.refresh_open_windows(
+        vec![
+            ("Doc B".into(), "editor".into()),
+            ("Doc C edited".into(), "editor".into()),
+            ("Doc D".into(), "editor".into()),
+        ],
+        &[None, Some(0), Some(1)],
+        Some("3".into()),
+        6,
+    );
+    assert_eq!(
+        model.snapshot().window_move_destination.as_deref(),
+        Some("3")
+    );
+    assert_eq!(model.snapshot().search.editor.text, "d");
+    assert_eq!(model.windows_to_move(2), [1]);
+    assert_eq!(model.search_key(Key::Enter, 6), Some(Action::Choose(0, 1)));
 }
 #[cfg(test)]
 mod tests;
