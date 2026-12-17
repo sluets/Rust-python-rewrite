@@ -401,6 +401,33 @@ mod configuration_tests {
         })
     }
     #[test]
+    fn validate_dev10() {
+        let c = edited(
+            "theme",
+            "size = 17",
+            "size = 17\nradius_top_left = 0\nradius_bottom_right = 22",
+        )
+        .unwrap();
+        assert_eq!(c.views[0].1.corners(), [Some(0), None, Some(22), None]);
+        assert!(edited("theme", "size = 17", "size = 17\nradius_bottom_left = 65").is_err());
+        assert!(
+            edited(
+                "bar",
+                "modules =",
+                "limits = { network = [60, 30] }\nmodules ="
+            )
+            .is_err()
+        );
+        assert!(
+            edited(
+                "bar",
+                "modules =",
+                "limits = { network = [30, 60] }\nmodules ="
+            )
+            .is_ok()
+        );
+    }
+    #[test]
     fn inherits_global_and_scopes_overrides() {
         let shared = edited("theme", "size = 17", "size = 19").unwrap();
         assert!(shared.views.iter().all(|(_, t)| t.size == 19));
@@ -557,7 +584,7 @@ fn baseline_targets() {
 }
 
 #[cfg(test)]
-mod dev9_tests {
+mod scenario_tests {
     use super::*;
     fn view<'a>(config: &'a Config, m: &'a MockProvider) -> View<'a> {
         View {
@@ -607,6 +634,22 @@ mod dev9_tests {
             }
         }
         assert!(MockProvider::default().scenario("bad").is_err());
+    }
+    #[test]
+    fn traverse_real_views() {
+        let c = Config::fixture();
+        let mut m = MockProvider::default();
+        let lab = view(&c, &m).lab(780., 700.);
+        assert_eq!(lab.traverse(None, false), Some(Action::LabPage(0)));
+        let power = view(&c, &m).preview(3, 540., 296.);
+        assert_eq!(power.traverse(None, true), Some(Action::Choose(3, 5)));
+        let media = view(&c, &m).preview(5, 460., 224.);
+        assert_eq!(media.traverse(None, true), Some(Action::Seek(0)));
+        m.activate(Action::Toggle(6), 0);
+        m.activate(Action::Menu(Some(1)), 0);
+        let tray = view(&c, &m).preview(6, 400., 350.);
+        assert_eq!(tray.traverse(None, false), Some(Action::Command(0)));
+        assert_eq!(tray.traverse(None, true), Some(Action::Command(2)));
     }
     #[test]
     fn samples_scroll_and_disabled_state() {

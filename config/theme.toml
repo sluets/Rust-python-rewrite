@@ -7,6 +7,11 @@ secondary = "#83a598"
 font = "JetBrains Mono"
 size = 17
 radius = 10
+# Optional outer frame and image overrides, 0 to 64 logical pixels.
+# radius_top_left = 0
+# radius_top_right = 24
+# radius_bottom_right = 0
+# radius_bottom_left = 24
 border = 2
 animation_ms = 180
 

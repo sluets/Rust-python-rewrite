@@ -3,6 +3,7 @@
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Key {
+    Tab(bool),
     Text(char),
     Backspace,
     Delete,

@@ -19,7 +19,7 @@ impl View<'_> {
         if l.title {
             s.label(
                 r(0., 0., width, 30.),
-                "S H E L L    /    0.1-dev9",
+                "S H E L L    /    0.1-dev10",
                 size * 0.85,
                 t.accent,
             );
@@ -83,8 +83,15 @@ impl View<'_> {
                 {
                     let bounds = block(i as f32 * 244., 224., 228., 54.);
                     if i == 2 {
-                        let mut muted = t.foreground;
-                        muted[3] *= 0.4;
+                        let muted = s
+                            .control(
+                                bounds,
+                                Action::SampleChoice(i),
+                                self.pointer(),
+                                false,
+                                false,
+                            )
+                            .tint(t, t.foreground);
                         s.shape(bounds, t.panel, t.panel, 10. * px);
                         s.label(bounds, text, 17. * px, muted);
                     } else {
@@ -117,6 +124,7 @@ impl View<'_> {
                     16. * px,
                     t.secondary,
                 );
+                s.begin_clip(block(0., 340., 716., 204.));
                 for (i, path) in self.model.wallpapers.iter().skip(first).take(3).enumerate() {
                     let x = i as f32 * 244.;
                     s.paint.push(Paint::Image(
@@ -138,6 +146,7 @@ impl View<'_> {
                         t.foreground,
                     );
                 }
+                s.end_clip();
                 let thumb = 716. * 3. / count.max(3) as f32;
                 s.shape(
                     block(first as f32 * thumb / 3., 544., thumb, 4.),

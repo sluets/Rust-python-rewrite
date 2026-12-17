@@ -61,7 +61,7 @@ impl Panel<'_> {
             7. * u,
         );
         // Use a continuous hit region, even when the visual track is very thin.
-        self.scene.sliders.push((r, max, action));
+        self.scene.sliders.push((r, r, max, action));
     }
     fn calendar(&mut self, m: &Snapshot) {
         let (w, h) = (self.width, self.height);

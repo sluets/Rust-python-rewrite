@@ -7,6 +7,9 @@ use crate::{
 };
 #[cfg_attr(test, derive(Debug, PartialEq))]
 pub enum Paint {
+    Corners([Option<u32>; 4]),
+    PushClip(Rect),
+    PopClip,
     // The optional label remains visible while an image is pending or unavailable.
     Image(Rect, String, f32, Option<(String, f32, Color)>),
     Input(Rect, String, usize, f32, Color, Color, bool),
@@ -15,18 +18,34 @@ pub enum Paint {
     Box(Rect, Color, Color, f32, f32, Color),
     Label(Rect, String, f32, Color),
 }
-type Slider = (Rect, u8, fn(u8) -> Action);
+type Slider = (Rect, Rect, u8, fn(u8) -> Action);
 #[derive(Default)]
 pub struct Scene {
     pub sliders: Vec<Slider>,
     pub paint: Vec<Paint>,
     pub(crate) hits: Vec<(Rect, Action)>,
     pub animating: bool,
+    clips: Vec<(Rect, usize, usize)>,
 }
 impl Scene {
+    pub fn begin_clip(&mut self, r: Rect) {
+        let r = self.clips.last().map_or(r, |c| c.0.intersect(r));
+        self.clips.push((r, self.hits.len(), self.sliders.len()));
+        self.paint.push(Paint::PushClip(r));
+    }
+    pub fn end_clip(&mut self) {
+        let (clip, start, sliders) = self.clips.pop().expect("balanced viewport");
+        for (r, _) in &mut self.hits[start..] {
+            *r = r.intersect(clip)
+        }
+        for (r, _, _, _) in &mut self.sliders[sliders..] {
+            *r = r.intersect(clip)
+        }
+        self.paint.push(Paint::PopClip);
+    }
     pub fn hit(&self, x: f32, y: f32) -> Option<Action> {
-        for (r, max, action) in &self.sliders {
-            if r.contains(x, y) {
+        for (visible, r, max, action) in &self.sliders {
+            if visible.contains(x, y) {
                 let fraction = ((x - r.0) / r.2 - 0.025) / 0.95;
                 return Some(action((fraction.clamp(0., 1.) * *max as f32).round() as u8));
             }
@@ -48,6 +67,9 @@ impl Scene {
     pub fn frame(w: f32, h: f32, t: &Theme) -> Scene {
         let mut scene = Scene::default();
         let bounds = Rect(0., 0., w, h);
+        if t.corners().iter().any(Option::is_some) {
+            scene.paint.push(Paint::Corners(t.corners()));
+        }
         let radius = t.radius as f32;
         let border = t.border as f32;
         scene.paint.push(
@@ -60,9 +82,22 @@ impl Scene {
     }
 
     pub fn button(&mut self, bounds: Rect, id: Action, pointer: Pointer, selected: bool) -> Button {
-        let hot = pointer.hover == Some(id);
-        self.hits.push((bounds, id));
+        self.control(bounds, id, pointer, selected, true)
+    }
+    pub fn control(
+        &mut self,
+        bounds: Rect,
+        id: Action,
+        pointer: Pointer,
+        selected: bool,
+        enabled: bool,
+    ) -> Button {
+        let hot = enabled && pointer.hover == Some(id);
+        if enabled {
+            self.hits.push((bounds, id));
+        }
         Button {
+            enabled,
             bounds,
             hot,
             pressed: hot && pointer.pressed == Some(id),
@@ -76,6 +111,7 @@ pub struct Pointer {
     pub pressed: Option<Action>,
 }
 pub struct Button {
+    enabled: bool,
     pub bounds: Rect,
     pub hot: bool,
     pub pressed: bool,
@@ -83,7 +119,11 @@ pub struct Button {
 }
 impl Button {
     pub fn tint(&self, t: &Theme, idle: Color) -> Color {
-        if self.hot {
+        if !self.enabled {
+            let mut muted = idle;
+            muted[3] *= 0.4;
+            muted
+        } else if self.hot {
             t.hot()
         } else if self.selected {
             t.active()
@@ -100,5 +140,107 @@ impl Button {
             stroke,
             self.tint(t, t.panel),
         ));
+    }
+}
+
+// Store action identities across rebuilds, never indices into an old scene.
+impl Scene {
+    fn targets(&self) -> impl Iterator<Item = (Rect, Action)> + '_ {
+        let modal = self
+            .hits
+            .iter()
+            .any(|(_, a)| matches!(a, Action::Command(_)));
+        self.hits
+            .iter()
+            .copied()
+            .chain(self.sliders.iter().map(|(r, _, _, action)| (*r, action(0))))
+            .filter(move |(r, a)| {
+                r.2 > 0.
+                    && r.3 > 0.
+                    && !matches!(a, Action::Menu(None))
+                    && (!modal || matches!(a, Action::Command(_)))
+            })
+    }
+    pub fn traverse(&self, current: Option<Action>, reverse: bool) -> Option<Action> {
+        let actions: Vec<_> = self.targets().map(|(_, a)| a).collect();
+        let n = actions.len();
+        if n == 0 {
+            return None;
+        }
+        let i = actions.iter().position(|a| Some(*a) == current);
+        Some(
+            actions[match (i, reverse) {
+                (None, true) => n - 1,
+                (None, false) => 0,
+                (Some(j), true) => (j + n - 1) % n,
+                (Some(j), false) => (j + 1) % n,
+            }],
+        )
+    }
+    pub fn focus_ring(&mut self, target: Action, color: Color) -> bool {
+        let bounds = self.targets().find(|(_, a)| *a == target);
+        if let Some((r, _)) = bounds {
+            self.paint
+                .push(Paint::Box(r, [0.; 4], [0.; 4], 5., 2., color));
+            true
+        } else {
+            false
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn nested_clips_restore_and_disable_unreachable_targets() {
+        let mut s = Scene::default();
+        let full = Rect(0., 0., 100., 100.);
+        s.begin_clip(Rect(20., 0., 60., 100.));
+        s.begin_clip(Rect(0., 20., 50., 60.));
+        s.button(full, Action::Round, Pointer::default(), false);
+        s.end_clip();
+        s.button(
+            Rect(60., 0., 40., 40.),
+            Action::Fade,
+            Pointer::default(),
+            false,
+        );
+        s.end_clip();
+        assert_eq!(s.hit(19., 25.), None);
+        assert_eq!(s.hit(20., 25.), Some(Action::Round));
+        assert_eq!(s.hit(50., 25.), None);
+        assert_eq!(s.hit(70., 10.), Some(Action::Fade));
+        assert_eq!(s.hit(80., 10.), None);
+        assert_eq!(s.traverse(None, true), Some(Action::Fade));
+        assert_eq!(s.traverse(Some(Action::Fade), false), Some(Action::Round));
+    }
+    #[test]
+    fn clipped_slider_keeps_track_coordinates() {
+        let mut scene = Scene::default();
+        scene.begin_clip(Rect(50., 0., 50., 10.));
+        let r = Rect(0., 0., 100., 10.);
+        scene.sliders.push((r, r, 100, Action::Level));
+        scene.end_clip();
+        assert_eq!(scene.hit(49., 5.), None);
+        assert_eq!(scene.hit(50., 5.), Some(Action::Level(50)));
+    }
+    #[test]
+    fn disabled_and_modal_navigation() {
+        let mut s = Scene::default();
+        let r = Rect(0., 0., 30., 30.);
+        let p = Pointer {
+            hover: Some(Action::Reset),
+            pressed: Some(Action::Reset),
+        };
+        let b = s.control(r, Action::Reset, p, false, false);
+        assert!(!b.hot && !b.pressed);
+        assert_eq!(s.hit(10., 10.), None);
+        assert_eq!(s.traverse(None, false), None);
+        s.button(r, Action::Menu(Some(0)), p, false);
+        s.button(r, Action::Command(1), p, false);
+        assert_eq!(s.traverse(None, false), Some(Action::Command(1)));
+        assert!(!s.focus_ring(Action::Reset, [1.; 4]));
+        assert!(s.focus_ring(Action::Command(1), [1.; 4]));
     }
 }

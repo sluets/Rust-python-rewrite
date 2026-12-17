@@ -23,6 +23,10 @@ pub struct Theme {
     pub font: String,
     pub size: u32,
     pub radius: u32,
+    pub radius_top_left: Option<u32>,
+    pub radius_top_right: Option<u32>,
+    pub radius_bottom_right: Option<u32>,
+    pub radius_bottom_left: Option<u32>,
     pub border: u32,
     pub animation_ms: u32,
 }
@@ -30,6 +34,14 @@ fn optional_color<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Color
     color(d).map(Some)
 }
 impl Theme {
+    pub fn corners(&self) -> [Option<u32>; 4] {
+        [
+            self.radius_top_left,
+            self.radius_top_right,
+            self.radius_bottom_right,
+            self.radius_bottom_left,
+        ]
+    }
     pub(crate) fn hot(&self) -> Color {
         self.hover.unwrap_or(self.secondary)
     }
@@ -80,6 +92,8 @@ pub struct Bar {
     pub edge_padding: u32,
     #[serde(default)]
     pub reserve_space: bool,
+    #[serde(default)]
+    pub limits: std::collections::HashMap<Module, [u32; 2]>,
     #[serde(default)]
     pub widths: std::collections::HashMap<Module, u32>,
     #[serde(default)]
@@ -249,6 +263,7 @@ fn resolve(mut base: toml::Table, overrides: toml::Table) -> Result<Theme, Strin
         .map_err(|e: toml::de::Error| e.to_string())?;
     if !(10..=32).contains(&t.size)
         || t.radius > 64
+        || t.corners().into_iter().flatten().any(|r| r > 64)
         || t.border > 6
         || t.animation_ms > 2000
         || t.font.trim().is_empty()
@@ -325,6 +340,10 @@ impl Config {
             ]
             .iter()
             .any(|v| *v > 60)
+            || bar
+                .limits
+                .iter()
+                .any(|(m, [lo, hi])| *m == Module::Space || lo > hi || *hi > 3840 || *hi == 0)
             || bar
                 .widths
                 .iter()

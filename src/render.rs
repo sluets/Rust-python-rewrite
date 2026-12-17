@@ -39,6 +39,8 @@ pub struct Renderer {
     y: i32,
     row: i32,
     vertices: Vec<f32>,
+    clip: Option<Rect>,
+    corners: [Option<f32>; 4],
 }
 impl Renderer {
     pub fn new(software: bool) -> Self {
@@ -89,9 +91,9 @@ impl Renderer {
             g.use_program(Some(program));
             g.bind_vertex_array(Some(g.create_vertex_array().unwrap()));
             g.bind_buffer(gl::ARRAY_BUFFER, Some(g.create_buffer().unwrap()));
-            for i in 0..6 {
+            for i in 0..7 {
                 g.enable_vertex_attrib_array(i);
-                g.vertex_attrib_pointer_f32(i, 4, gl::FLOAT, false, 96, i as i32 * 16)
+                g.vertex_attrib_pointer_f32(i, 4, gl::FLOAT, false, 112, i as i32 * 16)
             }
             let glyph_texture = g.create_texture().unwrap();
             g.bind_texture(gl::TEXTURE_2D, Some(glyph_texture));
@@ -119,6 +121,8 @@ impl Renderer {
                 y: 0,
                 row: 0,
                 vertices: vec![],
+                clip: None,
+                corners: [None; 4],
             }
         }
     }
@@ -134,7 +138,7 @@ impl Renderer {
             self.gl
                 .buffer_data_u8_slice(gl::ARRAY_BUFFER, bytes, gl::STREAM_DRAW);
             self.gl
-                .draw_arrays(gl::TRIANGLES, 0, (self.vertices.len() / 24) as i32);
+                .draw_arrays(gl::TRIANGLES, 0, (self.vertices.len() / 28) as i32);
         }
         self.vertices.clear()
     }
@@ -199,10 +203,24 @@ impl Renderer {
         Some(glyph)
     }
     fn quad(&mut self, r: Rect, uv: Rect, style: Color, colors: [Color; 3]) {
+        // Crop geometry while retaining original bounds and texture coordinates.
+        // This preserves gradients and avoids splitting the current GPU batch.
+        let c = self.clip.map_or(r, |clip| r.intersect(clip));
+        if c.2 <= 0. || c.3 <= 0. {
+            return;
+        }
+        let radii = self.corners.map(|value| value.unwrap_or(style[0]));
         for (u, v) in [(0., 0.), (1., 0.), (0., 1.), (0., 1.), (1., 0.), (1., 1.)] {
+            let x = c.0 + c.2 * u;
+            let y = c.1 + c.3 * v;
+            let (u, v) = if c == r {
+                (u, v)
+            } else {
+                ((x - r.0) / r.2, (y - r.1) / r.3)
+            };
             self.vertices.extend([
-                r.0 + r.2 * u,
-                r.1 + r.3 * v,
+                x,
+                y,
                 (uv.0 + u * uv.2) / SIDE as f32,
                 (uv.1 + v * uv.3) / SIDE as f32,
                 r.0,
@@ -214,6 +232,7 @@ impl Renderer {
             for c in colors {
                 self.vertices.extend(c)
             }
+            self.vertices.extend(radii);
         }
     }
     fn shape(&mut self, text: &str, size: f32, font: &str, bold: bool) -> Rc<Buffer> {
@@ -435,8 +454,21 @@ impl Renderer {
             self.upload();
         }
         let physical = |r: Rect| Rect(r.0 * scale, r.1 * scale, r.2 * scale, r.3 * scale);
+        let mut frame_pending = false;
+        let mut clips = Vec::new();
+        self.clip = None;
+        self.corners = [None; 4];
         for p in commands {
             match p {
+                Paint::Corners(values) => {
+                    frame_pending = true;
+                    self.corners = values.map(|v| v.map(|n| n as f32 * scale))
+                }
+                Paint::PushClip(rect) => {
+                    clips.push(self.clip);
+                    self.clip = Some(physical(*rect));
+                }
+                Paint::PopClip => self.clip = clips.pop().expect("balanced viewport"),
                 Paint::Image(rect, path, radius, fallback) => {
                     if !self.image(path, physical(*rect), radius * scale)
                         && let Some((label, size, color)) = fallback
@@ -445,23 +477,34 @@ impl Renderer {
                     }
                 }
                 // Negative kind selects a solid fill with two stroke colors.
-                Paint::GradientFrame(r, fill, radius, border, g) => self.quad(
-                    physical(*r),
-                    Rect::default(),
-                    [
-                        radius * scale,
-                        border * scale,
-                        -1.,
-                        (g.angle.rem_euclid(360) as f32).to_radians(),
-                    ],
-                    [*fill, g.end, g.start],
-                ),
-                Paint::Box(r, a, b, radius, border, edge) => self.quad(
-                    physical(*r),
-                    Rect::default(),
-                    [radius * scale, border * scale, 0., 0.],
-                    [*a, *b, *edge],
-                ),
+                Paint::GradientFrame(r, fill, radius, border, g) => {
+                    frame_pending = false;
+                    self.quad(
+                        physical(*r),
+                        Rect::default(),
+                        [
+                            radius * scale,
+                            border * scale,
+                            -1.,
+                            (g.angle.rem_euclid(360) as f32).to_radians(),
+                        ],
+                        [*fill, g.end, g.start],
+                    );
+                }
+                Paint::Box(r, a, b, radius, border, edge) => {
+                    let corners = self.corners;
+                    if !frame_pending {
+                        self.corners = [None; 4];
+                    }
+                    self.quad(
+                        physical(*r),
+                        Rect::default(),
+                        [radius * scale, border * scale, 0., 0.],
+                        [*a, *b, *edge],
+                    );
+                    self.corners = corners;
+                    frame_pending = false;
+                }
                 Paint::StyledLabel(r, text, size, c, f, bold) => {
                     self.text(physical(*r), text, size * scale, f, *c, *bold)
                 }
@@ -529,6 +572,50 @@ mod tests {
         let mut win = display.offscreen();
         win.current(1440, 700);
         let mut renderer = Renderer::new(true);
+        // GL readback begins in the lower left. Verify top-left vs bottom-left,
+        // then two intersecting clips at non-integer output scale.
+        let mut shape = crate::widgets::Scene::default();
+        let white = [1.; 4];
+        let area = Rect(0., 0., 32., 32.);
+        shape
+            .paint
+            .push(Paint::Corners([Some(14), Some(0), Some(9), Some(0)]));
+        shape.shape(area, white, white, 0.);
+        let read = |renderer: &mut Renderer, commands: &[Paint]| {
+            renderer.draw(commands, 48, 48, 1.5, "sans");
+            let mut data = vec![0; 48 * 48 * 4];
+            unsafe {
+                renderer.gl.read_pixels(
+                    0,
+                    0,
+                    48,
+                    48,
+                    gl::RGBA,
+                    gl::UNSIGNED_BYTE,
+                    gl::PixelPackData::Slice(Some(&mut data)),
+                );
+            }
+            move |x: usize, y: usize| data[((47 - y) * 48 + x) * 4 + 3]
+        };
+        let a = read(&mut renderer, &shape.paint);
+        assert_eq!([a(0, 0), a(47, 0), a(47, 47), a(0, 47)], [0, 255, 0, 255]);
+        shape.paint.clear();
+        shape.begin_clip(Rect(8., 0., 24., 32.));
+        shape.begin_clip(Rect(0., 8., 16., 16.));
+        shape.shape(area, white, white, 0.);
+        shape.end_clip();
+        shape.end_clip();
+        let a = read(&mut renderer, &shape.paint);
+        assert_eq!(
+            [a(11, 12), a(12, 12), a(23, 35), a(24, 35), a(23, 36)],
+            [0, 255, 255, 0, 0]
+        );
+        let mut asymmetric = Config::fixture();
+        asymmetric.theme.radius_top_left = Some(0);
+        asymmetric.theme.radius_bottom_left = Some(16);
+        let scene = crate::widgets::Scene::frame(32., 32., &asymmetric.theme);
+        let a = read(&mut renderer, &scene.paint);
+        assert!(a(0, 0) > 200 && a(0, 47) == 0);
         let mut cfg = Config::fixture();
         cfg.bar.modules.insert(3, crate::config::Module::Tray);
         let model = MockProvider::default();
@@ -607,9 +694,20 @@ mod tests {
             render: false,
         }
         .annotate(&mut diagnostic, (460., 224.), None, &Default::default());
+        asymmetric.views[3].1.radius_top_left = Some(0);
+        asymmetric.views[3].1.radius_top_right = Some(36);
+        asymmetric.views[3].1.radius_bottom_left = Some(36);
+        asymmetric.views[3].1.radius_bottom_right = Some(0);
+        let mut focus = View {
+            config: &asymmetric,
+            ..view
+        }
+        .preview(3, 540., 296.);
+        assert!(focus.focus_ring(Action::Choose(3, 1), cfg.theme.foreground));
         let mut baseline = vec![];
         for (name, w, h, scene) in [
             ("lab", 780, 700, view.lab(780., 700.)),
+            ("focus", 540, 296, focus),
             ("samples", 780, 700, samples),
             ("motion", 780, 700, motion),
             ("crowded", 396, 296, crowded),

@@ -5,6 +5,7 @@ in vec2 uv;
 in vec2 local;
 flat in vec2 extent;
 flat in vec4 params;
+flat in vec4 corners;
 flat in vec4 a;
 flat in vec4 b;
 flat in vec4 edge;
@@ -17,7 +18,8 @@ void main(){
    return;
  }
  vec2 half_size=extent*.5;
- float r=min(params.x,min(half_size.x,half_size.y));
+ vec2 pair = local.y < half_size.y ? corners.xy : corners.wz;
+ float r=min(local.x < half_size.x ? pair.x : pair.y,min(half_size.x,half_size.y));
  vec2 q=abs(local-half_size)-half_size+r;
  float d=length(max(q,0.))+min(max(q.x,q.y),0.)-r;
  float outer=clamp(.5-d,0.,1.);
