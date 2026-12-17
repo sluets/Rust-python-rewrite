@@ -1,0 +1,1 @@
+﻿Continue Shell Lab from a609829. The launcher workspace-move test passed. MPRIS integration was paused before any Rust changes. Build a fresh, bounded fixture for media testing. The laptop fixture’s inspect.py shadowed Python’s standard module and recursively spawned processes.
