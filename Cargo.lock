@@ -701,12 +701,13 @@ dependencies = [
 
 [[package]]
 name = "shell-lab"
-version = "0.2.0-dev5"
+version = "0.2.0-dev8"
 dependencies = [
  "cosmic-text",
  "glow",
  "image",
  "libc",
+ "libloading",
  "resvg",
  "serde",
  "serde_json",

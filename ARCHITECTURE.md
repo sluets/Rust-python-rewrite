@@ -20,6 +20,14 @@ The opt-in window switcher takes a Hyprland client snapshot before opening its x
 
 The switcher reuses the launcher's search and list rendering with title and class filters. After the picker closes, it verifies the selected address and process ID, plus the compositor's stable ID when available. Focus uses a validated hexadecimal address with Hyprland's dispatcher. Title and class data stay in process memory.
 
+## Installed applications
+
+The opt-in application launcher enumerates visible desktop entries through the system's GIO library. The native adapter owns the application list and copies its strings into Rust before presenting rows. On activation it revalidates the selected desktop entry and asks GIO to launch it. Terminal entries use an in-memory copy of the desktop entry, with Kitty wrapping the original Exec arguments. Explicit HTTP(S) URLs use the system browser handler. GIO is loaded at runtime only for this mode.
+
+The application launcher ranks fuzzy name and description matches. For graphical entries it checks the selected entry's startup class, then its desktop ID, against exact classes in Hyprland's client list. The most recently focused matching window takes precedence over starting another instance. Stable desktop IDs key favorites, hidden entries, and successful activations in a project-local SQLite database. This state is loaded before opening the launcher and saved after the window closes. Save merges changed preference fields and increments activation counts in one transaction.
+
+Desktop entry icon names resolve through XDG icon directories, theme inheritance and pixmaps. Resolved files use the bounded image decoder. An explicit Firefox database path enables bookmark results from an immutable SQLite connection. Direct URLs and bookmarks launch through GIO's default URI handler. When GIO accepts a URL, the local database records it or moves its existing record to the top of the history. A leading slash switches the list to website history and interprets a complete address as HTTPS. Shell Lab's own apps use stable launcher IDs and start through the executable's existing standalone modes.
+
 Each client snapshot includes workspace metadata for every row. The switcher identifies its own mapped window by process and app ID to derive the move destination, including when it is sent to an unfocused workspace. It rereads that location before destroying its surface. Before moving, it checks that the destination workspace still exists and skips selected windows that no longer match their original identity. It verifies each selected window's resulting workspace and reports partial success. It focuses the final confirmed window after the group has been processed.
 
 ## Dev18 implementation and RC2 source organization (live review pending)

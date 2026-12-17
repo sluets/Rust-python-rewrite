@@ -81,6 +81,9 @@ impl State {
                 return match sym {
                     65 | 97 => Some((SelectAll, false)),
                     85 | 117 => Some((Clear, false)),
+                    68 | 100 => Some((FavoriteApp, false)),
+                    72 | 104 if active(c"Shift") => Some((ToggleHiddenApps, false)),
+                    72 | 104 => Some((HideApp, false)),
                     0xff0d | 0xff8d | 0xfe34 => Some((ControlEnter, false)),
                     _ => None,
                 };

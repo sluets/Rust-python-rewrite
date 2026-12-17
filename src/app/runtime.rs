@@ -5,6 +5,8 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut theme_editor = false;
     let mut live_workspaces = false;
     let mut switch_windows = false;
+    let mut installed_apps = false;
+    let mut bookmark_database = None;
     let mut standalone = None;
     let mut log_memory = false;
     let mut debug = diagnostics::DebugOptions::default();
@@ -16,6 +18,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             "--demo" => {
                 live_workspaces = false;
                 switch_windows = false;
+                installed_apps = false;
                 theme_editor = false;
                 standalone = None;
                 bars = true;
@@ -25,6 +28,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 theme_editor = false;
                 live_workspaces = false;
                 switch_windows = false;
+                installed_apps = false;
                 match args.next().as_deref() {
                     Some("theme") => {
                         theme_editor = true;
@@ -32,11 +36,12 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                         bars = false;
                         lab = true;
                     }
-                    Some("windows") => {
+                    Some(mode @ ("windows" | "applications")) => {
                         standalone = Some(0);
                         bars = false;
                         lab = false;
-                        switch_windows = true;
+                        switch_windows = mode == "windows";
+                        installed_apps = mode == "applications";
                     }
                     Some(name) if FILES[..10].contains(&name) => {
                         standalone = FILES[..10].iter().position(|v| *v == name);
@@ -62,6 +67,12 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             "--debug-render" => debug.render = true,
             "--debug-memory" => log_memory = true,
             "--scenario" => scenario = args.next().ok_or("--scenario needs a name")?,
+            "--firefox-bookmarks" => {
+                bookmark_database = Some(std::path::PathBuf::from(
+                    args.next()
+                        .ok_or("--firefox-bookmarks needs a database path")?,
+                ));
+            }
             "--allow-software" => software = true,
             "--check-config" => {
                 Config::read()?;
@@ -83,11 +94,15 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 );
                 println!("shell-lab --hyprland-monitors | --hyprland-workspaces");
                 println!("shell-lab --app live-bar");
-                println!("shell-lab --app windows");
+                println!("shell-lab --app windows | --app applications");
+                println!("shell-lab --app applications [--firefox-bookmarks PATH]");
                 return Ok(());
             }
             _ => return Err(format!("Unknown argument {arg}").into()),
         }
+    }
+    if bookmark_database.is_some() && !installed_apps {
+        return Err("--firefox-bookmarks requires --app applications".into());
     }
     eprintln!("Shell Lab {}", env!("CARGO_PKG_VERSION"));
     let mut model = MockProvider::default();
@@ -102,6 +117,23 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     let mut watch = events::Watch::new()?;
     let config = Config::read()?;
+    let desktop_launcher = installed_apps
+        .then(|| crate::desktop::Catalog::open(bookmark_database.as_deref()))
+        .transpose()?;
+    if let Some(launcher) = &desktop_launcher {
+        let rows = launcher.rows();
+        let web_start = launcher.web_start();
+        eprintln!(
+            "Application launcher loaded {} entries",
+            web_start.unwrap_or(rows.len())
+        );
+        model.set_installed_apps(
+            rows,
+            launcher.icons(),
+            web_start,
+            config.views[0].0.rows.unwrap_or(1) as usize,
+        );
+    }
     let workspace_feed = live_workspaces
         .then(crate::hyprland::workspaces::Feed::start)
         .transpose()?;
@@ -137,6 +169,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         live_workspaces: live_workspaces.then(Default::default),
         workspace_feed,
         window_switcher,
+        desktop_launcher,
         debug,
         menu_anchors: [None; 10],
         pointer_xy: (0., 0.),
@@ -293,6 +326,10 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         // Let Wayland process the picker closure before requesting focus.
         queue.roundtrip(&mut app)?;
         switcher.apply_selection()?;
+    }
+    if let Some(mut launcher) = app.desktop_launcher.take() {
+        queue.roundtrip(&mut app)?;
+        launcher.finish(software)?;
     }
     Ok(())
 }

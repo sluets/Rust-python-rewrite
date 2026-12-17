@@ -19,7 +19,7 @@ impl View<'_> {
         if l.title {
             s.label(
                 r(0., 0., width, 30.),
-                "S H E L L    /    0.2-dev5",
+                "S H E L L    /    0.2-dev7",
                 size * 0.85,
                 t.accent,
             );

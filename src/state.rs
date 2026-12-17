@@ -26,6 +26,9 @@ pub enum Action {
     Close(usize),
     Choose(usize, usize),
     MoveWindow(usize),
+    FavoriteApp(usize),
+    HideApp(usize),
+    ToggleHiddenApps,
     MarkWindow(usize),
     Month(i32),
     Track(i32),
@@ -44,6 +47,13 @@ pub enum Action {
     Fade,
     Reset,
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LauncherSource {
+    Demo,
+    Windows,
+    Installed,
+}
+
 pub struct Snapshot {
     pub calc: crate::tools::Calculator,
     pub timer: crate::tools::TimeTools,
@@ -54,7 +64,10 @@ pub struct Snapshot {
     pub first_wall_row: usize,
     pub artwork: String,
     pub apps: Vec<(String, String)>,
-    pub window_switcher: bool,
+    pub desktop_icons: Vec<Option<String>>,
+    pub website_row: Option<usize>,
+    pub launcher_source: LauncherSource,
+    pub hidden_apps_only: bool,
     pub window_move_destination: Option<String>,
     pub marked_windows: std::collections::BTreeSet<usize>,
     pub power: Vec<(String, String)>,

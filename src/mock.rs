@@ -2,9 +2,9 @@
 #![forbid(unsafe_code)]
 mod fixture;
 mod scenarios;
-use crate::input::Key;
+use crate::input::{Key, SearchMode};
 use crate::motion::Transition;
-use crate::state::{Action, Snapshot};
+use crate::state::{Action, LauncherSource, Snapshot};
 use std::time::Instant;
 #[derive(Default)]
 pub struct MockProvider(Snapshot);
@@ -17,11 +17,49 @@ impl MockProvider {
         windows: Vec<(String, String)>,
         destination: Option<String>,
     ) {
-        self.0.window_switcher = true;
+        self.0.launcher_source = LauncherSource::Windows;
         self.0.window_move_destination = destination;
         self.0.marked_windows.clear();
         self.0.apps = windows;
         self.0.search = Default::default();
+    }
+    pub fn set_installed_apps(
+        &mut self,
+        apps: Vec<(String, String)>,
+        icons: Vec<Option<String>>,
+        website_row: Option<usize>,
+        rows: usize,
+    ) {
+        let state = &mut self.0;
+        state.launcher_source = LauncherSource::Installed;
+        state.hidden_apps_only = false;
+        state.apps = apps;
+        state.desktop_icons = icons;
+        state.website_row = website_row;
+        state.search = Default::default();
+        state.search.refresh_rows(
+            &state.apps,
+            &[],
+            rows,
+            SearchMode::Applications {
+                web_start: website_row,
+            },
+        );
+    }
+    pub fn refresh_installed_apps(&mut self, update: crate::desktop::RowsUpdate, rows: usize) {
+        let state = &mut self.0;
+        state.search.refresh_rows(
+            &update.rows,
+            &update.previous_indices,
+            rows,
+            SearchMode::Applications {
+                web_start: update.web_start,
+            },
+        );
+        state.apps = update.rows;
+        state.desktop_icons = update.icons;
+        state.hidden_apps_only = update.hidden_only;
+        state.website_row = update.web_start;
     }
     pub fn windows_to_move(&self, fallback: usize) -> Vec<usize> {
         if self.0.marked_windows.is_empty() {
@@ -44,7 +82,9 @@ impl MockProvider {
             .iter()
             .filter_map(|&old| previous_indices.get(old).copied().flatten())
             .collect();
-        state.search.refresh_windows(&next, previous_indices, rows);
+        state
+            .search
+            .refresh_rows(&next, previous_indices, rows, SearchMode::NameAndDetail);
         state.apps = next;
     }
     pub fn update_clock(&mut self, clock: crate::clock::Reading) -> bool {
@@ -179,6 +219,25 @@ impl MockProvider {
                 .search
                 .app(state.search.cursor.index, state.apps.len())
                 .map(|id| Action::Choose(0, id)),
+            Key::FavoriteApp | Key::HideApp
+                if state.launcher_source == LauncherSource::Installed
+                    && (state.website_row.is_none()
+                        || !crate::desktop::is_web_query(&state.search.editor.text)) =>
+            {
+                state
+                    .search
+                    .app(state.search.cursor.index, state.apps.len())
+                    .map(|index| {
+                        if key == Key::FavoriteApp {
+                            Action::FavoriteApp(index)
+                        } else {
+                            Action::HideApp(index)
+                        }
+                    })
+            }
+            Key::ToggleHiddenApps if state.launcher_source == LauncherSource::Installed => {
+                Some(Action::ToggleHiddenApps)
+            }
             Key::ControlEnter if state.window_move_destination.is_some() => state
                 .marked_windows
                 .first()
@@ -190,9 +249,14 @@ impl MockProvider {
                 })
                 .map(Action::MoveWindow),
             _ => {
-                state
-                    .search
-                    .key(key, &state.apps, rows, state.window_switcher);
+                let mode = match state.launcher_source {
+                    LauncherSource::Demo => SearchMode::Name,
+                    LauncherSource::Windows => SearchMode::NameAndDetail,
+                    LauncherSource::Installed => SearchMode::Applications {
+                        web_start: state.website_row,
+                    },
+                };
+                state.search.key(key, &state.apps, rows, mode);
                 None
             }
         }
@@ -253,8 +317,9 @@ impl MockProvider {
             Workspace(n) => state.workspace = n,
             LiveWorkspace(_) => return,
             MoveWindow(_) => return,
+            FavoriteApp(_) | HideApp(_) | ToggleHiddenApps => return,
             MarkWindow(index) => {
-                if state.window_switcher
+                if state.launcher_source == LauncherSource::Windows
                     && state.window_move_destination.is_some()
                     && index < state.apps.len()
                     && !state.marked_windows.remove(&index)

@@ -55,6 +55,31 @@ impl App {
         }
     }
     pub(super) fn dispatch(&mut self, action: Action) {
+        if let Some(launcher) = &mut self.desktop_launcher {
+            use crate::desktop::PreferenceAction;
+            let preference = match action {
+                Action::Choose(0, index) => {
+                    self.quit |= launcher.select(index, &self.model.snapshot().search.editor.text);
+                    return;
+                }
+                Action::FavoriteApp(index) => Some(PreferenceAction::Favorite(index)),
+                Action::HideApp(index) => Some(PreferenceAction::Hide(index)),
+                Action::ToggleHiddenApps => Some(PreferenceAction::ToggleHidden),
+                _ => None,
+            };
+            if let Some(preference) = preference {
+                if let Some(update) = launcher.change(preference) {
+                    self.model.refresh_installed_apps(update, self.rows());
+                    if let Some(surface) = self.surfaces.get_mut(&PREVIEW) {
+                        surface.pressed = None;
+                        surface.hover = None;
+                        surface.nav = None;
+                        surface.frames.dirty = true;
+                    }
+                }
+                return;
+            }
+        }
         if let Some(switcher) = &mut self.window_switcher {
             match action {
                 Action::Choose(0, index) => {

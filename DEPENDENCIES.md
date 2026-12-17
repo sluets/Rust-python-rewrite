@@ -1,6 +1,6 @@
 # Dependency and build policy
 
-## Rev 0.2-dev5
+## Rev 0.2-dev7
 
 The Rust archive contains the authoritative Cargo.lock and rust-toolchain.toml. Direct versions below come from that lockfile.
 
@@ -17,6 +17,9 @@ The Rust archive contains the authoritative Cargo.lock and rust-toolchain.toml. 
 | Keyboard | Native libxkbcommon.so.0 via src/keyboard.rs on Linux. xkeyboard-config supplies the test layout |
 | Image decoding | image 0.25.8 with PNG, WebP and JPEG only. resvg 0.45.1 for self-contained SVG. Both disable default features |
 | Hyprland workspace snapshots | serde_json pinned to 1.0.145. The lock adds itoa 1.0.19 and ryu 1.0.23. Existing crate versions are unchanged. |
+| Installed application launcher | Optional runtime libgio-2.0.so.0. Uses libloading 0.8.9, which was already in Cargo.lock. |
+| Launcher preferences, website history and Firefox bookmarks | Optional system sqlite3 command for project-local state and explicit read-only bookmark import. No new crate. |
+| Terminal desktop entries | Optional existing Kitty executable. Required only to open a terminal entry. |
 | Future decisions | Evaluate zbus for D-Bus integrations |
 | Unix sockets | Rust std, no Hyprland wrapper, no socket2 direct requirement |
 | GTK/Qt/Quickshell/Vulkan | Excluded |

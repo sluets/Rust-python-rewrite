@@ -1,0 +1,565 @@
+//! Installed application metadata for the opt-in launcher.
+#![deny(unsafe_code)]
+
+#[path = "desktop/gio.rs"]
+#[allow(unsafe_code)]
+mod gio;
+mod state;
+
+mod bookmarks;
+mod icons;
+
+use std::{
+    borrow::Cow,
+    cmp::Reverse,
+    collections::HashMap,
+    io,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+pub const APP_ID: &str = "hyprshell.applications";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Entry {
+    id: String,
+    name: String,
+    detail: String,
+    startup_class: Option<String>,
+    terminal: bool,
+    icon: Option<String>,
+    bookmark: Option<String>,
+    builtin: Option<&'static str>,
+    // Keep the original path bytes and command for revalidation.
+    path: Vec<u8>,
+    command: Vec<u8>,
+}
+
+pub struct Catalog {
+    entries: Vec<Entry>,
+    visible: Vec<usize>,
+    icons: Vec<Option<String>>,
+    state: state::State,
+    hidden_only: bool,
+    selected: Option<usize>,
+    url: Option<String>,
+}
+
+pub enum PreferenceAction {
+    Favorite(usize),
+    Hide(usize),
+    ToggleHidden,
+}
+
+pub struct RowsUpdate {
+    pub rows: Vec<(String, String)>,
+    pub icons: Vec<Option<String>>,
+    pub previous_indices: Vec<Option<usize>>,
+    pub hidden_only: bool,
+    pub web_start: Option<usize>,
+}
+
+fn builtins() -> impl Iterator<Item = Entry> {
+    [
+        (
+            "calculator",
+            "Calculator",
+            "Shell Lab · Arithmetic",
+            "Utility",
+        ),
+        ("timer", "Timer", "Shell Lab · Stopwatch and alarm", "Timer"),
+        (
+            "theme",
+            "Theme Editor",
+            "Shell Lab · Preview and edit themes",
+            "Graphics",
+        ),
+        (
+            "playground",
+            "Playground",
+            "Shell Lab · GUI demos and samples",
+            "System",
+        ),
+    ]
+    .into_iter()
+    .map(|(mode, name, detail, icon)| Entry {
+        id: format!("builtin:{mode}"),
+        name: name.into(),
+        detail: detail.into(),
+        startup_class: None,
+        terminal: false,
+        icon: Some(format!("assets/icons/{icon}.svg")),
+        bookmark: None,
+        builtin: Some(mode),
+        path: Vec::new(),
+        command: Vec::new(),
+    })
+}
+
+impl Catalog {
+    pub fn open(bookmark_database: Option<&Path>) -> io::Result<Self> {
+        let mut entries = gio::entries()?;
+        entries.extend(builtins());
+        if let Some(path) = bookmark_database {
+            let bookmarks = bookmarks::read(path)?;
+            eprintln!(
+                "Application launcher loaded {} opt-in Firefox bookmarks",
+                bookmarks.len()
+            );
+            entries.extend(bookmarks);
+        }
+        entries.sort_by_cached_key(|entry| (entry.name.to_lowercase(), entry.id.clone()));
+        let lookup = icons::Icons::open();
+        let icons = entries
+            .iter()
+            .map(|entry| {
+                let icon = entry.icon.as_deref()?;
+                if entry.builtin.is_some() {
+                    Some(icon.into())
+                } else {
+                    lookup.find(icon)
+                }
+            })
+            .collect();
+        let mut catalog = Self {
+            entries,
+            visible: Vec::new(),
+            icons,
+            state: state::State::open(PathBuf::from(".local-archive/launcher/state.sqlite3")),
+            hidden_only: false,
+            selected: None,
+            url: None,
+        };
+        catalog.rebuild();
+        Ok(catalog)
+    }
+    pub fn icons(&self) -> Vec<Option<String>> {
+        let mut icons: Vec<_> = self
+            .visible
+            .iter()
+            .map(|&index| self.icons[index].clone())
+            .collect();
+        if !self.hidden_only {
+            icons.resize(
+                icons.len() + 1 + self.state.websites.len(),
+                Some("assets/icons/Browser.svg".into()),
+            );
+        }
+        icons
+    }
+
+    pub fn web_start(&self) -> Option<usize> {
+        (!self.hidden_only).then_some(self.visible.len())
+    }
+
+    pub fn rows(&self) -> Vec<(String, String)> {
+        let mut rows: Vec<_> = self
+            .visible
+            .iter()
+            .map(|&index| {
+                let app = &self.entries[index];
+                let name = if self.state.get(&app.id).favorite() {
+                    format!("★ {}", app.name)
+                } else {
+                    app.name.clone()
+                };
+                (name, app.detail.clone())
+            })
+            .collect();
+        if !self.hidden_only {
+            rows.push(("Open in default browser".into(), String::new()));
+            rows.extend(
+                self.state
+                    .websites
+                    .iter()
+                    .map(|url| (url.clone(), "Recent website".into())),
+            );
+        }
+        rows
+    }
+
+    fn rebuild(&mut self) {
+        self.visible = self
+            .entries
+            .iter()
+            .enumerate()
+            .filter_map(|(index, entry)| {
+                (self.state.get(&entry.id).hidden() == self.hidden_only
+                    && (!self.hidden_only || entry.bookmark.is_none()))
+                .then_some(index)
+            })
+            .collect();
+        self.visible.sort_by_cached_key(|&index| {
+            let preference = self.state.get(&self.entries[index].id);
+            (
+                self.entries[index].bookmark.is_some(),
+                Reverse(preference.favorite()),
+                Reverse(preference.launches),
+                Reverse(preference.last_used),
+                index,
+            )
+        });
+    }
+
+    pub fn change(&mut self, action: PreferenceAction) -> Option<RowsUpdate> {
+        match action {
+            PreferenceAction::Favorite(row) | PreferenceAction::Hide(row) => {
+                let entry = &self.entries[*self.visible.get(row)?];
+                if entry.bookmark.is_some() {
+                    return None;
+                }
+                if matches!(action, PreferenceAction::Favorite(_)) {
+                    self.state.toggle_favorite(&entry.id);
+                } else {
+                    self.state.toggle_hidden(&entry.id);
+                }
+            }
+            PreferenceAction::ToggleHidden => self.hidden_only = !self.hidden_only,
+        }
+        let previous = std::mem::take(&mut self.visible);
+        self.rebuild();
+        let indices: HashMap<_, _> = self
+            .visible
+            .iter()
+            .enumerate()
+            .map(|(row, &entry)| (entry, row))
+            .collect();
+        Some(RowsUpdate {
+            rows: self.rows(),
+            icons: self.icons(),
+            previous_indices: previous
+                .iter()
+                .map(|entry| indices.get(entry).copied())
+                .collect(),
+            hidden_only: self.hidden_only,
+            web_start: self.web_start(),
+        })
+    }
+
+    pub fn select(&mut self, index: usize, query: &str) -> bool {
+        let web = !self.hidden_only && is_web_query(query);
+        if let Some(&entry) = self.visible.get(index) {
+            if web {
+                return false;
+            }
+            self.selected = Some(entry);
+            return true;
+        }
+        if !web {
+            return false;
+        }
+        let offset = index - self.visible.len();
+        self.url = if offset == 0 {
+            web_address(query).map(Cow::into_owned)
+        } else {
+            self.state.websites.get(offset - 1).cloned()
+        };
+        self.url.is_some()
+    }
+
+    pub fn finish(&mut self, allow_software: bool) -> io::Result<()> {
+        let launched = if let Some(url) = self.url.take() {
+            gio::launch_url(&url).map(|()| self.state.visited(url))
+        } else {
+            self.selected.map_or(Ok(()), |index| {
+                let entry = &self.entries[index];
+                if let Some(url) = &entry.bookmark {
+                    return gio::launch_url(url).map(|()| self.state.visited(url.clone()));
+                }
+                if let Some(mode) = entry.builtin {
+                    let mut command = Command::new(std::env::current_exe()?);
+                    command.args(["--app", mode]);
+                    if allow_software {
+                        command.arg("--allow-software");
+                    }
+                    command.spawn()?;
+                } else if !gio::reuse_open_window(entry)? {
+                    gio::launch(entry)?;
+                    eprintln!("Desktop launch accepted");
+                } else {
+                    eprintln!("Focused existing application window");
+                }
+                self.state
+                    .launched(&entry.id, crate::events::wall_seconds());
+                Ok(())
+            })
+        };
+        if let Err(error) = self.state.save() {
+            eprintln!("Could not save launcher preferences: {error}");
+        }
+        launched
+    }
+}
+
+pub fn is_web_query(input: &str) -> bool {
+    input.trim_start().starts_with('/') || http_url(input).is_some()
+}
+
+pub fn web_address(input: &str) -> Option<Cow<'_, str>> {
+    if let Some(address) = input.trim().strip_prefix('/') {
+        let authority = address.split(['/', '?', '#']).next()?;
+        let (valid_host, port) = if let Some(ip) = authority.strip_prefix('[') {
+            let (host, port) = ip.split_once(']')?;
+            (host.parse::<std::net::Ipv6Addr>().is_ok(), port)
+        } else {
+            let port_start = authority.find(':').unwrap_or(authority.len());
+            let (host, port) = authority.split_at(port_start);
+            let host = host.strip_suffix('.').unwrap_or(host);
+            let domain = host.contains('.')
+                && host.split('.').all(|label| {
+                    !label.is_empty()
+                        && !label.starts_with('-')
+                        && !label.ends_with('-')
+                        && label
+                            .chars()
+                            .all(|character| character.is_alphanumeric() || character == '-')
+                });
+            (domain || host.eq_ignore_ascii_case("localhost"), port)
+        };
+        if !valid_host || (!port.is_empty() && port.strip_prefix(':')?.parse::<u16>().is_err()) {
+            return None;
+        }
+        let url = format!("https://{address}");
+        http_url(&url)?;
+        return Some(Cow::Owned(url));
+    }
+    http_url(input).map(Cow::Borrowed)
+}
+
+pub fn http_url(input: &str) -> Option<&str> {
+    let input = input.trim();
+    if input.len() > 4096
+        || input
+            .chars()
+            .any(|ch| ch.is_whitespace() || ch.is_control() || ch == '\\')
+    {
+        return None;
+    }
+    let (scheme, rest) = input.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return None;
+    }
+    let authority = rest.split(['/', '?', '#']).next()?;
+    authority
+        .chars()
+        .any(char::is_alphanumeric)
+        .then_some(input)
+}
+
+#[test]
+fn direct_links_only_accept_explicit_web_urls() {
+    assert_eq!(
+        http_url(" https://example.org/page?q=a "),
+        Some("https://example.org/page?q=a")
+    );
+    assert_eq!(
+        http_url("HTTP://localhost:8080"),
+        Some("HTTP://localhost:8080")
+    );
+    for input in [
+        "example.org",
+        "file:///etc/passwd",
+        "https:///example.org",
+        "https://example.org/a b",
+    ] {
+        assert_eq!(http_url(input), None);
+    }
+}
+
+#[test]
+fn slash_links_use_https_and_leave_incomplete_queries_for_history() {
+    for (input, expected) in [
+        ("/chatgpt.com", "https://chatgpt.com"),
+        ("/example.org/path?q=a#b", "https://example.org/path?q=a#b"),
+        ("/[::1]:443", "https://[::1]:443"),
+        ("/localhost:8443", "https://localhost:8443"),
+        ("http://localhost:8080", "http://localhost:8080"),
+    ] {
+        assert_eq!(web_address(input).as_deref(), Some(expected));
+    }
+    for input in [
+        "/",
+        "/chat",
+        "//example.org",
+        "/example.org:bad",
+        "/user@example.org",
+        "/file:///somewhere",
+    ] {
+        assert!(is_web_query(input));
+        assert_eq!(web_address(input), None);
+    }
+}
+
+#[test]
+fn slash_history_is_a_keyboard_and_pointer_list() {
+    use crate::{config::Config, input::Key, mock::MockProvider, state::Action, ui::View};
+    let mut model = MockProvider::default();
+    model.set_installed_apps(
+        vec![
+            ("Calculator".into(), "Shell Lab · Arithmetic".into()),
+            ("Open in default browser".into(), String::new()),
+            ("https://example.org/docs".into(), "Recent website".into()),
+            ("https://chatgpt.com".into(), "Recent website".into()),
+        ],
+        vec![None; 4],
+        Some(1),
+        6,
+    );
+    model.activate(Action::Toggle(0), 0);
+    model.focus_search(true);
+    assert_eq!(model.search_key(Key::Enter, 6), Some(Action::Choose(0, 0)));
+    model.search_key(Key::Text('/'), 6);
+    assert_eq!(model.search_key(Key::Enter, 6), Some(Action::Choose(0, 2)));
+    model.search_key(Key::Down, 6);
+    assert_eq!(model.search_key(Key::Enter, 6), Some(Action::Choose(0, 3)));
+    for ch in "example.org".chars() {
+        model.search_key(Key::Text(ch), 6);
+    }
+    assert_eq!(model.search_key(Key::Enter, 6), Some(Action::Choose(0, 1)));
+    let config = Config::fixture();
+    let scene = View {
+        config: &config,
+        model: model.snapshot(),
+        hover: None,
+        pressed: None,
+    }
+    .preview(0, 460., 400.);
+    assert!(
+        scene
+            .hits
+            .iter()
+            .any(|(_, action)| *action == Action::Choose(0, 2))
+    );
+    assert!(
+        !scene
+            .hits
+            .iter()
+            .any(|(_, action)| *action == Action::Choose(0, 3))
+    );
+    model.search_key(Key::Down, 6);
+    assert_eq!(model.search_key(Key::Enter, 6), Some(Action::Choose(0, 2)));
+    model.search_key(Key::SelectAll, 6);
+    model.search_key(Key::Backspace, 6);
+    assert_eq!(model.search_key(Key::Enter, 6), Some(Action::Choose(0, 0)));
+}
+
+fn display_text(input: &str) -> String {
+    input
+        .chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .take(512)
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+#[test]
+fn desktop_display_text_contains_no_control_characters() {
+    assert_eq!(display_text(" Editor\n日本語\t "), "Editor 日本語");
+}
+
+#[test]
+fn installed_application_rows_search_details_and_only_use_resolved_icons() {
+    use crate::{
+        config::Config, input::Key, mock::MockProvider, state::Action, ui::View, widgets::Paint,
+    };
+
+    let mut model = MockProvider::default();
+    model.set_installed_apps(
+        vec![
+            ("Example Writer".into(), "Documents and notes".into()),
+            ("Timer".into(), "Example utility".into()),
+        ],
+        vec![Some("/icons/example-writer.svg".into()), None],
+        None,
+        6,
+    );
+    model.activate(Action::Toggle(0), 0);
+    model.focus_search(true);
+    for ch in "notes".chars() {
+        model.search_key(Key::Text(ch), 6);
+    }
+    assert_eq!(model.search_key(Key::Enter, 6), Some(Action::Choose(0, 0)));
+    let config = Config::fixture();
+    let scene = View {
+        config: &config,
+        model: model.snapshot(),
+        hover: None,
+        pressed: None,
+    }
+    .preview(0, 460., 400.);
+    assert!(
+        scene
+            .paint
+            .iter()
+            .any(|command| matches!(command, Paint::Image(_, path, ..) if path == "/icons/example-writer.svg"))
+    );
+    model.search_key(Key::SelectAll, 6);
+    for ch in "timer".chars() {
+        model.search_key(Key::Text(ch), 6);
+    }
+    let scene = View {
+        config: &config,
+        model: model.snapshot(),
+        hover: None,
+        pressed: None,
+    }
+    .preview(0, 460., 400.);
+    assert!(
+        scene
+            .hits
+            .iter()
+            .any(|(_, action)| *action == Action::Choose(0, 1))
+    );
+    assert!(
+        !scene
+            .paint
+            .iter()
+            .any(|command| matches!(command, Paint::Image(..)))
+    );
+}
+
+#[test]
+fn favorites_reorder_rows_and_hidden_apps_can_be_restored() {
+    let entry = |id: &str| Entry {
+        id: id.into(),
+        name: id.into(),
+        detail: String::new(),
+        startup_class: None,
+        terminal: false,
+        icon: None,
+        bookmark: None,
+        builtin: None,
+        path: Vec::new(),
+        command: Vec::new(),
+    };
+    let mut catalog = Catalog {
+        entries: vec![entry("Alpha"), entry("Beta")],
+        visible: Vec::new(),
+        icons: vec![None, None],
+        state: state::State::default(),
+        hidden_only: false,
+        selected: None,
+        url: None,
+    };
+    catalog.rebuild();
+    let favorite = catalog.change(PreferenceAction::Favorite(1)).unwrap();
+    assert_eq!(favorite.rows[0].0, "★ Beta");
+    assert_eq!(favorite.previous_indices, [Some(1), Some(0)]);
+
+    let hidden = catalog.change(PreferenceAction::Hide(0)).unwrap();
+    assert_eq!(hidden.web_start, Some(1));
+    assert_eq!(hidden.rows[0].0, "Alpha");
+    let view = catalog.change(PreferenceAction::ToggleHidden).unwrap();
+    assert!(view.hidden_only);
+    assert_eq!(view.rows[0].0, "★ Beta");
+    assert!(
+        catalog
+            .change(PreferenceAction::Hide(0))
+            .unwrap()
+            .rows
+            .is_empty()
+    );
+    let restored = catalog.change(PreferenceAction::ToggleHidden).unwrap();
+    assert_eq!(restored.rows[0].0, "★ Beta");
+}
