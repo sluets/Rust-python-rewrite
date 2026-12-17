@@ -1,5 +1,11 @@
 # Verification ledger
 
+## Dev15 · 17 December 2026
+
+Auto-width buttons now expand for visible brackets. Hovered and selected workspaces share one 22 px bold state. WiFi, BT and volume use the same emphasis on hover. The shipped bar.toml enables this behavior. Older configs retain their settings. Optional `--debug-memory` logs Unix time, elapsed seconds and RSS at one-minute intervals while the loop runs.
+
+Rust 1.90.0 locked release build, formatting, all-target checks, strict Clippy, 74 tests, config validation and a separate offscreen GLES test passed. A standalone Linux probe read RSS and suppressed an early repeat. Live Hyprland pointer behavior and a timed overnight dev15 run remain open.
+
 ## Dev14 · 16 December 2026
 
 The bar now uses the current mock artist and title. Automatic sizing uses available space and preserves the click target across pause. The media popup wraps measured titles to a second line when possible. The bar and tray popup each have independent icon size, padding and gap controls. Dev13 themes were reported working.

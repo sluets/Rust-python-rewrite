@@ -1,6 +1,6 @@
 # Active architecture — Rev 0.1
 
-## Implemented through dev14
+## Implemented through dev15
 
 Media views share track metadata. Bar sizing measures both states and the popup wraps with the renderer’s font metrics. TrayStyle computes padded icon geometry for both views.
 

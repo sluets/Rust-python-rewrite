@@ -14,9 +14,9 @@ reserve_space = true
 max_title_chars = 0
 
 [tray]
-icon_size = 22
-icon_padding = 4 # each side of each icon
-gap = 0 # extra space between padded icons
+icon_size = 24
+icon_padding = 1 # each side of each icon
+gap = 2 # extra space between padded icons
 
 [style]
 # size = 17
@@ -40,6 +40,7 @@ clock = 0
 power = 0
 
 [brackets]
+reserve_space = false # true keeps bracket slots when idle
 enabled = true
 font = "DejaVu Sans" # omit to inherit the bar font
 size = 19            # omit for bar size + 2
@@ -48,6 +49,9 @@ bold = true
 
 # All buttons, including workspaces. Colors allow an optional alpha byte.
 [hover]
+workspace_size = 22 # also applies to selected workspace
+utility_size = 22 # WiFi, BT and volume
+bold = true
 background = "$bg1"
 text = "$aqua"
 brackets = "$yellow"

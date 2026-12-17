@@ -1,4 +1,4 @@
-# Shell Lab · Rev 0.1-dev14
+# Shell Lab · Rev 0.1-dev15
 
 Native GUI experiment for Arch Linux and Hyprland. The time utilities run locally. The regular bar clock, power and volume are simulated. There are no commands behind the buttons, production sockets, D-Bus services, installation steps or Hyprland edits. You can keep the Python shell running. Two reserving bars can stack.
 
@@ -137,6 +137,8 @@ No Hyprland rules are required. Keep the previous folder for rollback. Your elev
 
 ### Optional diagnostics
 
+For overnight monitoring run `./run.sh --demo --debug-memory 2>&1 | tee dev15.log`. Add `env SHELL_LAB_TRACE=1` before ./run.sh for frame and ping details. Memory lines include Unix seconds, monotonic elapsed seconds and resident KiB from /proc/self/status at startup, roughly every minute and on normal window close. The timer wakes the event loop without scheduling a redraw. A stalled or suspended loop can leave gaps. Ctrl+C can skip the final sample.
+
 ```sh
 ./run.sh --demo --scenario animation --debug-render
 ./run.sh --app wallpaper --debug-layout --debug-input
@@ -159,7 +161,7 @@ An explicit --app restricts which view opens. Scenarios select simulated startup
 
 ### Regression checks
 
-The dev8a laptop retest did not repeat the unresponsive warning. The desktop handled disabling one of two displays without duplicate bars. Repeat both checks on dev14. If a stall returns, capture a short trace with `env SHELL_LAB_TRACE=1 ./run.sh --demo 2>&1 | tee dev14.log`. Try Media playing and paused, with and without Burst. Return to the workspace and verify repaint. Share relevant lines around any warning. See REV_0.1_CHECKLIST.md and FEATURES.md for evidence and outstanding checks.
+The dev8a laptop retest did not repeat the unresponsive warning. The desktop handled disabling one of two displays without duplicate bars. Repeat both checks on dev15. If a stall returns, capture a short trace with `env SHELL_LAB_TRACE=1 ./run.sh --demo 2>&1 | tee dev15.log`. Try Media playing and paused, with and without Burst. Return to the workspace and verify repaint. Share relevant lines around any warning. See REV_0.1_CHECKLIST.md and FEATURES.md for evidence and outstanding checks.
 
 ## Dependencies
 
@@ -169,7 +171,7 @@ Cargo.lock is authoritative. The system backend of wayland-client 0.31.15 suppli
 
 ## Try the GUI
 
-The eight switches open previews. You can also use PWR on the bar. The launcher opens either internal utility or logs a simulated external choice. Wallpaper thumbnails come from bundled samples and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. Click the single notification to dismiss it. Make sure the terminal prints Shell Lab 0.1.0-dev14.
+The eight switches open previews. You can also use PWR on the bar. The launcher opens either internal utility or logs a simulated external choice. Wallpaper thumbnails come from bundled samples and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. Click the single notification to dismiss it. Make sure the terminal prints Shell Lab 0.1.0-dev15.
 
 ### Preview checks
 
@@ -250,11 +252,13 @@ When upgrading from dev4b, move your [border_gradient] table from bar.toml to th
 
 ### Bar sizing and hover
 
+The shipped config/bar.toml sets [hover] workspace_size and utility_size to 22 logical pixels (range 6–96) and bold to true. Workspace emphasis applies on hover or selection. Utility emphasis applies to WiFi, Bluetooth and volume on hover. The theme sets idle size. Auto widths follow the rendered labels immediately. Fixed widths and limits still constrain growth. To restore dev14 spacing, omit all three emphasis options and set [brackets] reserve_space to true. Old configurations keep their original behavior.
+
 Edit config/bar.toml and save to reload. Keep gap and padding above all tables. Existing dev3a files work. Copy the desired tables from the shipped file to expose the controls.
 
 - **[border_gradient]** controls the outer frame. Set enabled = true with start and end colors in #RRGGBB or #RRGGBBAA form. The optional angle is an integer in degrees clockwise from left to right. Use 0 for horizontal, 90 for top to bottom and 180 to reverse horizontal. The gradient follows the physical angle, so on a wide thin bar use angles close to 90 for a strong vertical change. Set enabled = false for a solid accent border. The existing border thickness and radius still apply. A thickness of zero hides the frame.
 - **[widths]** accepts workspaces (each number), media, tray, network, bluetooth, volume, clock and power. Zero or omitted uses Cosmic Text advances plus bracket slots and twice the relevant padding. A value from 1 to 3840 sets the complete button and pointer width in logical pixels. It overrides padding. Narrow non-media targets shrink type to fit, so start near the natural width. If the row exceeds the output, buttons and gaps compress together. The space module takes any slack.
-- **[brackets]** accepts enabled, font, size (6–96), bold and active color. Omit font to follow the bar font and size to follow its size plus two. Keep the height large enough for the font. Enabled brackets reserve measured space even at rest to avoid jitter. Disable them for minimum spacing.
+- **[brackets]** accepts enabled, font, size (6–96), bold and active color. Omit font to follow the bar font and size to follow its size plus two. Keep the height large enough for the font. The shipped reserve_space = false measures brackets only when visible. Set it to true to keep their slots at rest. This setting is independent of top-level reserve_space, which controls desktop work area.
 - **[hover]** applies to every bar button. background falls back to panel, text to the style hover color and brackets to hover text. Optional border draws a one-pixel outline. pressed sets the top of the pressed gradient. Use six or eight hex digits. Explicit hover settings override inherited colors.
 - To check media, click near the right edge of the playing title twice without moving. The paused label centers in the same button. Automatic sizing reserves the wider state. Setting media to a positive width locks both to that width.
 

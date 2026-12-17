@@ -121,6 +121,7 @@ pub struct BorderGradient {
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct Brackets {
+    pub reserve_space: Option<bool>,
     pub font: Option<String>,
     pub size: Option<u32>,
     pub bold: Option<bool>,
@@ -131,6 +132,9 @@ pub struct Brackets {
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct BarHover {
+    pub workspace_size: Option<u32>,
+    pub utility_size: Option<u32>,
+    pub bold: Option<bool>,
     #[serde(default, deserialize_with = "optional_color")]
     pub background: Option<Color>,
     #[serde(default, deserialize_with = "optional_color")]
@@ -435,6 +439,10 @@ impl Config {
                 .as_ref()
                 .is_some_and(|f| f.trim().is_empty())
             || bar.brackets.size.is_some_and(|s| !(6..=96).contains(&s))
+            || [bar.hover.workspace_size, bar.hover.utility_size]
+                .into_iter()
+                .flatten()
+                .any(|size| !(6..=96).contains(&size))
             || bar.modules.is_empty()
             || bar
                 .modules
