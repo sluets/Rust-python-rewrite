@@ -1,4 +1,4 @@
-# Shell Lab · Rev 0.2-dev8
+# Shell Lab · Rev 0.2-dev9
 
 Native GUI experiment for Arch Linux and Hyprland. The opt-in live bar uses live workspaces and your local time. The graphical demo can run alongside the Python shell. Two reserving bars can stack.
 
@@ -29,6 +29,7 @@ The live clock shows local time and updates at each minute boundary. Left-click 
 
 - **Ctrl+D** toggles the highlighted app's favorite. The launcher marks favorites with a star and places them first when search is empty.
 - **Ctrl+H** hides the highlighted app. **Ctrl+Shift+H** shows the hidden list. Press Ctrl+H there to restore an app.
+- **Ctrl+Enter** or **Ctrl+click** brings the most recently used matching window for an installed graphical app to the launcher's current regular workspace and focuses it. If there is no matching window, the launcher stays open and shows a message.
 - After favorites, the unfiltered list sorts by how often each app was opened from this launcher, then when it was last opened, then by name. Both accepted launches and focus actions count. Search relevance takes priority while typing.
 - Type `/` to list the 100 most recently opened website addresses. Use the arrow keys and Enter or click a row to reopen it. Keep typing to filter the list. Type `/chatgpt.com` and press Enter to open `https://chatgpt.com`, or enter a full `http://` or `https://` URL.
 

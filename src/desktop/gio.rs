@@ -206,13 +206,18 @@ pub(super) fn reuse_open_window(selected: &Entry) -> io::Result<bool> {
     if selected.terminal {
         return Ok(false);
     }
+    validate_entry(selected)?;
+    crate::hyprland::windows::focus_application(&selected.id, selected.startup_class.as_deref())
+}
+
+pub(super) fn validate_entry(selected: &Entry) -> io::Result<()> {
     if !entries()?.contains(selected) {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
             "Application entry changed or is no longer available",
         ));
     }
-    crate::hyprland::windows::focus_application(&selected.id, selected.startup_class.as_deref())
+    Ok(())
 }
 
 pub(super) fn launch(selected: &Entry) -> io::Result<()> {

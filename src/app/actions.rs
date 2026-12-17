@@ -56,10 +56,18 @@ impl App {
     }
     pub(super) fn dispatch(&mut self, action: Action) {
         if let Some(launcher) = &mut self.desktop_launcher {
+            if self.quit {
+                return;
+            }
             use crate::desktop::PreferenceAction;
             let preference = match action {
                 Action::Choose(0, index) => {
                     self.quit |= launcher.select(index, &self.model.snapshot().search.editor.text);
+                    return;
+                }
+                Action::MoveWindow(index) => {
+                    self.quit |=
+                        launcher.select_move(index, &self.model.snapshot().search.editor.text);
                     return;
                 }
                 Action::FavoriteApp(index) => Some(PreferenceAction::Favorite(index)),

@@ -9,6 +9,7 @@ mod state;
 mod bookmarks;
 mod icons;
 
+use crate::hyprland::windows::ApplicationMove;
 use std::{
     borrow::Cow,
     cmp::Reverse,
@@ -41,8 +42,13 @@ pub struct Catalog {
     icons: Vec<Option<String>>,
     state: state::State,
     hidden_only: bool,
-    selected: Option<usize>,
-    url: Option<String>,
+    selection: Option<Selection>,
+}
+
+enum Selection {
+    Open(usize),
+    Move(usize),
+    Website(String),
 }
 
 pub enum PreferenceAction {
@@ -127,8 +133,7 @@ impl Catalog {
             icons,
             state: state::State::open(PathBuf::from(".local-archive/launcher/state.sqlite3")),
             hidden_only: false,
-            selected: None,
-            url: None,
+            selection: None,
         };
         catalog.rebuild();
         Ok(catalog)
@@ -242,26 +247,68 @@ impl Catalog {
             if web {
                 return false;
             }
-            self.selected = Some(entry);
+            self.selection = Some(Selection::Open(entry));
             return true;
         }
         if !web {
             return false;
         }
         let offset = index - self.visible.len();
-        self.url = if offset == 0 {
+        let url = if offset == 0 {
             web_address(query).map(Cow::into_owned)
         } else {
             self.state.websites.get(offset - 1).cloned()
         };
-        self.url.is_some()
+        self.selection = url.map(Selection::Website);
+        self.selection.is_some()
     }
 
-    pub fn finish(&mut self, allow_software: bool) -> io::Result<()> {
-        let launched = if let Some(url) = self.url.take() {
-            gio::launch_url(&url).map(|()| self.state.visited(url))
-        } else {
-            self.selected.map_or(Ok(()), |index| {
+    pub fn select_move(&mut self, index: usize, query: &str) -> bool {
+        if !self.hidden_only && is_web_query(query) {
+            return false;
+        }
+        let Some(&index) = self.visible.get(index) else {
+            return false;
+        };
+        let entry = &self.entries[index];
+        if entry.terminal || entry.builtin.is_some() || entry.bookmark.is_some() {
+            return false;
+        }
+        self.selection = Some(Selection::Move(index));
+        true
+    }
+
+    pub fn prepare_move(&mut self) -> Option<io::Result<ApplicationMove>> {
+        let Some(Selection::Move(index)) = self.selection else {
+            return None;
+        };
+        let entry = &self.entries[index];
+        let plan = gio::validate_entry(entry)
+            .and_then(|()| ApplicationMove::prepare(&entry.id, entry.startup_class.as_deref()));
+        if plan.is_err() {
+            self.selection = None;
+        }
+        Some(plan)
+    }
+
+    pub fn finish(
+        &mut self,
+        allow_software: bool,
+        prepared_move: Option<ApplicationMove>,
+    ) -> io::Result<()> {
+        let launched = match self.selection.take() {
+            None => Ok(()),
+            Some(Selection::Website(url)) => {
+                gio::launch_url(&url).map(|()| self.state.visited(url))
+            }
+            Some(Selection::Move(index)) => prepared_move
+                .expect("move prepared before closing")
+                .apply()
+                .map(|()| {
+                    self.state
+                        .launched(&self.entries[index].id, crate::events::wall_seconds());
+                }),
+            Some(Selection::Open(index)) => (|| {
                 let entry = &self.entries[index];
                 if let Some(url) = &entry.bookmark {
                     return gio::launch_url(url).map(|()| self.state.visited(url.clone()));
@@ -282,7 +329,7 @@ impl Catalog {
                 self.state
                     .launched(&entry.id, crate::events::wall_seconds());
                 Ok(())
-            })
+            })(),
         };
         if let Err(error) = self.state.save() {
             eprintln!("Could not save launcher preferences: {error}");
@@ -408,6 +455,10 @@ fn slash_history_is_a_keyboard_and_pointer_list() {
     model.activate(Action::Toggle(0), 0);
     model.focus_search(true);
     assert_eq!(model.search_key(Key::Enter, 6), Some(Action::Choose(0, 0)));
+    assert_eq!(
+        model.search_key(Key::ControlEnter, 6),
+        Some(Action::MoveWindow(0))
+    );
     model.search_key(Key::Text('/'), 6);
     assert_eq!(model.search_key(Key::Enter, 6), Some(Action::Choose(0, 2)));
     model.search_key(Key::Down, 6);
@@ -539,10 +590,13 @@ fn favorites_reorder_rows_and_hidden_apps_can_be_restored() {
         icons: vec![None, None],
         state: state::State::default(),
         hidden_only: false,
-        selected: None,
-        url: None,
+        selection: None,
     };
     catalog.rebuild();
+    assert!(!catalog.select_move(0, "/example.org"));
+    assert!(!catalog.select_move(catalog.web_start().unwrap(), ""));
+    assert!(catalog.select_move(1, "beta"));
+    assert!(matches!(catalog.selection.take(), Some(Selection::Move(1))));
     let favorite = catalog.change(PreferenceAction::Favorite(1)).unwrap();
     assert_eq!(favorite.rows[0].0, "★ Beta");
     assert_eq!(favorite.previous_indices, [Some(1), Some(0)]);

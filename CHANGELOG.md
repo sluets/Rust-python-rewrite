@@ -1,5 +1,11 @@
 # Changelog
 
+## Rev 0.2-dev9 application launcher window moves · 17 December 2026
+
+Ctrl+Enter and Ctrl+click move an existing matching window to the application launcher's current regular workspace and focus it. Move requests share the window switcher's compositor validation. If a matching window is unavailable, the launcher stays open.
+
+Locked release build, Clippy, config validation and twenty-one focused tests passed. Both shortcuts moved and focused the same test playground on Intel Hyprland. The click pass verified the launcher followed its new workspace after being moved. A separate Ctrl+Enter retest confirmed the launcher closed and focus stayed on the destination workspace with the moved playground. See the [verification ledger](FEATURES.md) for test scope.
+
 ## Rev 0.2-dev8 launcher website history and shell apps · 17 December 2026
 
 Added `/domain` as an HTTPS shortcut and a searchable recent website list under `/`. Added Calculator, Timer, Theme Editor and Playground as searchable apps with the same preferences and usage ranking as installed apps. The local database keeps existing preferences when website history is first saved.

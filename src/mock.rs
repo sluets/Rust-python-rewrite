@@ -36,6 +36,7 @@ impl MockProvider {
         state.apps = apps;
         state.desktop_icons = icons;
         state.website_row = website_row;
+        state.status.clear();
         state.search = Default::default();
         state.search.refresh_rows(
             &state.apps,
@@ -60,6 +61,10 @@ impl MockProvider {
         state.desktop_icons = update.icons;
         state.hidden_apps_only = update.hidden_only;
         state.website_row = update.web_start;
+        state.status.clear();
+    }
+    pub fn launcher_status(&mut self, message: String) {
+        self.0.status = message;
     }
     pub fn windows_to_move(&self, fallback: usize) -> Vec<usize> {
         if self.0.marked_windows.is_empty() {
@@ -238,17 +243,25 @@ impl MockProvider {
             Key::ToggleHiddenApps if state.launcher_source == LauncherSource::Installed => {
                 Some(Action::ToggleHiddenApps)
             }
-            Key::ControlEnter if state.window_move_destination.is_some() => state
-                .marked_windows
-                .first()
-                .copied()
-                .or_else(|| {
-                    state
-                        .search
-                        .app(state.search.cursor.index, state.apps.len())
-                })
-                .map(Action::MoveWindow),
+            Key::ControlEnter
+                if state.window_move_destination.is_some()
+                    || state.launcher_source == LauncherSource::Installed =>
+            {
+                state
+                    .marked_windows
+                    .first()
+                    .copied()
+                    .or_else(|| {
+                        state
+                            .search
+                            .app(state.search.cursor.index, state.apps.len())
+                    })
+                    .map(Action::MoveWindow)
+            }
             _ => {
+                if state.launcher_source == LauncherSource::Installed {
+                    state.status.clear();
+                }
                 let mode = match state.launcher_source {
                     LauncherSource::Demo => SearchMode::Name,
                     LauncherSource::Windows => SearchMode::NameAndDetail,

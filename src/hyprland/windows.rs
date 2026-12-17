@@ -8,7 +8,11 @@ use super::{
     workspaces::{Destination, WorkspaceRef},
 };
 use serde::Deserialize;
-use std::{collections::HashMap, io, path::PathBuf};
+use std::{
+    collections::HashMap,
+    io,
+    path::{Path, PathBuf},
+};
 
 pub const APP_ID: &str = "hyprshell.windows";
 
@@ -52,11 +56,15 @@ struct ClientSnapshot {
     destination: Option<Destination>,
 }
 
-fn client_snapshot(payload: &str, picker_pid: i64) -> serde_json::Result<ClientSnapshot> {
+fn client_snapshot(
+    payload: &str,
+    picker_pid: i64,
+    picker_class: &str,
+) -> serde_json::Result<ClientSnapshot> {
     let clients: Vec<Client> = serde_json::from_str(payload)?;
     let destination = clients
         .iter()
-        .find(|client| client.mapped && client.pid == picker_pid && client.class == APP_ID)
+        .find(|client| client.mapped && client.pid == picker_pid && client.class == picker_class)
         .and_then(|client| client.workspace.as_ref())
         .and_then(Destination::for_workspace);
     let mut windows: Vec<_> = clients
@@ -66,6 +74,7 @@ fn client_snapshot(payload: &str, picker_pid: i64) -> serde_json::Result<ClientS
                 || client.hidden
                 || client.accepts_input == Some(false)
                 || client.class == APP_ID
+                || client.class == crate::desktop::APP_ID
                 || client.pid == picker_pid
             {
                 return None;
@@ -109,9 +118,13 @@ fn client_snapshot(payload: &str, picker_pid: i64) -> serde_json::Result<ClientS
     })
 }
 
-fn snapshot(socket: &std::path::Path) -> io::Result<ClientSnapshot> {
+fn snapshot(socket: &Path) -> io::Result<ClientSnapshot> {
+    picker_snapshot(socket, APP_ID)
+}
+
+fn picker_snapshot(socket: &Path, app_id: &str) -> io::Result<ClientSnapshot> {
     let response = snapshot_at(socket, Query::Clients)?;
-    client_snapshot(&response, i64::from(std::process::id())).map_err(io::Error::other)
+    client_snapshot(&response, i64::from(std::process::id()), app_id).map_err(io::Error::other)
 }
 
 impl Window {
@@ -253,77 +266,81 @@ impl Switcher {
         match selection {
             Selection::Focus(index) => {
                 let target = find_window(&self.windows[*index].identity, &current)?;
-                self.dispatch(&focus_request(&target.identity))?;
+                dispatch(&self.socket, &focus_request(&target.identity))?;
                 eprintln!("Hyprland accepted window focus");
             }
-            Selection::Move(indices) => self.move_windows(indices, &current)?,
+            Selection::Move(indices) => move_windows(
+                &self.socket,
+                self.destination.as_ref().expect("move has a destination"),
+                indices.iter().map(|&index| &self.windows[index].identity),
+                &current,
+            )?,
         }
         Ok(())
     }
+}
 
-    fn dispatch(&self, request: &str) -> io::Result<()> {
-        let response = send(&self.socket, request.as_bytes(), 4096)?;
-        if response.trim() == "ok" {
-            Ok(())
-        } else {
-            Err(io::Error::other("Hyprland rejected the window request"))
-        }
+fn dispatch(socket: &Path, request: &str) -> io::Result<()> {
+    let response = send(socket, request.as_bytes(), 4096)?;
+    if response.trim() == "ok" {
+        Ok(())
+    } else {
+        Err(io::Error::other("Hyprland rejected the window request"))
     }
+}
 
-    fn move_windows(
-        &self,
-        indices: &[usize],
-        current: &[Window],
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let destination = self.destination.as_ref().expect("move has a destination");
-        let workspaces = snapshot_at(&self.socket, Query::Workspaces)?;
-        check_destination(destination, &workspaces)?;
-        let mut candidates = Vec::new();
-        for &index in indices {
-            let identity = &self.windows[index].identity;
-            let Ok(window) = find_window(identity, current) else {
-                eprintln!("Skipping a selected window that closed or changed identity");
-                continue;
-            };
-            let already_here = on_workspace(window, destination);
-            if !already_here && let Err(error) = self.dispatch(&move_request(identity, destination))
-            {
-                eprintln!("Window move failed: {error}");
-                continue;
-            }
-            candidates.push((identity, already_here));
-        }
-
-        // Resolve the result from the compositor, including partial success.
-        // Focus once, after all moves, so the group does not change focus while moving.
-        let updated = snapshot(&self.socket)?.windows;
-        let mut moved = 0;
-        let mut already_here = 0;
-        let mut last = None;
-        for (identity, was_here) in candidates {
-            if find_window(identity, &updated).is_ok_and(|window| on_workspace(window, destination))
-            {
-                if was_here {
-                    already_here += 1;
-                } else {
-                    moved += 1;
-                }
-                last = Some(identity);
-            }
-        }
-        let failed = indices.len() - moved - already_here;
-        eprintln!(
-            "Hyprland confirmed {moved} moved, {already_here} already here, {failed} not moved"
-        );
-        let Some(identity) = last else {
-            return Err(io::Error::other("No selected windows reached the destination").into());
+fn move_windows<'a>(
+    socket: &Path,
+    destination: &Destination,
+    identities: impl ExactSizeIterator<Item = &'a Identity>,
+    current: &[Window],
+) -> io::Result<()> {
+    let workspaces = snapshot_at(socket, Query::Workspaces)?;
+    check_destination(destination, &workspaces)?;
+    let selected_count = identities.len();
+    let mut candidates = Vec::new();
+    for identity in identities {
+        let Ok(window) = find_window(identity, current) else {
+            eprintln!("Skipping a selected window that closed or changed identity");
+            continue;
         };
-        self.dispatch(&focus_request(identity))?;
-        if failed > 0 {
-            return Err(io::Error::other("Some selected windows could not be moved").into());
+        let already_here = on_workspace(window, destination);
+        if !already_here && let Err(error) = dispatch(socket, &move_request(identity, destination))
+        {
+            eprintln!("Window move failed: {error}");
+            continue;
         }
-        Ok(())
+        candidates.push((identity, already_here));
     }
+
+    // Resolve the result from the compositor, including partial success.
+    // Focus once, after all moves, so the group does not change focus while moving.
+    let updated = snapshot(socket)?.windows;
+    let mut moved = 0;
+    let mut already_here = 0;
+    let mut last = None;
+    for (identity, was_here) in candidates {
+        if find_window(identity, &updated).is_ok_and(|window| on_workspace(window, destination)) {
+            if was_here {
+                already_here += 1;
+            } else {
+                moved += 1;
+            }
+            last = Some(identity);
+        }
+    }
+    let failed = selected_count - moved - already_here;
+    eprintln!("Hyprland confirmed {moved} moved, {already_here} already here, {failed} not moved");
+    let Some(identity) = last else {
+        return Err(io::Error::other(
+            "No selected windows reached the destination",
+        ));
+    };
+    dispatch(socket, &focus_request(identity))?;
+    if failed > 0 {
+        return Err(io::Error::other("Some selected windows could not be moved"));
+    }
+    Ok(())
 }
 
 fn reconcile(previous: &[Window], next: Vec<Window>) -> (Vec<Window>, Vec<Option<usize>>) {
@@ -400,6 +417,43 @@ pub fn focus_application(desktop_id: &str, startup_class: Option<&str>) -> io::R
     Ok(true)
 }
 
+pub struct ApplicationMove {
+    socket: PathBuf,
+    destination: Destination,
+    target: Identity,
+}
+
+impl ApplicationMove {
+    pub fn prepare(desktop_id: &str, startup_class: Option<&str>) -> io::Result<Self> {
+        let socket = command_socket()?;
+        let snapshot = picker_snapshot(&socket, crate::desktop::APP_ID)?;
+        let destination = snapshot.destination.ok_or_else(|| {
+            io::Error::other("The application launcher is no longer on a regular workspace")
+        })?;
+        let target = match_application(&snapshot.windows, desktop_id, startup_class)
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, "No matching open window to move")
+            })?
+            .identity
+            .clone();
+        Ok(Self {
+            socket,
+            destination,
+            target,
+        })
+    }
+
+    pub fn apply(self) -> io::Result<()> {
+        let current = snapshot(&self.socket)?.windows;
+        move_windows(
+            &self.socket,
+            &self.destination,
+            std::iter::once(&self.target),
+            &current,
+        )
+    }
+}
+
 fn match_application<'a>(
     windows: &'a [Window],
     desktop_id: &str,
@@ -446,7 +500,7 @@ mod tests {
     use super::*;
 
     fn decode(payload: &str) -> serde_json::Result<Vec<Window>> {
-        Ok(client_snapshot(payload, -9)?.windows)
+        Ok(client_snapshot(payload, -9, APP_ID)?.windows)
     }
 
     #[test]
@@ -471,6 +525,28 @@ mod tests {
             2
         );
         assert!(match_application(&windows, "unrelated.desktop", Some("kit")).is_none());
+    }
+
+    #[test]
+    fn installed_launcher_destination_follows_its_own_window() {
+        let clients = r#"[
+          {"address":"0x1","mapped":true,"hidden":false,"pid":11,"class":"hyprshell.applications","title":"Other launcher","workspace":{"id":1,"name":"1"}},
+          {"address":"0x2","mapped":true,"hidden":false,"pid":12,"class":"hyprshell.applications","title":"Launcher","workspace":{"id":3,"name":"3"}},
+          {"address":"0x3","mapped":true,"hidden":false,"pid":13,"class":"fixture","title":"App","workspace":{"id":2,"name":"2"}}
+        ]"#;
+        let snapshot = client_snapshot(clients, 12, crate::desktop::APP_ID).unwrap();
+        let destination = snapshot.destination.unwrap();
+        let target = match_application(&snapshot.windows, "fixture.desktop", None).unwrap();
+        assert_eq!(snapshot.windows.len(), 1);
+        assert_eq!(destination.name(), "3");
+        assert!(!on_workspace(target, &destination));
+        assert_eq!(
+            move_request(&target.identity, &destination),
+            r#"/dispatch hl.dsp.window.move({ window = "address:0x3", workspace = "\051", follow = false })"#
+        );
+        let moved = clients.replace(r#""id":3,"name":"3""#, r#""id":4,"name":"4""#);
+        let snapshot = client_snapshot(&moved, 12, crate::desktop::APP_ID).unwrap();
+        assert_eq!(snapshot.destination.unwrap().name(), "4");
     }
 
     #[test]
@@ -538,7 +614,7 @@ mod tests {
             {"address":"0x3","mapped":true,"hidden":false,"pid":103,"class":"kitty","title":"Shell","workspace":{"id":3,"name":"3"}},
             {"address":"0x4","mapped":true,"hidden":false,"pid":104,"class":"hyprshell.windows","title":"Other picker","workspace":{"id":4,"name":"4"}}
         ]"#;
-        let current = client_snapshot(original, 101).unwrap();
+        let current = client_snapshot(original, 101, APP_ID).unwrap();
         assert_eq!(current.destination.as_ref().unwrap().name(), "1");
         assert_eq!(current.windows.len(), 2);
         assert_eq!(current.windows[0].detail(), "WS 2\nkitty");
@@ -570,9 +646,9 @@ mod tests {
             r#""title":"Picker","workspace":{"id":1,"name":"1"}"#,
             r#""title":"Picker","workspace":{"id":3,"name":"3"}"#,
         );
-        let current = client_snapshot(&moved, 101).unwrap();
+        let current = client_snapshot(&moved, 101, APP_ID).unwrap();
         assert_eq!(current.destination.unwrap().name(), "3");
-        let gone = client_snapshot(original, 999).unwrap();
+        let gone = client_snapshot(original, 999, APP_ID).unwrap();
         assert!(gone.destination.is_none());
     }
 
