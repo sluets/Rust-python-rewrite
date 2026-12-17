@@ -12,6 +12,18 @@ impl MockProvider {
     pub fn snapshot(&self) -> &Snapshot {
         &self.0
     }
+    pub fn update_clock(&mut self, clock: crate::clock::Reading) -> bool {
+        let state = &mut self.0;
+        if clock == state.clock {
+            return false;
+        }
+        // Follow the new month only when displaying the current month.
+        if state.month == state.clock.month {
+            state.month = clock.month;
+        }
+        state.clock = clock;
+        true
+    }
     #[cfg(test)]
     pub fn expire_timer(&mut self) {
         self.0.timer.end = Some(Instant::now());

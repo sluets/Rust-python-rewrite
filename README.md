@@ -1,6 +1,6 @@
-# Shell Lab · Rev 0.2-dev1
+# Shell Lab · Rev 0.2-dev2
 
-Native GUI experiment for Arch Linux and Hyprland. The time utilities run locally. The bar clock, power and volume are simulated. The graphical demo can run alongside the Python shell. Two reserving bars can stack.
+Native GUI experiment for Arch Linux and Hyprland. The opt-in live bar uses live workspaces and your local time. The graphical demo can run alongside the Python shell. Two reserving bars can stack.
 
 WiFi, BT and volume show hover and press feedback only. Their future targets are nmtui, Blueman and pavucontrol. This build launches nothing and tracks no utility windows.
 
@@ -19,7 +19,9 @@ Each command prints the compositor's JSON response and exits without opening a w
 ./run.sh --app live-bar
 ```
 
-The live bar lists workspaces on each output and highlights the active one. Left-click a regular workspace label to focus it through Hyprland's Lua dispatcher. The highlight updates from Hyprland events, whether you switch by clicking or using a shortcut. Special workspaces appear as indicators and still use your Hyprland shortcuts. Other modules still use simulated data. Use `./run.sh --app bar` or `./run.sh --demo` for the simulated workspaces. Set `reserve_space = false` in an isolated test config if you do not want the test bar to reserve space alongside an existing bar.
+The live bar lists workspaces on each output and highlights the active one. Left-click a regular workspace label to focus it through Hyprland's Lua dispatcher. The highlight updates from Hyprland events, whether you switch by clicking or using a shortcut. Special workspaces appear as indicators and still use your Hyprland shortcuts.
+
+The live clock shows local time and updates at each minute boundary. Left-click it to open the calendar with today's date highlighted. Right-click toggles the date beside the time. The existing month arrows let you browse other months. Use `./run.sh --app bar` or `./run.sh --demo` for the fixed demo date and simulated workspaces. Set `reserve_space = false` in an isolated test config if you do not want the test bar to reserve space alongside an existing bar.
 
 ## Rev 0.1 baseline
 

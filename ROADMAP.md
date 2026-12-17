@@ -21,7 +21,8 @@
 - [x] Rev 0.2-dev1 — native read-only Hyprland monitor and workspace queries.
 - [x] Rev 0.2-dev1 — decode snapshots, subscribe to workspace and monitor events, and show live workspace state in the opt-in bar.
 - [x] Rev 0.2-dev1 — focus regular workspaces from the opt-in bar with a left-click.
-- [ ] Add shared window state, move and focus behavior, and real bar and clock services.
+- [x] Rev 0.2-dev2 — local time and current date in the opt-in live bar and calendar.
+- [ ] Add shared window state and move and focus behavior.
 - Special-workspace controls and music-player placement are deferred until the user chooses how to set them up.
 - [ ] Integrate media, notifications, tray, launcher parity, wallpaper, power and confirmed utilities separately. Retain mock mode.
 - [ ] Before production cutover — matched benchmarks, regression ledger, overnight zero-output and stress tests, rollback rehearsal and optional startup integration.

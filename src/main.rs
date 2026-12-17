@@ -1,5 +1,6 @@
 mod app;
 mod bar_menu;
+mod clock;
 mod config;
 mod diagnostics;
 mod editor;

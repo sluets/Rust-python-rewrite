@@ -77,12 +77,11 @@ impl Default for Snapshot {
             .map(|(a, b)| (a.into(), b.into()))
             .into(),
             notification: ("NoMeansNo – Rags".into(), "Tauon  /  Now playing".into()),
-            clock: ["12/16/2026  4:20 PM".into(), "4:20 PM".into()],
+            clock: crate::clock::Reading::demo(),
             volume: "64%".into(),
             workspace: 2,
             playing: true,
             date: true,
-            full_date: "Wednesday   ·   December 16".into(),
             tray: vec![
                 ("Chat", "Chat"),
                 ("Mail", "Mail"),

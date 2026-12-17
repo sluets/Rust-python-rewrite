@@ -1,6 +1,6 @@
 # Dependency and build policy
 
-## Rev 0.2-dev1
+## Rev 0.2-dev2
 
 The Rust archive contains the authoritative Cargo.lock and rust-toolchain.toml. Direct versions below come from that lockfile.
 

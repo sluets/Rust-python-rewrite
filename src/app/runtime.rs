@@ -87,6 +87,16 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let workspace_feed = live_workspaces
         .then(crate::hyprland::workspaces::Feed::start)
         .transpose()?;
+    let mut minute_timer = live_workspaces
+        .then(events::MinuteTimer::start)
+        .transpose()?;
+    if minute_timer.is_some() {
+        let clock = crate::clock::Reading::local_at(events::wall_seconds())?;
+        if std::env::var_os("SHELL_LAB_TRACE").is_some() {
+            eprintln!("Live clock: {}", clock.bar_label(true));
+        }
+        model.update_clock(clock);
+    }
     let conn = Connection::connect_to_env()?;
     let mut queue = conn.new_event_queue();
     let q = queue.handle();
@@ -153,6 +163,20 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut memory = log_memory.then(diagnostics::MemoryLog::new);
     loop {
         queue.dispatch_pending(&mut app)?;
+        if let Some(timer) = &mut minute_timer
+            && let Some(seconds) = timer.take()?
+            && app
+                .model
+                .update_clock(crate::clock::Reading::local_at(seconds)?)
+        {
+            if app.trace {
+                eprintln!("Live clock: {}", app.model.snapshot().clock.bar_label(true));
+            }
+            for (&id, surface) in &mut app.surfaces {
+                surface.frames.dirty |=
+                    matches!(surface_kind(id), SurfaceKind::Bar | SurfaceKind::Preview(4));
+            }
+        }
         if let Some(snapshot) = app.workspace_feed.as_mut().and_then(|feed| feed.take())
             && app.live_workspaces.as_ref() != Some(&snapshot)
         {
@@ -201,6 +225,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .min(),
             app.renderer.as_ref().map_or(-1, render::Renderer::image_fd),
             app.workspace_feed.as_ref().map_or(-1, |feed| feed.fd()),
+            minute_timer.as_ref().map_or(-1, events::MinuteTimer::fd),
             app.model.snapshot().timer.alarm_at,
         )? {
             app.reload()
