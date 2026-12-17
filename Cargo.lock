@@ -676,7 +676,7 @@ dependencies = [
 
 [[package]]
 name = "shell-lab"
-version = "0.1.0-dev18"
+version = "0.1.0-rc2"
 dependencies = [
  "cosmic-text",
  "glow",

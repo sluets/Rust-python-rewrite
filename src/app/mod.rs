@@ -1,0 +1,206 @@
+//! Shared native application state and surface identities.
+mod actions;
+mod input;
+mod runtime;
+mod surface;
+mod wayland;
+
+pub(crate) use runtime::run;
+
+use crate::Id;
+use crate::config::{Bar, Config, FILES, Layout, Position};
+use crate::input::Key;
+use crate::mock::MockProvider;
+use crate::state::Action;
+use crate::ui::*;
+use crate::widgets::Scene;
+use crate::{bar_menu, diagnostics, editor, egl, events, keyboard, pacing, render};
+
+use std::{
+    collections::{HashMap, HashSet},
+    rc::Rc,
+};
+use wayland_client::{
+    Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop,
+    protocol::{
+        wl_callback, wl_compositor, wl_keyboard, wl_output, wl_pointer, wl_registry, wl_seat,
+        wl_surface,
+    },
+};
+use wayland_protocols::{
+    wp::{
+        cursor_shape::v1::client::{
+            wp_cursor_shape_device_v1 as cursor, wp_cursor_shape_manager_v1 as cursors,
+        },
+        fractional_scale::v1::client::{
+            wp_fractional_scale_manager_v1 as fraction_manager, wp_fractional_scale_v1 as fraction,
+        },
+        viewporter::client::{wp_viewport, wp_viewporter},
+    },
+    xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base},
+};
+use wayland_protocols_wlr::layer_shell::v1::client::{
+    zwlr_layer_shell_v1 as layers, zwlr_layer_surface_v1 as layer,
+};
+type Q = QueueHandle<App>;
+// Keep the mock surfaces separate from compositor output names.
+const WALL: Id = PREVIEW + 1;
+const PREVIEW: Id = u32::MAX - 9;
+enum Role {
+    Overlay(layer::ZwlrLayerSurfaceV1),
+    Lab(xdg_surface::XdgSurface, xdg_toplevel::XdgToplevel),
+    Bar(layer::ZwlrLayerSurfaceV1),
+}
+struct Surface {
+    wl: wl_surface::WlSurface,
+    role: Role,
+    window: Option<egl::Window>,
+    viewport: Option<wp_viewport::WpViewport>,
+    fraction: Option<fraction::WpFractionalScaleV1>,
+    width: i32,
+    height: i32,
+    scale: f32,
+    managed: bool,
+    ready: bool,
+    frames: pacing::Frames,
+    stats: diagnostics::Stats,
+    waiting_images: bool,
+    scene: Scene,
+    nav: Option<Action>,
+    hover: Option<Action>,
+    pressed: Option<Action>,
+}
+impl Drop for Surface {
+    fn drop(&mut self) {
+        self.window.take();
+        if let Some(f) = &self.fraction {
+            f.destroy()
+        }
+        if let Some(v) = &self.viewport {
+            v.destroy()
+        }
+        match &self.role {
+            Role::Lab(x, t) => {
+                t.destroy();
+                x.destroy()
+            }
+            Role::Bar(b) | Role::Overlay(b) => b.destroy(),
+        }
+        self.wl.destroy();
+    }
+}
+fn overlay_geometry(
+    surface: &layer::ZwlrLayerSurfaceV1,
+    l: &Layout,
+    placement: Option<bar_menu::Placement>,
+) {
+    if let Some(p) = placement {
+        surface.set_anchor(layer::Anchor::Top | layer::Anchor::Left);
+        surface.set_margin(p.top, 0, 0, p.left);
+        surface.set_size(p.width, l.height);
+        surface.set_exclusive_zone(0);
+        return;
+    }
+    use layer::Anchor as A;
+    let anchor = match l.position {
+        Position::TopLeft => A::Top | A::Left,
+        Position::TopRight => A::Top | A::Right,
+        Position::BottomLeft => A::Bottom | A::Left,
+        Position::BottomRight => A::Bottom | A::Right,
+        _ => A::empty(),
+    };
+    let m = l.margin as i32;
+    surface.set_anchor(anchor);
+    surface.set_margin(
+        m + l.y_offset,
+        m - l.x_offset,
+        m - l.y_offset,
+        m + l.x_offset,
+    );
+    surface.set_size(l.width, l.height);
+    surface.set_exclusive_zone(0);
+}
+fn geometry(b: &layer::ZwlrLayerSurfaceV1, c: &Bar) {
+    b.set_exclusive_zone(if c.reserve_space { c.height as i32 } else { 0 });
+    b.set_size(0, c.height);
+    b.set_margin(c.margin, c.margin, 0, c.margin);
+}
+#[derive(Default)]
+struct Globals {
+    compositor: Option<wl_compositor::WlCompositor>,
+    wm: Option<xdg_wm_base::XdgWmBase>,
+    shell: Option<layers::ZwlrLayerShellV1>,
+    outputs: HashMap<Id, wl_output::WlOutput>,
+    closed: HashSet<Id>,
+    fractions: Option<fraction_manager::WpFractionalScaleManagerV1>,
+    viewporter: Option<wp_viewporter::WpViewporter>,
+    cursors: Option<cursors::WpCursorShapeManagerV1>,
+    cursor: Option<cursor::WpCursorShapeDeviceV1>,
+    pointer: Option<wl_pointer::WlPointer>,
+    keyboard: Option<wl_keyboard::WlKeyboard>,
+    seat: Option<(u32, wl_seat::WlSeat)>,
+}
+struct App {
+    surfaces: HashMap<Id, Surface>,
+    globals: Globals,
+    display: Rc<egl::Display>,
+    renderer: Option<render::Renderer>,
+    config: Config,
+    model: MockProvider,
+    menu_anchors: [Option<bar_menu::Anchor>; 10],
+    pointer_xy: (f32, f32),
+    focus: Option<Id>,
+    keyboard_focus: Option<Id>,
+    keyboard: keyboard::Keyboard,
+    editor: Option<editor::ThemeEditor>,
+    standalone: Option<usize>,
+    suppress_hover: [bool; 2],
+    wheel: f64,
+    bars: bool,
+    debug: diagnostics::DebugOptions,
+    frame_token: u64,
+    trace: bool,
+    software: bool,
+    quit: bool,
+}
+fn surface_name(id: Id) -> &'static str {
+    match surface_kind(id) {
+        SurfaceKind::Bar => "bar",
+        SurfaceKind::Lab => "playground",
+        SurfaceKind::Preview(i) => FILES[i],
+    }
+}
+fn surface_kind(id: Id) -> SurfaceKind {
+    match id {
+        0 => SurfaceKind::Lab,
+        PREVIEW.. => SurfaceKind::Preview((id - PREVIEW) as usize),
+        _ => SurfaceKind::Bar,
+    }
+}
+fn set_identity(top: &xdg_toplevel::XdgToplevel, l: &Layout, i: usize, title: &str) {
+    top.set_app_id(
+        l.app_id
+            .clone()
+            .unwrap_or_else(|| format!("hyprshell.{}", FILES[i])),
+    );
+    top.set_title(
+        l.window_title
+            .clone()
+            .unwrap_or_else(|| format!("Shell Lab • {title}")),
+    );
+}
+// xdg-shell sends native-endian u32 states. Leave maximized, fullscreen,
+// interactive resize and tiled dimensions under compositor control.
+fn managed(states: &[u8]) -> bool {
+    states
+        .chunks_exact(4)
+        .any(|b| matches!(u32::from_ne_bytes(b.try_into().unwrap()),1..=3|5..=8))
+}
+
+#[test]
+fn compositor_sizing_states() {
+    assert!(!managed(&4u32.to_ne_bytes()));
+    for state in [1u32, 2, 3, 5, 6, 7, 8] {
+        assert!(managed(&state.to_ne_bytes()));
+    }
+}

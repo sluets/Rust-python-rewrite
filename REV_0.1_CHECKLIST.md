@@ -1,6 +1,52 @@
 # Rev 0.1 | Living GUI checklist
 
-**Updated 2026-12-17 · Current build 0.1-dev18 · Visual baseline dev4c · Milestone open**
+**Updated 2026-12-17 · Current build 0.1-rc2 · Visual baseline dev4c · Milestone open**
+
+## RC2 continuation decision · 17 December 2026
+
+The user approved moving forward with RC2 based on the Intel live results. AMD verification is deferred and does not block further development. AMD behavior remains unverified.
+
+## RC2 Intel bar and idle test · 17 December 2026
+
+Ran the full `long-text` demo on Intel UHD under Hyprland at 1920×1080, 120 Hz, scale 1. Used an isolated copy of the configuration with bar reservation disabled. The user confirmed the clock, media and tray menus stayed anchored and both clock and media right-click actions worked. The user also reported opening and closing the standalone playground previews successfully.
+
+With media paused, process CPU counters did not advance and RSS held at 62,340 KiB (60.9 MiB) throughout the 120-second sample from /proc. This measures RC2 process CPU and RSS. GPU usage, compositor CPU, redraws, and wakeups were outside the measurement. Closing the playground ended the demo with status 0 after 399 seconds, and the user confirmed the RC2 bar disappeared.
+
+The next live checks are launcher and notification text fit and hit targets, live offsets, output switching, and the matched AMD run when available.
+
+## RC2 Intel smoke test · 17 December 2026
+
+RC2 launched from the working tree with `./run.sh --app playground --debug-memory`. On the live Hyprland session, RC2 reported its first playground frame using Mesa Intel UHD Graphics (ICL GT1), OpenGL ES 3.2, and Mesa 26.3.2-arch1.1. The active output was 1920×1080 at 120 Hz and scale 1. This verifies standalone startup and hardware rendering. Input, bar and menu behavior, multi-output handling, steady-state performance, and AMD coverage remain open.
+
+## RC2 promotion · 17 December 2026
+
+RC2 is the working source as of 17 December 2026, following the user's initial pass and approval to promote it. The root RC2 binary passed configuration validation. Matched Intel and AMD live checks and profiling remain open.
+
+## RC2 user feedback · 17 December 2026
+
+The user reported that RC2 appears to be working fine. The report did not specify the machine, scenarios, or duration. Matched Intel and AMD checks and profiling remain open.
+
+## RC2 verification · 17 December 2026
+
+RC1 failed the all-target check with E0432 in src/bar_menu.rs. The module split moved Id out of the crate root. RC2 restores the shared u32 alias there and imports it in app. Rustfmt removed one extra blank line in calculator tests. The package and playground labels now identify RC2. Dependencies and shipped settings match dev18.
+
+**Build** — Arch Linux, Rust 1.90.0, offline Cargo. Formatting, locked all-target check, strict Clippy, locked release build and config validation passed.
+
+**Simulated tests** — All 93 ordinary release tests passed. The separate surfaceless GLES test passed. Forced Mesa llvmpipe comparisons against local dev18 matched byte for byte across 216 theme captures, three menu composites and 33 of 37 scenes. Only the playground title region differed in lab, after, samples and motion (raw RGBA x 312–467, y 648–658), consistent with the build label.
+
+**Live review** — No matched Hyprland, physical GPU or profiling results were recorded during automated verification. Run the demo on Intel and AMD with matched settings for milestone acceptance.
+
+## RC1 preparation · 17 December 2026
+
+RC1 preparation reorganizes dev18 without changing the mock actions, layouts, widget calculations, configuration schema or renderer. The build label changes to 0.1-rc1. The entry point shrinks from 1,553 to 23 lines; the native application now has separate runtime, Wayland dispatch, surface, input and action modules. Calendar, media, tray, burst, calculator and timer panel methods move into individual modules. Calculator and timer models have distinct modules behind the same tools API. Mock fixtures and scenarios move out of the reducer; the demo is permanent. Large UI, mock and GLES test modules are separated from implementations.
+
+Static checks compared 382 function blocks after normalizing only visibility, indentation, moved include paths and the build label; all 94 test definitions remain, including the ignored GLES test. 176 assets, config, fixtures, shaders, scripts, pinned toolchain and bundled theme index files are byte-identical to dev18. All literal Rust include paths resolve. Cargo.toml and Cargo.lock differ only in the shell package version. This is a source comparison, not compilation or behavioral proof.
+
+The preparation environment lacked Cargo. RC1 subsequently failed compilation on Arch. See the RC2 results above.
+
+- [x] Complete mechanical source separation and static equivalence checks.
+- [x] Repair RC1 import failure and repeat `./test.sh --offscreen` on RC2.
+- [ ] Follow RC2_REVIEW.md on Intel and AMD. Record hardware results before sign-off.
 
 ## Dev18 · 17 December 2026
 
@@ -107,7 +153,7 @@ The native renderer now supports independent corners on frames and images. Neste
 
 The locked Rust 1.90.0 release build, formatting, all-target check, strict Clippy, 58 unit tests, all eleven TOML files and one separate offscreen GLES test passed. Mesa llvmpipe rendered the samples. Pixel assertions cover asymmetric corners, gradient framing and intersecting viewports at 1.5×. The original dev4c target fixture remains unchanged. Software rendering does not establish GPU performance. This host denied Unix domain socket creation, so Wayland and Hyprland checks remain open.
 
-**Next step** — test dev18 on the Intel laptop and AMD desktop before RC1. The earlier measurements below remain historical.
+**Historical next step at dev10** — test the then-current build. RC2 now requires the new matched checks above.
 
 - [ ] Check Tab and Shift+Tab in Playground, Samples and Power. Confirm the disabled sample is skipped, Enter or Space activates a mock button and moving the pointer returns control.
 - [ ] Open a tray menu by keyboard. Tab through commands, Escape to the icon, then test Left and Right on volume and seek sliders.
@@ -323,9 +369,9 @@ Desktop — Ryzen 7 7800X3D, RX 9070 XT, dual 2560×1440. Laptop — 10th-genera
 
 | Check | AMD desktop | Intel laptop |
 |---|---|---|
-| Dev18 long text, row targets and right-clicks | Pending | Pending |
+| Long text, row targets and right-clicks | Pending | RC2 long-text scenario tested. Clock and media right-clicks passed. Launcher and notification text fit and row targets remain open. |
 | Dynamic hover, selection and click alignment | Pending | dev15 default movement accepted. Edge checks pending |
-| Bar menu alignment, switching outputs and live offsets | Pending | Pending |
+| Bar menu alignment, switching outputs and live offsets | Pending | RC2 clock, media and tray alignment passed on one display. Switching outputs and live offsets remain open. |
 | Dev16b theme isolation, Apply and borders | Pending | Pending |
 | Dev16a selection, menus and focus | Pending | Pending |
 | Native editor, disk conflicts and demo reload | Pending | Pending |
@@ -337,7 +383,7 @@ Desktop — Ryzen 7 7800X3D, RX 9070 XT, dual 2560×1440. Laptop — 10th-genera
 | Enumeration, reservation and multiple outputs where available | Dev8a dual displays working. Reservation not measured | Pending |
 | Unplug, reconnect, wake, zero outputs and recovery | Dev8a disabling one passed. Remaining cases pending | Pending |
 | Workspace switching with media and burst | Pending | Dev8a retest clean. Monitor recurrence |
-| Idle CPU, redraws and wakeups | btop 0.0% in one sample. Sustained idle pending | Pending |
+| Idle CPU, redraws and wakeups | btop 0.0% in one sample. Sustained idle pending | RC2 CPU ticks unchanged and 62,340 KiB RSS over 120 seconds paused. Redraws and wakeups remain open. |
 | CPU during gallery and launcher scrolling | Pending | Up to 1.1% observed with all windows open |
 | RSS and PSS at idle and under load | btop 82M all open. Matched RSS/PSS pending | Dev7 ps 61.7 MiB RSS. Dev8 btop 58M all open. Idle and PSS pending |
 | GPU utilization and VRAM or shared memory | Pending | Pending |
@@ -373,9 +419,10 @@ For each run record date, build, host, compositor and driver, outputs, scale, re
 | dev17 (delivered) | Output-specific bar menu placement and offsets |
 | dev17a (delivered) | Fixed bar menu positions |
 | dev18 (delivered) | Text fitting and pointer checks |
-| RC1 | Matched hardware checks, profiling, regression review and documentation |
+| RC1 (superseded) | File separation complete. Failed the all-target check. |
+| RC2 (current) | Automated checks passed. Live regression review and profiling pending. |
 | 0.1 | GUI acceptance and archived checklist |
-| 0.2 or later | After approval, start real integration with native Hyprland IPC and workspaces |
+| 0.2 or later | After approval, start real integration with native Hyprland IPC, workspaces, monitors and clock; integrate other providers separately |
 
 Build numbers are provisional. Split work as needed. The original audit estimated roughly 55–60% overall, with rendering 80%, visual direction 90%, configuration 85%, GUI engine 40%, mock applications 55%, interaction 30% and performance validation 15%. These were subjective dev4c estimates. Use the individual checks for sign-off.
 
@@ -419,3 +466,10 @@ Real Hyprland IPC, workspace and window tracking, D-Bus ownership, MPRIS, notifi
 | 2026-12-17 | 0.1-dev17 | Clock, media and tray layer overlays, click remapping and independent live offsets. Live placement pending. |
 | 2026-12-17 | 0.1-dev17a | Fixed menu positions independent of module width. |
 | 2026-12-17 | 0.1-dev18 | Text fitting and pointer checks. Hardware review next. |
+| 2026-12-17 | 0.1-rc1 preparation | Mechanical module split and static comparison complete. Rust toolchain unavailable; build, tests, hardware, profiling and sign-off pending. |
+| 2026-12-17 | 0.1-rc2 | Restored shared Id after RC1 failed compilation. Automated checks passed. Live review pending. |
+| 2026-12-17 | 0.1-rc2 feedback | User reported RC2 appears to work. Matched hardware checks remain open. |
+| 2026-12-17 | 0.1-rc2 promotion | Promoted on user approval. Root configuration validation passed. Matched hardware checks remain open. |
+| 2026-12-17 | 0.1-rc2 Intel smoke test | Standalone playground started on live Hyprland and rendered its first frame on Intel UHD. |
+| 2026-12-17 | 0.1-rc2 Intel demo | Three bar menus and two right-click actions passed. Two-minute paused sample stable. Clean demo exit and bar removal confirmed. |
+| 2026-12-17 | 0.1-rc2 continuation | User approved moving forward after Intel live checks. AMD verification deferred. |

@@ -1,0 +1,411 @@
+//! Native Wayland protocol dispatch.
+use super::*;
+
+// Keep generated protocol boilerplate out of the event handlers.
+macro_rules! handler{
+ ($module:ident,$ty:ident,$data:ty,|$app:ident,$object:ident,$event:ident,$id:ident,$q:ident|$body:block)=>{
+ impl Dispatch<$module::$ty,$data> for App{
+ fn event($app:&mut Self,$object:&$module::$ty,$event:$module::Event,$id:&$data,_:&Connection,$q:&Q)$body
+ }
+ }}
+delegate_noop!(App: ignore wl_compositor::WlCompositor);
+delegate_noop!(App: ignore layers::ZwlrLayerShellV1);
+delegate_noop!(App: ignore fraction_manager::WpFractionalScaleManagerV1);
+delegate_noop!(App: ignore wp_viewporter::WpViewporter);
+delegate_noop!(App: ignore wp_viewport::WpViewport);
+delegate_noop!(App: ignore cursors::WpCursorShapeManagerV1);
+delegate_noop!(App: ignore cursor::WpCursorShapeDeviceV1);
+handler!(wl_registry, WlRegistry, (), |a, r, e, _id, q| {
+    let g = &mut a.globals;
+    match e {
+        wl_registry::Event::Global {
+            name,
+            interface,
+            version,
+        } => match interface.as_str() {
+            "wl_compositor" if version >= 4 => {
+                g.compositor = Some(r.bind(name, version.min(6), q, ()))
+            }
+            "wl_output" => {
+                g.outputs
+                    .insert(name, r.bind(name, version.min(4), q, name));
+            }
+            "xdg_wm_base" => g.wm = Some(r.bind(name, version.min(6), q, ())),
+            "zwlr_layer_shell_v1" => g.shell = Some(r.bind(name, version.min(4), q, ())),
+            "wl_seat" if version >= 5 && g.seat.is_none() => {
+                g.seat = Some((name, r.bind::<wl_seat::WlSeat, _, _>(name, 5, q, ())));
+            }
+            "wp_viewporter" => g.viewporter = Some(r.bind(name, 1, q, ())),
+            "wp_fractional_scale_manager_v1" => g.fractions = Some(r.bind(name, 1, q, ())),
+            "wp_cursor_shape_manager_v1" => g.cursors = Some(r.bind(name, 1, q, ())),
+            _ => (),
+        },
+        wl_registry::Event::GlobalRemove { name } => {
+            if g.seat.as_ref().is_some_and(|(n, _)| *n == name) {
+                if let Some(k) = g.keyboard.take() {
+                    k.release()
+                }
+                if let Some(c) = g.cursor.take() {
+                    c.destroy()
+                }
+                if let Some(p) = g.pointer.take() {
+                    p.release()
+                }
+                if let Some((_, seat)) = g.seat.take() {
+                    seat.release()
+                }
+                a.leave();
+                a.set_keyboard_focus(None);
+                a.keyboard = Default::default();
+                return;
+            }
+            if let Some(out) = g.outputs.remove(&name) {
+                a.surfaces.remove(&name);
+                g.closed.remove(&name);
+                if a.focus == Some(name) {
+                    a.focus = None
+                }
+                if out.version() >= 3 {
+                    out.release()
+                }
+                a.close_output_menus(name);
+            }
+        }
+        _ => (),
+    }
+});
+handler!(wl_output, WlOutput, Id, |a, _o, e, id, _q| {
+    if let wl_output::Event::Scale { factor } = e
+        && let Some(s) = a.surfaces.get_mut(id)
+        && s.viewport.is_none()
+        && s.wl.version() < 6
+    {
+        s.scale = factor as f32;
+        s.frames.dirty = true;
+    }
+});
+handler!(wl_surface, WlSurface, Id, |a, _o, e, id, _q| {
+    if let wl_surface::Event::PreferredBufferScale { factor } = e
+        && let Some(s) = a.surfaces.get_mut(id)
+        && s.viewport.is_none()
+    {
+        s.scale = factor as f32;
+        s.frames.dirty = true;
+    }
+});
+handler!(fraction, WpFractionalScaleV1, Id, |a, _o, e, id, _q| {
+    if let fraction::Event::PreferredScale { scale } = e
+        && let Some(s) = a.surfaces.get_mut(id)
+    {
+        s.scale = scale as f32 / 120.;
+        s.frames.dirty = true;
+    }
+});
+handler!(xdg_wm_base, XdgWmBase, (), |a, o, e, _id, _q| {
+    if let xdg_wm_base::Event::Ping { serial } = e {
+        o.pong(serial);
+        if a.trace {
+            eprintln!("Wayland ping answered {serial}");
+        }
+    }
+});
+handler!(xdg_surface, XdgSurface, Id, |a, o, e, id, _q| {
+    if let xdg_surface::Event::Configure { serial } = e
+        && let Some(s) = a.surfaces.get_mut(id)
+        && matches!(&s.role,Role::Lab(x,_) if x==o)
+    {
+        o.ack_configure(serial);
+        s.ready = true;
+        s.frames.dirty = true;
+    }
+});
+handler!(xdg_toplevel, XdgToplevel, Id, |a, o, e, id, _q| {
+    if !matches!(a.surfaces.get(id).map(|s|&s.role),Some(Role::Lab(_,top)) if top==o) {
+        return;
+    }
+    match e {
+        xdg_toplevel::Event::Configure {
+            width,
+            height,
+            states,
+        } => {
+            if let Some(s) = a.surfaces.get_mut(id) {
+                s.managed = managed(&states);
+                let suspended = states.chunks_exact(4).any(|b| {
+                    u32::from_ne_bytes(b.try_into().unwrap())
+                        == xdg_toplevel::State::Suspended as u32
+                });
+                if a.trace && suspended != s.frames.suspended {
+                    eprintln!("surface {:?} suspended={suspended}", surface_name(*id));
+                }
+                s.frames.suspended = suspended;
+                if width > 0 {
+                    s.width = width
+                }
+                if height > 0 {
+                    s.height = height
+                }
+            }
+        }
+        xdg_toplevel::Event::Close => {
+            if *id == 0 {
+                if a.editor.is_some() {
+                    a.dispatch(Action::Theme(editor::Control::Close))
+                } else {
+                    a.quit = true
+                }
+            } else {
+                a.close_preview(*id)
+            }
+        }
+        _ => (),
+    }
+});
+handler!(layer, ZwlrLayerSurfaceV1, Id, |a, o, e, id, _q| {
+    if !matches!(a.surfaces.get(id).map(|s|&s.role),Some(Role::Bar(layer)|Role::Overlay(layer)) if layer==o)
+    {
+        return;
+    }
+    match e {
+        layer::Event::Configure {
+            serial,
+            width,
+            height,
+        } => {
+            o.ack_configure(serial);
+            let s = a.surfaces.get_mut(id).unwrap();
+            if *id >= PREVIEW {
+                s.width = if width == 0 {
+                    a.config.views[(*id - PREVIEW) as usize].0.width as i32
+                } else {
+                    width as i32
+                };
+                s.height = if height == 0 {
+                    a.config.views[(*id - PREVIEW) as usize].0.height as i32
+                } else {
+                    height as i32
+                };
+                s.ready = true;
+                s.frames.dirty = true;
+                return;
+            }
+            s.width = if width == 0 { 1024 } else { width as i32 };
+            s.height = if height == 0 {
+                a.config.bar.height as i32
+            } else {
+                height as i32
+            };
+            s.ready = true;
+            s.frames.dirty = true;
+        }
+        layer::Event::Closed => {
+            if *id >= PREVIEW {
+                a.close_preview(*id);
+                return;
+            }
+            a.surfaces.remove(id);
+            a.globals.closed.insert(*id);
+            a.close_output_menus(*id);
+            if a.focus == Some(*id) {
+                a.focus = None
+            }
+        }
+        _ => (),
+    }
+});
+handler!(wl_callback, WlCallback, (Id, u64), |a, _o, _e, data, _q| {
+    if let Some(s) = a.surfaces.get_mut(&data.0) {
+        s.frames.completed(data.1, s.scene.animating);
+    }
+});
+handler!(wl_seat, WlSeat, (), |a, seat, e, _id, q| {
+    if !a
+        .globals
+        .seat
+        .as_ref()
+        .is_some_and(|(_, current)| current == seat)
+    {
+        return;
+    }
+    if let wl_seat::Event::Capabilities {
+        capabilities: WEnum::Value(c),
+    } = e
+    {
+        if c.contains(wl_seat::Capability::Keyboard) {
+            if a.globals.keyboard.is_none() {
+                a.globals.keyboard = Some(seat.get_keyboard(q, ()));
+            }
+        } else if let Some(k) = a.globals.keyboard.take() {
+            k.release();
+            a.set_keyboard_focus(None);
+            a.keyboard = Default::default();
+        }
+        if c.contains(wl_seat::Capability::Pointer) {
+            if a.globals.pointer.is_none() {
+                let p = seat.get_pointer(q, ());
+                a.globals.cursor = a.globals.cursors.as_ref().map(|m| m.get_pointer(&p, q, ()));
+                a.globals.pointer = Some(p);
+            }
+        } else {
+            a.leave();
+            if let Some(c) = a.globals.cursor.take() {
+                c.destroy()
+            }
+            if let Some(p) = a.globals.pointer.take() {
+                p.release()
+            }
+        }
+    }
+});
+handler!(wl_keyboard, WlKeyboard, (), |a, k, e, _id, _q| {
+    if a.globals.keyboard.as_ref() != Some(k) {
+        return;
+    }
+    use wl_keyboard::Event;
+    match e {
+        Event::Keymap {
+            format: WEnum::Value(wl_keyboard::KeymapFormat::XkbV1),
+            fd,
+            size,
+        } => a.keyboard.keymap(fd, size),
+        Event::Keymap { .. } => a.keyboard = Default::default(),
+        Event::Enter { surface, .. } => {
+            let id = surface
+                .data::<Id>()
+                .copied()
+                .filter(|id| a.surfaces.get(id).is_some_and(|s| s.wl == surface));
+            a.set_keyboard_focus(id);
+        }
+        Event::Leave { surface, .. } => {
+            if a.keyboard_focus
+                .and_then(|id| a.surfaces.get(&id))
+                .is_some_and(|s| s.wl == surface)
+            {
+                a.set_keyboard_focus(None);
+            }
+        }
+        Event::Modifiers {
+            mods_depressed,
+            mods_latched,
+            mods_locked,
+            group,
+            ..
+        } => a
+            .keyboard
+            .modifiers(mods_depressed, mods_latched, mods_locked, group),
+        Event::RepeatInfo { rate, delay } => a.keyboard.settings(rate, delay),
+        Event::Key {
+            key,
+            state: WEnum::Value(wl_keyboard::KeyState::Released),
+            ..
+        } => a.keyboard.release(key),
+        Event::Key {
+            key,
+            state: WEnum::Value(wl_keyboard::KeyState::Pressed),
+            ..
+        } if a.keyboard_focus.is_some_and(|id| id == 0 || id >= PREVIEW) => {
+            if let Some(event) = a.keyboard.press(key) {
+                if !matches!(a.keyboard_focus, Some(PREVIEW | WALL)) {
+                    a.keyboard.cancel();
+                }
+                a.on_key(event);
+            }
+        }
+        _ => (),
+    }
+});
+handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
+    if a.globals.pointer.as_ref() != Some(pointer) {
+        return;
+    }
+    match e {
+        wl_pointer::Event::Enter {
+            serial,
+            surface,
+            surface_x,
+            surface_y,
+        } => {
+            a.leave();
+            a.focus = surface.data::<Id>().copied();
+            if let Some(c) = &a.globals.cursor {
+                c.set_shape(serial, cursor::Shape::Default)
+            }
+            a.motion(surface_x, surface_y, false);
+        }
+        wl_pointer::Event::Motion {
+            surface_x,
+            surface_y,
+            ..
+        } => a.motion(surface_x, surface_y, true),
+        wl_pointer::Event::Axis {
+            axis: WEnum::Value(wl_pointer::Axis::VerticalScroll),
+            value,
+            ..
+        } => a.scroll_view(value),
+        wl_pointer::Event::Leave { .. } => a.leave(),
+        wl_pointer::Event::Button {
+            button: 0x111,
+            state: WEnum::Value(wl_pointer::ButtonState::Pressed),
+            ..
+        } if a.bars
+            && a.focus
+                .is_some_and(|id| matches!(surface_kind(id), SurfaceKind::Bar)) =>
+        {
+            if let Some(action) = a
+                .focus
+                .and_then(|id| a.surfaces.get(&id))
+                .and_then(|s| s.scene.hit(a.pointer_xy.0, a.pointer_xy.1))
+            {
+                a.bar_click(action, true)
+            }
+        }
+        wl_pointer::Event::Button {
+            button: 0x111,
+            state: WEnum::Value(wl_pointer::ButtonState::Pressed),
+            ..
+        } if a.focus == Some(PREVIEW + 6) => {
+            if let Some(surface) = a.surfaces.get(&(PREVIEW + 6)) {
+                let action = match surface.scene.hit(a.pointer_xy.0, a.pointer_xy.1) {
+                    Some(Action::Menu(i)) => Action::Menu(i),
+                    _ => Action::Menu(None),
+                };
+                a.dispatch(action);
+            }
+        }
+        wl_pointer::Event::Button {
+            button: 0x110,
+            state: WEnum::Value(state),
+            ..
+        } => {
+            if let Some(s) = a.focus.and_then(|id| a.surfaces.get_mut(&id)) {
+                s.frames.dirty = true;
+                if state == wl_pointer::ButtonState::Pressed {
+                    s.nav = None;
+                    s.hover = s.scene.hit(a.pointer_xy.0, a.pointer_xy.1);
+                    if s.hover.is_none()
+                        && let Some(e) = a.editor.as_mut()
+                        && e.typing()
+                    {
+                        e.click(editor::Control::Dismiss);
+                    }
+                    if let Some(id @ (PREVIEW | WALL)) = a.focus
+                        && a.suppress_hover[(id - PREVIEW) as usize]
+                    {
+                        a.suppress_hover[(id - PREVIEW) as usize] = false;
+                    }
+                    a.model.point_at(s.hover);
+                    s.pressed = s.hover
+                } else if let Some(action) = s.pressed.take()
+                    && Some(action) == s.scene.hit(a.pointer_xy.0, a.pointer_xy.1)
+                {
+                    if matches!(s.role, Role::Bar(_)) {
+                        a.bar_click(action, false)
+                    } else {
+                        a.dispatch(action);
+                    }
+                }
+            }
+        }
+        _ => (),
+    }
+});
