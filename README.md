@@ -1,10 +1,14 @@
-# Shell Lab · Rev 0.1-dev18
+# Shell Lab · Rev 0.1-rc2 (working build; live review pending)
 
 Native GUI experiment for Arch Linux and Hyprland. The time utilities run locally. The regular bar clock, power and volume are simulated. There are no commands behind the buttons, production sockets, D-Bus services, installation steps or Hyprland edits. You can keep the Python shell running. Two reserving bars can stack.
 
 WiFi, BT and volume show hover and press feedback only. Their future targets are nmtui, Blueman and pavucontrol. This build launches nothing and tracks no utility windows.
 
-## Dev18 review
+## RC2 validation
+
+Read [RC2_REVIEW.md](RC2_REVIEW.md) before testing. The source was reorganized without intended behavior changes. Automated checks passed. Repeat `./test.sh --offscreen` before live review. Retain dev18 for rollback. Use the following dev18 regression cases on RC2.
+
+## Dev18 visual regression
 
 Run `./run.sh --demo --scenario long-text`. Check the first launcher row, notification and player against [these offscreen examples](docs/dev18-text.png). Resize and restore the launcher. Rows should remain clickable through both lines. On the bar, right-click near the end of a changing track and toggle the clock. Make sure open panels stay fixed. Repeat with `--scenario crowded` for tray and workspace edges.
 
@@ -157,7 +161,7 @@ No Hyprland rules are required. Keep the previous folder for rollback. Your elev
 
 ### Optional diagnostics
 
-For overnight monitoring run `./run.sh --demo --debug-memory 2>&1 | tee dev18.log`. Add `env SHELL_LAB_TRACE=1` before ./run.sh for frame and ping details. Memory lines include Unix seconds, monotonic elapsed seconds and resident KiB from /proc/self/status at startup, roughly every minute and on normal window close. The timer wakes the event loop without scheduling a redraw. A stalled or suspended loop can leave gaps. Ctrl+C can skip the final sample.
+For overnight monitoring run `./run.sh --demo --debug-memory 2>&1 | tee rc2.log`. Add `env SHELL_LAB_TRACE=1` before ./run.sh for frame and ping details. Memory lines include Unix seconds, monotonic elapsed seconds and resident KiB from /proc/self/status at startup, roughly every minute and on normal window close. The timer wakes the event loop without scheduling a redraw. A stalled or suspended loop can leave gaps. Ctrl+C can skip the final sample.
 
 ```sh
 ./run.sh --demo --scenario animation --debug-render
@@ -181,7 +185,7 @@ An explicit --app restricts which view opens. Scenarios select simulated startup
 
 ### Regression checks
 
-The dev8a laptop retest did not repeat the unresponsive warning. The desktop handled disabling one of two displays without duplicate bars. Repeat both checks on dev18. If a stall returns, capture a short trace with `env SHELL_LAB_TRACE=1 ./run.sh --demo 2>&1 | tee dev18.log`. Try Media playing and paused, with and without Burst. Return to the workspace and verify repaint. Share relevant lines around any warning. See REV_0.1_CHECKLIST.md and FEATURES.md for evidence and outstanding checks.
+The dev8a laptop retest did not repeat the unresponsive warning. The desktop handled disabling one of two displays without duplicate bars. Repeat both checks on RC2. If a stall returns, capture a short trace with `env SHELL_LAB_TRACE=1 ./run.sh --demo 2>&1 | tee rc2.log`. Try Media playing and paused, with and without Burst. Return to the workspace and verify repaint. Share relevant lines around any warning. See REV_0.1_CHECKLIST.md and FEATURES.md for evidence and outstanding checks.
 
 ## Dependencies
 
@@ -191,7 +195,7 @@ Cargo.lock is authoritative. The system backend of wayland-client 0.31.15 suppli
 
 ## Try the GUI
 
-The eight switches open previews. You can also use PWR on the bar. The launcher opens either internal utility or logs a simulated external choice. Wallpaper thumbnails come from bundled samples and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. Click the single notification to dismiss it. Make sure the terminal prints Shell Lab 0.1.0-dev18.
+The eight switches open previews. You can also use PWR on the bar. The launcher opens either internal utility or logs a simulated external choice. Wallpaper thumbnails come from bundled samples and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. Click the single notification to dismiss it. Make sure the terminal prints Shell Lab 0.1.0-rc2.
 
 ### Preview checks
 
@@ -299,7 +303,7 @@ Click anywhere on Square and Alpha. Look for selected borders, a circle, reverse
 
 ## Implementation and safety
 
-src/main.rs owns the Wayland registry, configure acknowledgments, frame pacing, resizing and pointer dispatch. Each output global gets its own bar. Removed outputs drop their native window before the role and wl_surface. A closed bar stays retired until that output global is replaced. Fractional scale plus viewporter take precedence over integer buffer scaling. src/events.rs waits on the Wayland, inotify and image completion fds with no polling timer at idle.
+src/app/wayland.rs handles registry and protocol dispatch; src/app/surface.rs owns surface lifecycle, drawing and reload; src/app/input.rs handles input; src/app/runtime.rs runs the event loop. Each output global gets its own bar. Removed outputs drop their native window before the role and wl_surface. A closed bar stays retired until that output global is replaced. Fractional scale plus viewporter take precedence over integer buffer scaling. src/events.rs waits on the Wayland, inotify and image completion fds with no polling timer at idle.
 
 src/ui.rs routes read-only snapshots to the views in src/ui/. The mock provider owns the data and handles actions. Shared widgets produce paint commands and hit regions. A flexible row arranges bar modules. The playground scales a three-card layout to the window. src/render.rs batches triangles and clips glyph quads to widget boundaries. A 128-entry shaping cache and one 1024×1024 RGBA8 glyph atlas serve all windows. On atlas exhaustion, pending geometry is submitted before reuse. Coverage and color glyphs share storage with separate shader paths. GLSL uses premultiplied alpha, distance-based edges and vertical gradients.
 

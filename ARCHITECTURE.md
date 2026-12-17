@@ -1,6 +1,6 @@
 # Active architecture — Rev 0.1
 
-## Implemented through dev18
+## Dev18 implementation and RC2 source organization (live review pending)
 
 Paint::Flow fits text in physical bounds using cached Cosmic Text measurements. Layout breaks long words at grapheme boundaries and limits lines to the available height. Hit regions remain independent of text flow.
 
@@ -10,14 +10,19 @@ The active theme.toml includes its own colors and style. Presets are complete do
 
 | Boundary | Ownership |
 |---|---|
-| src/main.rs, src/events.rs | Wayland roles, outputs, event delivery, frame callbacks, file watching and scheduling |
+| src/main.rs | Binary entry point |
+| src/app/mod.rs, src/app/runtime.rs | Shared application state, argument handling, startup and event loop |
+| src/app/wayland.rs, src/app/surface.rs | Protocol handlers, output/surface lifecycle, frame presentation and reload |
+| src/app/input.rs, src/app/actions.rs | Input, popup ownership and typed action dispatch/invalidation |
+| src/events.rs | File watching, deadlines and polling |
 | src/images.rs | Worker, deduplication, decoding and eventfd wakeups |
 | src/keyboard.rs | Narrow libxkbcommon FFI, compositor keymap, modifiers and cancellable repeat deadlines |
 | src/input.rs | UTF-8 editor, list cursor and filtered indices into the mock catalog |
 | src/config.rs | Validate and resolve TOML before changing the active configuration |
 | src/state.rs | Snapshot data and typed Action values, independent of platform and graphics APIs |
-| src/mock.rs | Mock content, state transitions and explicit preview close handling |
-| src/ui.rs and src/ui/ | Surface routing and invalidation, bar, playground and preview composition |
+| src/mock.rs, src/mock/ | Mock transitions, fixture data, scenarios and dedicated tests |
+| src/ui.rs and src/ui/ | Surface routing, shared panel composition, individual panel modules, bar, playground and previews |
+| src/tools.rs, src/tools/ | Public utility model API, calculator and time tools |
 | src/layout.rs | Logical rectangles, row/column sizing, equal fill, overflow compression, uniform grids, anchored overlay and scaling |
 | src/widgets.rs | Scene, reverse-order hit testing, button identity and feedback, shared frames, panels, shapes and labels |
 | src/render.rs, src/egl.rs and GLSL | Shared text measurement, atlas and GPU resources, paint commands and presentation |
@@ -30,7 +35,7 @@ One worker accepts up to eight distinct outstanding image requests. It decodes p
 
 src/pacing.rs tracks pending frame tokens independently per surface. A callback clears only its own token. Dirty state is retained while blocked. The first configure permits the initial draw. On xdg-shell v6, suspended toplevels wait for an unsuspended configure. Older versions rely on frame callbacks. The GL thread requests swap interval zero once per Wayland window after binding it. Driver waits can still occur. Accumulate decoded results until the next permitted draw. Dispatch pending Wayland events again before polling.
 
-The first eight previews appear in Playground. Calculator and Timer use slots 8 and 9. Playground uses layout 10. src/tools.rs implements session-local utility state. Timer deadlines share the existing event loop and use monotonic time. A running stopwatch continues ticking once per second for the bar when its window closes. Local alarms resolve to the next matching real minute through localtime_r and use an absolute CLOCK_REALTIME timerfd in the poll loop. The alarm descriptor closes on cancellation or replacement. Native calls stay in src/events.rs. The mock provider owns playback and notification deadlines. Poll waits for the earliest keyboard, mock or reload deadline and also wakes for display and image events. Closing the panels drops their deadlines. src/ui/panels.rs composes the calendar, player, tray menu and burst. Slider regions map horizontal pointer position to typed actions. A 128-entry least-recently-used text cache prevents calendar labels from flushing the entire cache. The wallpaper grid shares one selection across input methods.
+The first eight previews appear in Playground. Calculator and Timer use slots 8 and 9. Playground uses layout 10. src/tools/ implements session-local utility state, re-exported by src/tools.rs. Timer deadlines share the existing event loop and use monotonic time. A running stopwatch continues ticking once per second for the bar when its window closes. Local alarms resolve to the next matching real minute through localtime_r and use an absolute CLOCK_REALTIME timerfd in the poll loop. The alarm descriptor closes on cancellation or replacement. Native calls stay in src/events.rs. The mock provider owns playback and notification deadlines. Poll waits for the earliest keyboard, mock or reload deadline and also wakes for display and image events. Closing the panels drops their deadlines. src/ui/panels.rs owns shared panel composition; src/ui/panels/ contains the individual calendar, player, tray, burst, calculator and timer layouts. Slider regions map horizontal pointer position to typed actions. A 128-entry least-recently-used text cache prevents calendar labels from flushing the entire cache. The wallpaper grid shares one selection across input methods.
 
 Window IDs follow hyprshell.NAME. Layer namespaces follow hyprshell-NAME. The shell reads xdg-shell tiled edges from v2 onward where available and leaves compositor-managed geometry alone on reload. The optional Lua example is never loaded by the program.
 
@@ -67,4 +72,8 @@ The current file snapshot guards Apply. The last loaded or saved draft is the Re
 
 ## Bar menus
 
-src/bar_menu.rs maps clicks and uses fixed left (media) and right (clock and tray) bar edges. src/main.rs binds the overlay to the selected wl_output and requests a top-left layer anchor with exclusive zone zero. With reservation enabled the compositor offsets the usable area. Otherwise the shell adds the bar’s top margin and height. Bar resizing updates layer margins, output changes recreate the layer, and removal closes the associated menus. No Hyprland IPC or global pointer coordinates are required.
+src/bar_menu.rs maps clicks and uses fixed left (media) and right (clock and tray) bar edges. src/app/surface.rs binds the overlay to the selected wl_output and requests a top-left layer anchor with exclusive zone zero. With reservation enabled the compositor offsets the usable area. Otherwise the shell adds the bar’s top margin and height. Bar resizing updates layer margins, output changes recreate the layer, and removal closes the associated menus. No Hyprland IPC or global pointer coordinates are required.
+
+## Service integration after GUI sign-off
+
+Keep the GUI, renderer, layouts, demo fixtures and action tests separate from real providers. Before integrating each service, generalize its snapshot types and IDs to represent dynamic data (signed workspace IDs, actual track durations, owned metadata, stable notification and tray identities). Preserve the demo and do not add blocking socket or D-Bus I/O to the GUI event loop. The current fixed mock fields remain unchanged in RC2. Select a provider seam when beginning 0.2 rather than prematurely designing unused abstractions.

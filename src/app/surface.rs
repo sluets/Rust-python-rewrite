@@ -1,0 +1,379 @@
+//! Surface lifecycle, rendering coordination and live configuration.
+use super::*;
+
+impl App {
+    pub(super) fn create(&mut self, id: Id, q: &Q) {
+        let g = &self.globals;
+        let wl = g.compositor.as_ref().unwrap().create_surface(q, id);
+        let slot = id.saturating_sub(PREVIEW) as usize;
+        let (role, width, height) = if id >= PREVIEW
+            && let Some(shell) = g.shell.as_ref()
+            && self.config.views[slot].0.position != Position::Window
+            && (self.config.views[slot].0.position != Position::Bar
+                || self.menu_anchors[slot].is_some())
+        {
+            let index = slot;
+            let layout = &self.config.views[index].0;
+            let anchor = self.menu_anchors[index];
+            let b = shell.get_layer_surface(
+                &wl,
+                anchor.and_then(|v| g.outputs.get(&v.output)),
+                layers::Layer::Overlay,
+                layout
+                    .namespace
+                    .clone()
+                    .unwrap_or_else(|| format!("hyprshell-{}", FILES[index])),
+                q,
+                id,
+            );
+            overlay_geometry(
+                &b,
+                layout,
+                anchor.map(|a| a.placement(&self.config.bar, layout)),
+            );
+            if index != 2 && b.version() >= 4 {
+                b.set_keyboard_interactivity(layer::KeyboardInteractivity::OnDemand);
+            }
+            let (w, h) = layout.dimensions();
+            (Role::Overlay(b), w, h)
+        } else if id == 0 || id >= PREVIEW {
+            let x =
+                g.wm.as_ref()
+                    .expect("xdg-shell required")
+                    .get_xdg_surface(&wl, q, id);
+            let top = x.get_toplevel(q, id);
+            let (title, key, w, h) = if self.editor.is_some() {
+                ("Theme editor", 10, 880, 668)
+            } else if id == 0 {
+                {
+                    let (w, h) = self.config.views[10].0.dimensions();
+                    ("Rendering playground", 10, w, h)
+                }
+            } else {
+                let i = (id - PREVIEW) as usize;
+                let (w, h) = self.config.views[i].0.dimensions();
+                (NAMES[i], i, w, h)
+            };
+            if self.editor.is_some() {
+                top.set_title(title.into());
+                top.set_app_id("hyprshell.theme".into());
+                top.set_min_size(660, 501);
+            } else {
+                set_identity(&top, &self.config.views[key].0, key, title);
+                top.set_min_size(160, 80);
+            }
+            (Role::Lab(x, top), w, h)
+        } else {
+            let b = g.shell.as_ref().unwrap().get_layer_surface(
+                &wl,
+                Some(&g.outputs[&id]),
+                layers::Layer::Top,
+                self.config
+                    .bar
+                    .namespace
+                    .clone()
+                    .unwrap_or_else(|| "hyprshell-bar".into()),
+                q,
+                id,
+            );
+            b.set_anchor(layer::Anchor::Top | layer::Anchor::Left | layer::Anchor::Right);
+
+            geometry(&b, &self.config.bar);
+            (Role::Bar(b), 0, self.config.bar.height as i32)
+        };
+        let (viewport, fraction) = match (&g.viewporter, &g.fractions) {
+            (Some(v), Some(f)) => (
+                Some(v.get_viewport(&wl, q, ())),
+                Some(f.get_fractional_scale(&wl, q, id)),
+            ),
+            _ => (None, None),
+        };
+        wl.commit();
+        self.surfaces.insert(
+            id,
+            Surface {
+                wl,
+                role,
+                viewport,
+                fraction,
+                width,
+                height,
+                scale: 1.,
+                managed: false,
+                ready: false,
+                frames: pacing::Frames::default(),
+                stats: diagnostics::Stats::default(),
+                waiting_images: false,
+                window: None,
+                scene: Scene::default(),
+                nav: None,
+                hover: None,
+                pressed: None,
+            },
+        );
+    }
+    pub(super) fn draw(&mut self, q: &Q) {
+        for i in 0..10 {
+            let id = PREVIEW + i;
+            if self.model.snapshot().open[i as usize] && self.globals.wm.is_some() {
+                if !self.surfaces.contains_key(&id) {
+                    self.create(id, q)
+                }
+            } else if self.surfaces.remove(&id).is_some() && self.focus == Some(id) {
+                self.focus = None
+            }
+        }
+        if self.bars {
+            let missing: Vec<_> = self
+                .globals
+                .outputs
+                .keys()
+                .filter(|k| !self.surfaces.contains_key(*k) && !self.globals.closed.contains(*k))
+                .copied()
+                .collect();
+            for id in missing {
+                self.create(id, q)
+            }
+        }
+        let mut moved = [false; 10];
+        for (&id, s) in &mut self.surfaces {
+            if !s.ready || !s.frames.drawable() || s.width <= 0 || s.height <= 0 {
+                continue;
+            }
+            if self.trace {
+                eprintln!("begin {} id={id}", surface_name(id));
+            }
+            let started = std::time::Instant::now();
+            let (w, h) = (
+                (s.width as f32 * s.scale).round() as i32,
+                (s.height as f32 * s.scale).round() as i32,
+            );
+            if let Some(v) = &s.viewport {
+                v.set_destination(s.width, s.height)
+            } else {
+                s.wl.set_buffer_scale(s.scale as i32)
+            }
+            let window = s
+                .window
+                .get_or_insert_with(|| self.display.window(&s.wl, w, h));
+            window.current(w, h);
+            let renderer = self
+                .renderer
+                .get_or_insert_with(|| render::Renderer::new(self.software));
+            if let Some(e) = self.editor.as_mut() {
+                renderer.load_editor_fonts(e);
+            }
+            let view = View {
+                config: &self.config,
+                model: self.model.snapshot(),
+                hover: s.hover,
+                pressed: s.pressed,
+            };
+            let size = (s.width as f32, s.height as f32);
+            let surface = surface_kind(id);
+            let mut build = |v: View<'_>| {
+                if let Some(editor) = &self.editor {
+                    return editor.scene(size, v.hover, v.pressed, surface.theme(&self.config));
+                }
+                surface.build(&v, size, |text, size, font, bold| {
+                    renderer.measure(text, size, font, bold)
+                })
+            };
+            s.scene = build(view);
+            // A configuration edit or resize can move a target under a stationary pointer.
+            let mut rehit = false;
+            if self.focus == Some(id)
+                && s.nav.is_none()
+                && !Self::suppressed(self.suppress_hover, id)
+            {
+                let target = s.scene.hit(self.pointer_xy.0, self.pointer_xy.1);
+                rehit = s.hover != target;
+                s.hover = target;
+            }
+            if rehit {
+                let updated = View {
+                    hover: s.hover,
+                    ..view
+                };
+                s.scene = build(updated);
+            }
+            if matches!(surface, SurfaceKind::Bar) {
+                for (index, slot) in self.menu_anchors.iter_mut().enumerate() {
+                    if let Some(old) = *slot
+                        && old.output == id
+                        && let Some(anchor) =
+                            bar_menu::Anchor::read(id, index, &s.scene, s.width, s.height)
+                        && old != anchor
+                    {
+                        let layout = &self.config.views[index].0;
+                        moved[index] = old.placement(&self.config.bar, layout)
+                            != anchor.placement(&self.config.bar, layout);
+                        *slot = Some(anchor);
+                    }
+                }
+            }
+            let theme = surface.theme(&self.config);
+            if self.keyboard_focus == Some(id)
+                && let Some(target) = s.nav
+                && !s.scene.focus_ring(target, theme.foreground)
+            {
+                s.nav = None;
+            }
+            self.debug.annotate(&mut s.scene, size, s.hover, &s.stats);
+            renderer.draw(&s.scene.paint, w, h, s.scale, &theme.font);
+            s.waiting_images = renderer.waiting;
+            s.wl.damage_buffer(0, 0, w, h);
+            if id == 0 && self.trace {
+                eprintln!(
+                    "playground {w}x{h}, animating={} {}",
+                    s.scene.animating,
+                    self.model.snapshot().samples()
+                );
+            }
+            // eglSwapBuffers performs the commit. Request the callback first.
+            self.frame_token = self.frame_token.wrapping_add(1);
+            s.wl.frame(q, (id, self.frame_token));
+            s.frames.submitted(self.frame_token);
+            let swap_start = std::time::Instant::now();
+            window.swap();
+            let elapsed = started.elapsed();
+            if self.debug.render {
+                s.stats.frames += 1;
+                s.stats.ms = elapsed.as_secs_f32() * 1000.;
+                s.stats.calls = renderer.calls;
+                (s.stats.glyphs, s.stats.textures) = renderer.counts();
+                eprintln!(
+                    "render {} #{} {}x{} {:.3}ms swap={:?} draws={} glyphs={} textures={}",
+                    surface_name(id),
+                    s.stats.frames,
+                    w,
+                    h,
+                    s.stats.ms,
+                    swap_start.elapsed(),
+                    s.stats.calls,
+                    s.stats.glyphs,
+                    s.stats.textures
+                );
+            }
+            if self.trace || elapsed.as_millis() >= 100 {
+                eprintln!(
+                    "frame {} id={id} total={elapsed:?} swap={:?}",
+                    surface_name(id),
+                    swap_start.elapsed()
+                );
+            }
+        }
+        // Only commit new margins when the measured position changes.
+        for (index, changed) in moved.into_iter().enumerate() {
+            if changed
+                && let Some(anchor) = self.menu_anchors[index]
+                && let Some(s) = self.surfaces.get(&(PREVIEW + index as u32))
+                && let Role::Overlay(layer) = &s.role
+            {
+                let layout = &self.config.views[index].0;
+                overlay_geometry(
+                    layer,
+                    layout,
+                    Some(anchor.placement(&self.config.bar, layout)),
+                );
+                s.wl.commit();
+            }
+        }
+    }
+    pub(super) fn reload(&mut self) {
+        // Keep the draft and its original file snapshots intact for conflict detection.
+        if self.editor.is_some() {
+            // Refresh the window frame and controls, but never replace the in-memory draft.
+            if let Ok(c) = Config::read() {
+                self.config = c;
+                if let Some(s) = self.surfaces.get_mut(&0) {
+                    s.frames.dirty = true;
+                }
+            }
+            return;
+        }
+        match Config::read() {
+            Err(e) => eprintln!("Reload rejected, keeping last configuration. {e}"),
+            Ok(c) => {
+                // Role changes require a fresh wl_surface. Keep the mock model alive.
+                if self.globals.shell.is_some() {
+                    for index in 0..10 {
+                        let bar_changed = (c.views[index].0.position == Position::Bar)
+                            != (self.config.views[index].0.position == Position::Bar);
+                        if bar_changed {
+                            self.menu_anchors[index] = None;
+                        }
+                        if bar_changed
+                            || c.views[index].0.namespace != self.config.views[index].0.namespace
+                            || (c.views[index].0.position == Position::Window)
+                                != (self.config.views[index].0.position == Position::Window)
+                        {
+                            let id = PREVIEW + index as u32;
+                            if self.keyboard_focus == Some(id) {
+                                self.set_keyboard_focus(None);
+                            }
+                            self.surfaces.remove(&id);
+                            if self.focus == Some(id) {
+                                self.focus = None
+                            }
+                        }
+                    }
+                }
+                if c.bar.namespace != self.config.bar.namespace {
+                    self.surfaces.retain(|_, s| !matches!(s.role, Role::Bar(_)));
+                    if self
+                        .focus
+                        .is_some_and(|id| !self.surfaces.contains_key(&id))
+                    {
+                        self.focus = None;
+                    }
+                }
+                for (&id, s) in &mut self.surfaces {
+                    if let Role::Lab(_, top) = &s.role {
+                        let (i, title) = if id == 0 {
+                            (10, "Rendering playground")
+                        } else {
+                            let i = (id - PREVIEW) as usize;
+                            (i, NAMES[i])
+                        };
+                        let layout = &c.views[i].0;
+                        set_identity(top, layout, i, title);
+                        if !s.managed && layout.dimensions() != self.config.views[i].0.dimensions()
+                        {
+                            (s.width, s.height) = layout.dimensions();
+                        }
+                    }
+                    if let Role::Overlay(layer) = &s.role {
+                        let index = (id - PREVIEW) as usize;
+                        let layout = &c.views[index].0;
+                        overlay_geometry(
+                            layer,
+                            layout,
+                            self.menu_anchors[index].map(|v| v.placement(&c.bar, layout)),
+                        );
+                        s.wl.commit();
+                    }
+                    if let Role::Bar(b) = &s.role
+                        && (c.bar.height, c.bar.margin, c.bar.reserve_space)
+                            != (
+                                self.config.bar.height,
+                                self.config.bar.margin,
+                                self.config.bar.reserve_space,
+                            )
+                    {
+                        geometry(b, &c.bar);
+                        s.wl.commit();
+                    }
+                    s.hover = None;
+                    s.pressed = None;
+                    s.frames.dirty = true;
+                }
+                self.config = c;
+                self.model.fit_search(self.rows());
+                let (cols, rows) = self.grid();
+                self.model.fit_grid(cols, rows);
+                eprintln!("Configuration reloaded");
+            }
+        }
+    }
+}

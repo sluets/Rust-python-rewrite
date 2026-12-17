@@ -15,6 +15,9 @@
 - [x] Dev13 — named palettes, scoped overrides and independent alpha.
 - [x] Dev14 — measured song titles and tray geometry.
 - [x] Dev18 — fixed menu baseline, multiline labels and pointer checks.
+- [x] Rev 0.1-rc1 source preparation — separate large modules and tests; preserve dev18 behavior and locked dependencies.
+- [x] RC2 repaired the shared output ID import and passed automated checks.
+- [ ] RC2 matched Intel and AMD hardware checks and profiling.
 - [ ] Rev 0.1 — verify both hardware targets. Follow [the living checklist](REV_0.1_CHECKLIST.md) for detailed status and RC1 preparation.
 - [ ] After GUI approval — begin native Hyprland IPC, shared monitor, workspace and window state, move/focus behavior and real bar and clock services. Rev 0.2 is a proposed label.
 - [ ] Integrate media, notifications, tray, launcher parity, wallpaper, power and confirmed utilities separately. Retain mock mode.
