@@ -79,7 +79,7 @@ impl View<'_> {
                         } else if installed && self.model.hidden_apps_only {
                             "Search hidden applications…"
                         } else if installed {
-                            "Search apps  ·  / for websites"
+                            "Search apps  ·  / web  ·  Ctrl+Enter move"
                         } else {
                             "Search applications…"
                         },
@@ -268,6 +268,8 @@ impl View<'_> {
                         "Ctrl+H restore  ·  Ctrl+Shift+H show apps"
                     } else if web {
                         "Type /example.org to open a website"
+                    } else if !self.model.status.is_empty() {
+                        &self.model.status
                     } else {
                         "Ctrl+D favorite  ·  Ctrl+H hide  ·  Ctrl+Shift+H hidden"
                     };

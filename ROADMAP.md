@@ -32,7 +32,7 @@
 - [x] Rev 0.2-dev7 — reuse existing windows through exact startup-class and desktop-ID matching.
 - [x] Rev 0.2-dev7 — add Kitty terminal entry support, themed application icons, and opt-in read-only Firefox bookmark search.
 - [x] Rev 0.2-dev8 — add slash shortcuts, recent websites, and built-in Shell Lab apps.
-- [ ] Extend the application launcher with an explicit action to move a matching window to the current workspace.
+- [x] Rev 0.2-dev9 — Ctrl+Enter and Ctrl+click in the application launcher move the matching window to the launcher's current workspace.
 - Special-workspace controls and music-player placement are deferred until the user chooses how to set them up.
 - [ ] Integrate media, notifications, tray, launcher parity, wallpaper, power and confirmed utilities separately. Retain mock mode.
 - [ ] Before production cutover — matched benchmarks, regression ledger, overnight zero-output and stress tests, rollback rehearsal and optional startup integration.

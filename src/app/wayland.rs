@@ -414,16 +414,21 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
                     if matches!(s.role, Role::Bar(_)) {
                         a.bar_click(action, false)
                     } else {
-                        let action = if a.focus == Some(PREVIEW)
-                            && a.keyboard_focus == Some(PREVIEW)
-                            && a.window_switcher.is_some()
-                            && a.model.snapshot().window_move_destination.is_some()
-                        {
-                            let (control, shift) = a.keyboard.window_click_modifiers();
-                            crate::input::window_row_click(action, control, shift)
-                        } else {
-                            action
-                        };
+                        let action =
+                            if a.focus == Some(PREVIEW) && a.keyboard_focus == Some(PREVIEW) {
+                                let (control, shift) = a.keyboard.window_click_modifiers();
+                                if a.desktop_launcher.is_some() {
+                                    crate::input::window_row_click(action, control, false)
+                                } else if a.window_switcher.is_some()
+                                    && a.model.snapshot().window_move_destination.is_some()
+                                {
+                                    crate::input::window_row_click(action, control, shift)
+                                } else {
+                                    action
+                                }
+                            } else {
+                                action
+                            };
                         a.dispatch(action);
                     }
                 }

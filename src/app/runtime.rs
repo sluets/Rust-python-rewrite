@@ -213,7 +213,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         app.create(0, &q)
     }
     let mut memory = log_memory.then(diagnostics::MemoryLog::new);
-    loop {
+    let application_move = loop {
         queue.dispatch_pending(&mut app)?;
         if !app.quit
             && let Some(update) = app
@@ -277,7 +277,23 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             app.dispatch(a);
         }
         if app.quit {
-            break;
+            // Read the launcher and target while its Wayland window is still mapped.
+            match app
+                .desktop_launcher
+                .as_mut()
+                .and_then(crate::desktop::Catalog::prepare_move)
+            {
+                Some(Ok(plan)) => break Some(plan),
+                Some(Err(error)) => {
+                    eprintln!("Application move unavailable: {error}");
+                    app.quit = false;
+                    app.model.launcher_status(error.to_string());
+                    if let Some(surface) = app.surfaces.get_mut(&PREVIEW) {
+                        surface.frames.dirty = true;
+                    }
+                }
+                None => break None,
+            }
         }
         if app
             .renderer
@@ -313,7 +329,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         )? {
             app.reload()
         }
-    }
+    };
     if let Some(log) = memory.as_mut() {
         log.sample(true);
     }
@@ -329,7 +345,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     if let Some(mut launcher) = app.desktop_launcher.take() {
         queue.roundtrip(&mut app)?;
-        launcher.finish(software)?;
+        launcher.finish(software, application_move)?;
     }
     Ok(())
 }

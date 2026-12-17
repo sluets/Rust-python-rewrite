@@ -1,5 +1,15 @@
 # Verification ledger
 
+## Rev 0.2-dev9 move an existing app window from the launcher · 17 December 2026
+
+In the installed application launcher, Ctrl+Enter and Ctrl+click request a move of the selected app's most recently used matching window. The launcher reads its own regular workspace from Hyprland at activation. The shared window move path revalidates the target and destination, confirms the move, and focuses the window. With no matching window, the launcher stays open and displays the reason.
+
+**Build and simulated checks** — Formatting, locked all-target check, strict Clippy, locked release build and config validation passed on Rust 1.90.0. Twenty-one focused tests passed, including shortcut routing, exact app matching, a launcher moved between workspaces, stale window rejection, website search and the demo GUI baseline. No dependency versions changed.
+
+**Live Intel** — In an isolated Hyprland test, Ctrl+Enter moved the dedicated playground from workspace 2 to the launcher on workspace 1. The next launcher opened on workspace 1 and was sent to workspace 2 before selection. Ctrl+click moved the same playground to workspace 2. Compositor readback confirmed the original window address and focus after both moves. SQLite recorded two activations and the duplicate launch marker remained absent. The test stopped its dedicated playground after the checks.
+
+**Single-pass retest** — After the two-pass harness made the workspace switch look like part of Ctrl+Enter, the keyboard test was repeated with one launcher on workspace 1. Hyprland confirmed the same playground moved from workspace 2 to workspace 1 and took focus. The launcher exited, no duplicate started, and SQLite recorded one activation.
+
 ## Rev 0.2-dev8 launcher website history and shell apps · 17 December 2026
 
 A leading slash opens website history. Typing a complete address after the slash offers to open it over HTTPS. The list filters as the user types and remembers addresses accepted by the default browser. Calculator, Timer, Theme Editor and Playground appear in the app list and use the same favorite, hide and usage ranking as installed applications.
