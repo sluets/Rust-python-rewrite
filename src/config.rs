@@ -70,6 +70,7 @@ pub enum Module {
     Network,
     Bluetooth,
     Volume,
+    Timer,
     Tray,
     Clock,
     Power,
@@ -139,7 +140,7 @@ pub struct BarHover {
 fn edge() -> u32 {
     10
 }
-pub const FILES: [&str; 9] = [
+pub const FILES: [&str; 11] = [
     "launcher",
     "wallpaper",
     "notifications",
@@ -148,6 +149,8 @@ pub const FILES: [&str; 9] = [
     "media",
     "tray",
     "burst",
+    "calculator",
+    "timer",
     "playground",
 ];
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -212,7 +215,7 @@ impl Layout {
             0 => matches!(self.rows, Some(1..=6)) && matches!(self.search_height, Some(24..=120)),
             1 => matches!(self.columns, Some(1..=8)) && matches!(self.rows, Some(1..=6)),
             2 => self.show_art.is_some(),
-            3..=7 => true,
+            3..=9 => true,
             _ => matches!(self.switch_height, Some(32..=130)) && self.position == Position::Window,
         };
         if self
@@ -235,7 +238,7 @@ impl Layout {
             || self.rows.is_some() != (i < 2)
             || self.search_height.is_some() != (i == 0)
             || self.show_art.is_some() != (i == 2)
-            || self.switch_height.is_some() != (i == 8)
+            || self.switch_height.is_some() != (i == 10)
             || !(200..=3840).contains(&self.width)
             || !(80..=2160).contains(&self.height)
             || self.padding > 96
@@ -243,8 +246,8 @@ impl Layout {
             || self.margin > 300
             || !(64..=1600).contains(&self.item_width)
             || !(28..=800).contains(&self.item_height)
-            || self.item_width < [240, 80, 120, 90, 280, 300, 300, 300, 140][i]
-            || self.item_height < [32, 48, 40, 72, 330, 150, 222, 270, 140][i]
+            || self.item_width < [240, 80, 120, 90, 280, 300, 300, 300, 280, 320, 140][i]
+            || self.item_height < [32, 48, 40, 72, 330, 150, 222, 270, 360, 260, 140][i]
         {
             return Err("invalid layout or unsupported option. See README.md".into());
         }
@@ -377,6 +380,6 @@ fn window_identity_validation() {
     }
     assert!(identifier(&Some("hyprshell.wallpaper".into())));
     let config = Config::fixture();
-    assert_eq!(config.views.len(), 9);
+    assert_eq!(config.views.len(), 11);
     assert_eq!(config.views[4].0.app_id.as_deref(), Some("hyprshell.clock"));
 }

@@ -20,7 +20,7 @@ impl SurfaceKind {
     pub fn theme(self, c: &Config) -> &Theme {
         match self {
             Self::Bar => &c.theme,
-            Self::Lab => &c.views[8].1,
+            Self::Lab => &c.views[10].1,
             Self::Preview(i) => &c.views[i].1,
         }
     }
@@ -41,6 +41,8 @@ impl SurfaceKind {
     pub fn affected_by(self, action: Action) -> bool {
         use Action::*;
         match action {
+            Calc(_) => self == Self::Preview(8),
+            Time(_) | Tick => self == Self::Preview(9),
             LabPage(_) | ScrollSamples(_) | SampleChoice(_) | RunMotion | Round | Fade | Reset => {
                 self == Self::Lab
             }
@@ -80,7 +82,7 @@ mod bar;
 mod panels;
 mod playground;
 mod previews;
-pub const NAMES: [&str; 8] = [
+pub const NAMES: [&str; 10] = [
     "Launcher",
     "Wallpaper picker",
     "Notifications",
@@ -89,6 +91,8 @@ pub const NAMES: [&str; 8] = [
     "Media",
     "Tray",
     "Notification burst",
+    "Calculator",
+    "Timer",
 ];
 #[cfg(test)]
 mod tests {
@@ -531,9 +535,9 @@ mod configuration_tests {
     fn zero_duration_settles_on_click() {
         let c = edited("playground", "[style]", "[style]\nanimation_ms = 0").unwrap();
         let mut m = MockProvider::default();
-        m.activate(Action::Round, c.views[8].1.animation_ms);
+        m.activate(Action::Round, c.views[10].1.animation_ms);
         assert_eq!(
-            m.snapshot().rounding.sample(c.views[8].1.animation_ms).0,
+            m.snapshot().rounding.sample(c.views[10].1.animation_ms).0,
             1.
         );
     }
@@ -694,7 +698,7 @@ mod scenario_tests {
     #[test]
     fn zero_duration_disables_all_lab_motion() {
         let mut cfg = Config::fixture();
-        cfg.views[8].1.animation_ms = 0;
+        cfg.views[10].1.animation_ms = 0;
         let mut m = MockProvider::default();
         for a in [
             Action::Round,

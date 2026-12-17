@@ -1,5 +1,19 @@
 # Verification ledger
 
+## Dev12 · 16 December 2026
+
+The timer module displays the active countdown, running stopwatch and armed local alarm together. Click the large display on any tab for direct entry. Countdown presets and adjustment buttons remain. The one-shot alarm uses a real local deadline and a shell notification. It is visual only, cannot wake a machine and ends with the session. Calculator behavior is unchanged.
+
+Rust 1.90.0 locked release, formatting, all-target checks, strict Clippy, 67 unit tests, 13 TOML files and a separate Mesa software GLES test passed. Tests cover local time resolution, Linux timerfd expiry, input validation, all three statuses with the utility closed and alarm dismissal. Live Hyprland verification remains open.
+
+
+## Dev11 · 16 December 2026
+
+Added launcher-only Calculator and a Timer window with countdown, stopwatch, laps and alarm controls. Active and paused countdowns appear in the configurable timer module. Completion uses the shell's mock notification surface. Alarm scheduling, audible alerts, persistence, suspend guarantees and external services are deferred.
+
+Rust 1.90.0 locked release, formatting, all-target checks, strict Clippy, 62 unit tests, all 13 configuration files and the separate software GLES readback test passed. Coverage includes calculator recovery, delayed countdown wakeups, hidden stopwatch behavior, launcher aliases, timer expiry and dismissal. See docs/captures in the Rust archive. Hyprland and physical GPU testing remain pending.
+
+
 ## Dev10 · 16 December 2026
 
 The native renderer now supports independent corners on frames and images. Nested rectangular viewports crop geometry, UVs and pointer targets together. The shared row and column solver handles min/max sizes, capped fill redistribution and overconstraint. The bar exposes per-module limits. Keyboard traversal uses action identities, supports reverse navigation, and confines focus to an open tray menu. Disabled controls omit hit and traversal targets. Existing TOML files still work.

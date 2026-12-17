@@ -11,6 +11,13 @@ impl MockProvider {
         &self.0
     }
     #[cfg(test)]
+    pub fn expire_timer(&mut self) {
+        self.0.timer.end = Some(Instant::now());
+        self.0.timer.tick = self.0.timer.end;
+        let action = self.due(Instant::now()).unwrap();
+        self.activate(action, 0);
+    }
+    #[cfg(test)]
     pub fn settle(&mut self) {
         self.0.rounding.finish();
         self.0.alpha.finish();
@@ -137,6 +144,8 @@ impl MockProvider {
         use Action::*;
         let old_open = state.open;
         match a {
+            Calc(c) => state.calc.key(c),
+            Tick | Time(_) => (),
             LabPage(page) => state.page = page.min(2),
             ScrollSamples(steps) => {
                 state.scroll = state
@@ -202,6 +211,11 @@ impl MockProvider {
                 if let Some((name, _)) = state.apps.get(id) {
                     eprintln!("mock launch: {name}");
                     state.open[0] = false;
+                    match name.as_str() {
+                        "Calculator" => state.open[8] = true,
+                        "Timer · Stopwatch · Alarm" => state.open[9] = true,
+                        _ => {}
+                    }
                 }
             }
             Choose(1, id) => {
@@ -232,7 +246,33 @@ impl MockProvider {
                 state.alpha.retarget(0., animation_ms);
             }
         }
-        for (i, was_open) in old_open.iter().enumerate() {
+        if !state.open[2] {
+            state.timer_notice = None;
+        }
+        let command = if let Time(cmd) = a { Some(cmd) } else { None };
+        if matches!(a, Time(_) | Tick) || state.open[9] != old_open[9] {
+            if !state.open[9] {
+                state.timer.editor = None;
+            }
+            let alarm = state.timer.take_alarm(crate::events::wall_seconds());
+            let duration = state.timer.duration;
+            let done = state.timer.update(command, Instant::now(), true);
+            if alarm || done {
+                let title = match (alarm, done) {
+                    (true, true) => "Alarm + timer",
+                    (true, false) => "Alarm",
+                    _ => "Timer finished",
+                };
+                let detail = if alarm {
+                    crate::tools::clock_time(state.timer.alarm)
+                } else {
+                    crate::tools::time(duration.into())
+                };
+                state.timer_notice = Some((title, format!("{detail}  ·  Click to dismiss")));
+                state.open[2] = true;
+            }
+        }
+        for (i, was_open) in old_open.iter().enumerate().take(8) {
             if *was_open != state.open[i] {
                 state.switches[i].retarget(state.open[i] as u8 as f32, animation_ms);
             }
@@ -261,7 +301,10 @@ impl MockProvider {
         } else if matches!(a, Toggle(5) | Media | Seek(_) | Track(_)) {
             state.beat = Some(Instant::now() + std::time::Duration::from_secs(1));
         }
-        if !matches!(a, Seek(_) | Level(_)) {
+        if !matches!(
+            a,
+            Seek(_) | Level(_) | Tick | Time(crate::tools::Tool::Type(_))
+        ) {
             eprintln!("mock {a:?}");
         }
     }
@@ -327,6 +370,7 @@ impl Default for Snapshot {
                 ("Éditeur", "Editor"),
                 ("Text Editor", "Editor"),
                 ("Wallpaper Picker", "Utility"),
+                ("Timer · Stopwatch · Alarm", "Timer"),
             ]
             .into_iter()
             .map(|(a, b)| (a.into(), b.into()))
@@ -383,7 +427,10 @@ impl Default for Snapshot {
             cards: [true; 3],
             expires: None,
             beat: None,
-            open: [false; 8],
+            open: [false; 10],
+            calc: Default::default(),
+            timer: Default::default(),
+            timer_notice: None,
             selected: [0, 2, 0, 0],
             round: false,
             fade: false,
@@ -428,18 +475,18 @@ mod launcher_tests {
     #[test]
     fn filtered_row_uses_original_id_and_reopens_clean() {
         let mut m = open();
-        assert_eq!(m.snapshot().apps.len(), 50);
+        assert_eq!(m.snapshot().apps.len(), 51);
         for ch in "FiRe".chars() {
             m.search_key(Text(ch), 6);
         }
-        assert_eq!(m.snapshot().search.count(50), 2);
+        assert_eq!(m.snapshot().search.count(51), 2);
         m.search_key(Down, 6);
         let intent = m.search_key(Enter, 6).unwrap();
         assert_eq!(intent, Action::Choose(0, 8));
         m.activate(intent, 0);
         assert!(!m.snapshot().open[0]);
         m.activate(Action::Toggle(0), 0);
-        assert_eq!(m.snapshot().search.count(50), 50);
+        assert_eq!(m.snapshot().search.count(51), 51);
         assert!(!m.snapshot().search.focused);
     }
     #[test]
@@ -518,6 +565,13 @@ pub fn calendar(month: i32) -> (usize, usize) {
 impl MockProvider {
     pub fn due(&self, now: Instant) -> Option<Action> {
         let s = self.snapshot();
+        if s.timer
+            .alarm_at
+            .is_some_and(|t| crate::events::wall_seconds() >= t)
+            || s.timer.tick.is_some_and(|t| now >= t)
+        {
+            return Some(Action::Tick);
+        }
         if s.expires.is_some_and(|at| now >= at) {
             return Some(Action::Dismiss(1));
         }
@@ -668,4 +722,64 @@ fn motion_and_burst_reach_idle() {
     assert!(!lab.animating && !burst.animating);
     assert_eq!(burst.hits.len(), 1);
     assert!(m.0.deadline().is_none());
+}
+
+#[test]
+fn utility_launch_and_timer_notification() {
+    use crate::tools::Tool::*;
+    use Action::*;
+    let mut m = MockProvider::default();
+    for (name, i) in [("calc", 8), ("timer", 9), ("alarm", 9), ("stopwatch", 9)] {
+        m.activate(Toggle(0), 0);
+        m.focus_search(true);
+        for ch in name.chars() {
+            m.search_key(Key::Text(ch), 6);
+        }
+        let a = m.search_key(Key::Enter, 6).unwrap();
+        m.activate(a, 0);
+        assert!(m.0.open[i] && !m.0.open[0]);
+    }
+    m.activate(Time(Set(10)), 0);
+    m.activate(Time(Run), 0);
+    m.activate(Close(9), 0);
+    assert!(m.0.timer.status().is_some());
+    m.expire_timer();
+    assert!(m.0.open[2] && m.0.timer_notice.is_some() && !m.0.open[9]);
+    assert!(m.0.deadline().is_none());
+    m.activate(Close(2), 0);
+    assert!(m.0.timer_notice.is_none());
+}
+
+#[test]
+fn all_three_statuses_survive_window_close_and_alarm_dismissal() {
+    use crate::tools::Tool::*;
+    use Action::*;
+    let mut m = MockProvider::default();
+    for a in [
+        Toggle(9),
+        Time(Run),
+        Time(Page(1)),
+        Time(Watch),
+        Time(Page(2)),
+        Time(Arm),
+        Close(9),
+    ] {
+        m.activate(a, 0)
+    }
+    let text = m.0.timer.status().unwrap();
+    for part in ["Timer ", "SW ", "Alarm "] {
+        assert!(text.contains(part))
+    }
+    assert!(m.0.timer.tick.is_some());
+    m.0.timer.alarm_at = Some(crate::events::wall_seconds() - 1);
+    let due = m.due(Instant::now()).unwrap();
+    m.activate(due, 0);
+    assert!(m.0.open[2]);
+    assert_eq!(m.0.timer_notice.as_ref().unwrap().0, "Alarm");
+    assert!(!m.0.timer.status().unwrap().contains("Alarm"));
+    m.activate(Close(2), 0);
+    assert!(m.0.timer_notice.is_none());
+    m.activate(Time(Watch), 0);
+    m.activate(Time(crate::tools::Tool::Reset), 0);
+    assert!(m.0.timer.status().is_none());
 }

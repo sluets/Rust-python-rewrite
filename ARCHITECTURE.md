@@ -1,6 +1,6 @@
 # Active architecture — Rev 0.1
 
-## Implemented through dev10
+## Implemented through dev12
 
 | Boundary | Ownership |
 |---|---|
@@ -24,7 +24,7 @@ One worker accepts up to eight distinct outstanding image requests. It decodes p
 
 src/pacing.rs tracks pending frame tokens independently per surface. A callback clears only its own token. Dirty state is retained while blocked. The first configure permits the initial draw. On xdg-shell v6, suspended toplevels wait for an unsuspended configure. Older versions rely on frame callbacks. The GL thread requests swap interval zero once per Wayland window after binding it. Driver waits can still occur. Accumulate decoded results until the next permitted draw. Dispatch pending Wayland events again before polling.
 
-Dev8 keeps eight preview slots in FILES order with playground at index 8. The mock provider owns playback and notification deadlines. Poll waits for the earliest keyboard, mock or reload deadline and also wakes for display and image events. Closing the panels drops their deadlines. src/ui/panels.rs composes the calendar, player, tray menu and burst. Slider regions map horizontal pointer position to typed actions. A 128-entry least-recently-used text cache prevents calendar labels from flushing the entire cache. The wallpaper grid shares one selection across input methods.
+The first eight previews appear in Playground. Calculator and Timer use slots 8 and 9. Playground uses layout 10. src/tools.rs implements session-local utility state. Timer deadlines share the existing event loop and use monotonic time. A running stopwatch continues ticking once per second for the bar when its window closes. Local alarms resolve to the next matching real minute through localtime_r and use an absolute CLOCK_REALTIME timerfd in the poll loop. The alarm descriptor closes on cancellation or replacement. Native calls stay in src/events.rs. The mock provider owns playback and notification deadlines. Poll waits for the earliest keyboard, mock or reload deadline and also wakes for display and image events. Closing the panels drops their deadlines. src/ui/panels.rs composes the calendar, player, tray menu and burst. Slider regions map horizontal pointer position to typed actions. A 128-entry least-recently-used text cache prevents calendar labels from flushing the entire cache. The wallpaper grid shares one selection across input methods.
 
 Window IDs follow hyprshell.NAME. Layer namespaces follow hyprshell-NAME. The shell reads xdg-shell tiled edges from v2 onward where available and leaves compositor-managed geometry alone on reload. The optional Lua example is never loaded by the program.
 

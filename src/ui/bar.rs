@@ -33,6 +33,11 @@ impl View<'_> {
                     Some(Action::Clock),
                     false,
                 )),
+                Timer => {
+                    if let Some(text) = m.timer.status() {
+                        items.push((text, Some(Action::Toggle(9)), m.timer.paused))
+                    }
+                }
                 Tray => items.push(("•••".into(), Some(Action::Toggle(6)), m.open[6])),
                 Power => items.push(("PWR".into(), Some(Action::Power), m.open[3])),
             }
@@ -58,6 +63,7 @@ impl View<'_> {
                 Some(Action::Volume) => Volume,
                 Some(Action::Clock) => Clock,
                 Some(Action::Toggle(6)) => Tray,
+                Some(Action::Toggle(9)) => Timer,
                 Some(Action::Power) => Power,
                 None => Space,
                 _ => unreachable!(),
@@ -77,6 +83,12 @@ impl View<'_> {
             let content = match module {
                 Space => 0.,
                 Tray => (h - 12.).max(0.) * 2.,
+                Timer => label_width(if m.timer.duration >= 3600 {
+                    "Timer 88:88:88"
+                } else {
+                    "Timer 88:88"
+                })
+                .max(label_width(&text)),
                 Media => label_width(&m.media[0]).max(label_width(&m.media[1])),
                 _ => label_width(&text),
             };
