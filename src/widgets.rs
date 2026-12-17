@@ -16,7 +16,7 @@ pub enum Paint {
     GradientFrame(Rect, Color, f32, f32, BorderGradient),
     StyledLabel(Rect, String, f32, Color, String, bool),
     Box(Rect, Color, Color, f32, f32, Color),
-    Track(Rect, String, f32, Color, bool),
+    Flow(Rect, String, f32, Color, bool),
     Label(Rect, String, f32, Color),
 }
 type Slider = (Rect, Rect, u8, fn(u8) -> Action);
@@ -56,6 +56,10 @@ impl Scene {
             .rev()
             .find(|h| h.0.contains(x, y))
             .map(|h| h.1)
+    }
+    pub fn paragraph(&mut self, r: Rect, text: &str, size: f32, color: Color) {
+        self.paint
+            .push(Paint::Flow(r, text.into(), size, color, true));
     }
     pub fn label(&mut self, r: Rect, s: &str, size: f32, c: Color) {
         self.paint.push(Paint::Label(r, s.into(), size, c))

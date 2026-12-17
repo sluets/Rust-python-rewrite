@@ -167,14 +167,14 @@ impl Panel<'_> {
         };
         self.image(self.rect(0., 0., d, d), path.into());
         let size = t.size as f32 * self.canvas.scale;
-        self.scene.paint.push(Paint::Track(
+        self.scene.paint.push(Paint::Flow(
             self.rect(d + 8., 0., w - d - 8., d * 0.56),
             title.into(),
             size * 1.08,
             t.foreground,
             true,
         ));
-        self.scene.paint.push(Paint::Track(
+        self.scene.paint.push(Paint::Flow(
             self.rect(d + 8., d * 0.56, w - d - 8., d * 0.38),
             artist.into(),
             size * 0.91,
@@ -331,16 +331,16 @@ impl Panel<'_> {
                 self.rect(12., y + (ch - side) / 2., side, side),
                 format!("assets/icons/{icon}.svg"),
             );
-            self.label(
-                self.rect(side + 20., y + ch * 0.08, w - side - 28., ch * 0.46),
+            self.scene.paragraph(
+                self.rect(side + 20., y + ch * 0.08, w - side - 28., ch * 0.41),
                 heading,
-                1.,
+                t.size as f32 * self.canvas.scale,
                 t.foreground,
             );
-            self.label(
+            self.scene.paragraph(
                 self.rect(side + 20., y + ch * 0.49, w - side - 28., ch * 0.38),
                 detail,
-                0.8,
+                t.size as f32 * self.canvas.scale * 0.8,
                 t.secondary,
             );
             y += dy;
@@ -452,7 +452,7 @@ fn absent_metadata_has_readable_fallbacks() {
             scene
                 .paint
                 .iter()
-                .any(|p| matches!(p,Paint::Label(_,s,_,_)|Paint::Track(_,s,_,_,_) if s==expected))
+                .any(|p| matches!(p,Paint::Label(_,s,_,_)|Paint::Flow(_,s,_,_,_) if s==expected))
         );
     }
 }

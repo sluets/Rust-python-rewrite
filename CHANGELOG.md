@@ -1,5 +1,11 @@
 # Changelog
 
+## Dev18 · 17 December 2026
+
+Launcher results, notification cards and media titles share measured wrapping. Artist and bar labels stay on one line. Truncation preserves whole graphemes. The bar and tray check the current pointer position on right-click. Left release checks the current scene against the original press. Fixed menu edges and all shipped settings are unchanged.
+
+Rust 1.90.0 formatting, all-target check, strict Clippy, 93 unit tests, locked release build, config validation and the Mesa offscreen test passed. Added line-break, narrow-width and Unicode tests and rendered long launcher and notification examples. No live Hyprland or hardware result is implied.
+
 ## Dev17a · 17 December 2026
 
 Long titles shifted the media menu in dev17. All three menus now use fixed bar edges on the clicked output. Media starts on the left, clock and tray on the right. The supplied tray offset is -150. Existing dev17 offsets still apply from the new edges. Change x_offset and y_offset in each menu TOML while open. Verify with a long title, workspace hover and date changes on both displays.

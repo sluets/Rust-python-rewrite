@@ -544,28 +544,29 @@ impl Renderer {
                         );
                     }
                 }
-                Paint::Track(r, text, size, c, wrap) => {
-                    let mut r = physical(*r);
+                Paint::Flow(r, text, size, c, wrap) => {
+                    let r = physical(*r);
                     let size = size * scale;
-                    let mut rest = text.as_str();
-                    if *wrap && r.3 >= 2.5 * size && self.measure(text, size, font, false) > r.2 {
-                        let mut split = 0;
-                        for (i, _) in text.match_indices(char::is_whitespace) {
-                            if self.measure(&text[..i], size, font, false) > r.2 {
-                                break;
-                            }
-                            split = i;
-                        }
-                        if split > 0 {
-                            r.3 /= 2.;
-                            self.text(r, &text[..split], size, font, *c, false);
-                            r.1 += r.3;
-                            rest = text[split..].trim_start();
-                        }
+                    let line = size * 1.25;
+                    let limit = if *wrap {
+                        ((r.3 / line).floor() as usize).max(1)
+                    } else {
+                        1
+                    };
+                    let lines = crate::layout::fit_lines(text, r.2, limit, |s| {
+                        self.measure(s, size, font, false)
+                    });
+                    let height = line.min(r.3);
+                    let mut row = Rect(
+                        r.0,
+                        r.1 + (r.3 - height * lines.len() as f32) * 0.5,
+                        r.2,
+                        height,
+                    );
+                    for text in lines {
+                        self.text(row, &text, size, font, *c, false);
+                        row.1 += height;
                     }
-                    let shown =
-                        crate::layout::ellipsize(rest, r.2, |s| self.measure(s, size, font, false));
-                    self.text(r, &shown, size, font, *c, false);
                 }
                 Paint::Label(r, text, size, c) => {
                     self.text(physical(*r), text, size * scale, font, *c, false)
@@ -949,6 +950,12 @@ mod tests {
         let fonts_scene = editor.scene((880., 668.), None, None, &cfg.theme);
         editor.click(crate::editor::Control::Presets);
         let presets_scene = editor.scene((880., 668.), None, None, &cfg.theme);
+        let mut overflow = MockProvider::default();
+        overflow.scenario("long-text").unwrap();
+        let long = View {
+            model: overflow.snapshot(),
+            ..view
+        };
         let mut baseline = vec![];
         for (name, w, h, scene) in [
             (
@@ -979,6 +986,8 @@ mod tests {
             ("filtered", 460, 400, filtered),
             ("empty", 460, 400, empty),
             ("scrolled", 460, 400, scrolled),
+            ("long-launcher", 460, 400, long.preview(0, 460., 400.)),
+            ("long-notice", 356, 118, long.preview(2, 356., 118.)),
             ("launcher", 460, 400, view.preview(0, 460., 400.)),
             ("wallpaper", 820, 384, view.preview(1, 820., 384.)),
             ("notifications", 356, 118, view.preview(2, 356., 118.)),

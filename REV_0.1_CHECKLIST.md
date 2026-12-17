@@ -1,6 +1,12 @@
 # Rev 0.1 | Living GUI checklist
 
-**Updated 2026-12-17 · Current build 0.1-dev17a · Visual baseline dev4c · Milestone open**
+**Updated 2026-12-17 · Current build 0.1-dev18 · Visual baseline dev4c · Milestone open**
+
+## Dev18 · 17 December 2026
+
+Launcher results, notification cards and media titles share measured wrapping. Artist and bar labels stay on one line. Truncation preserves whole graphemes. The bar and tray check the current pointer position on right-click. Left release checks the current scene against the original press. Fixed menu edges and all shipped settings are unchanged.
+
+Rust 1.90.0 formatting, all-target check, strict Clippy, 93 unit tests, locked release build, config validation and the Mesa offscreen test passed. Added line-break, narrow-width and Unicode tests and rendered long launcher and notification examples. No live Hyprland or hardware result is implied.
 
 ## Dev17a · 17 December 2026
 
@@ -61,7 +67,7 @@ Locked release tests, formatting, strict Clippy, all-target checks, config valid
 
 - [ ] Run ./run.sh --demo --scenario long-text on both systems. Check the complete title, pause twice near its right edge and try a running timer.
 - [ ] Edit max_title_chars and the media width limit while playing. Check both outputs.
-- [ ] Change each tray independently and verify the menu still opens at its icon in the crowded scenario.
+- [ ] Change each tray independently and verify the menu stays at its configured edge in the crowded scenario.
 
 ## Dev13 · 16 December 2026
 
@@ -101,7 +107,7 @@ The native renderer now supports independent corners on frames and images. Neste
 
 The locked Rust 1.90.0 release build, formatting, all-target check, strict Clippy, 58 unit tests, all eleven TOML files and one separate offscreen GLES test passed. Mesa llvmpipe rendered the samples. Pixel assertions cover asymmetric corners, gradient framing and intersecting viewports at 1.5×. The original dev4c target fixture remains unchanged. Software rendering does not establish GPU performance. This host denied Unix domain socket creation, so Wayland and Hyprland checks remain open.
 
-**Next step** — test dev17a on the Intel laptop and AMD desktop before RC1. The earlier measurements below remain historical.
+**Next step** — test dev18 on the Intel laptop and AMD desktop before RC1. The earlier measurements below remain historical.
 
 - [ ] Check Tab and Shift+Tab in Playground, Samples and Power. Confirm the disabled sample is skipped, Enter or Space activates a mock button and moving the pointer returns control.
 - [ ] Open a tray menu by keyboard. Tab through commands, Escape to the icon, then test Left and Right on volume and seek sliders.
@@ -232,7 +238,7 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 - [x] WiFi, BT and volume show transient feedback only. No device toggles, utility launches or application tracking.
 - [x] Tray icon pair opens the simulated tray menu panel.
 - [x] Desktop dev8a dual-monitor test and one-output removal showed no duplicate bars.
-- [ ] Verify reservation in both modes, reconnect, wake and zero-output recovery on dev17.
+- [ ] Verify reservation in both modes, reconnect, wake and zero-output recovery on dev18.
 - [ ] **Decision** — original demo specified no reservation. dev4c ships with reserve_space = true after reports of windows covering the bar. Keep current behavior pending a final choice. Set false when testing alongside a reserving Python bar.
 
 ### Launcher
@@ -303,10 +309,10 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 
 | Scenario | Exercise | Status |
 |---|---|---|
-| Normal | Typical desktop with all mock views | Demo, live dev17 pending |
+| Normal | Typical desktop with all mock views | Demo, live dev18 pending |
 | Empty | No apps, notifications or media | empty fixture |
 | Crowded | Excess workspaces and tray icons | crowded fixture, 20 workspaces and 10 tray icons |
-| Long text | Overflow, clipping, truncation and wrapping | long-text fixture. General wrapping open |
+| Long text | Overflow, clipping, truncation and wrapping | long-text fixture. Measured wrapping implemented, live checks pending |
 | Notification burst | Stacking, replacement and expiration | Mock replay and expiry implemented. Live stress pending |
 | Wallpaper stress | Large set, quick scroll and cache bounds | 72 samples passed offscreen. Live stress pending |
 | Animation stress | Concurrent motion, pacing and return to idle | animation fixture, live timing pending |
@@ -317,6 +323,7 @@ Desktop — Ryzen 7 7800X3D, RX 9070 XT, dual 2560×1440. Laptop — 10th-genera
 
 | Check | AMD desktop | Intel laptop |
 |---|---|---|
+| Dev18 long text, row targets and right-clicks | Pending | Pending |
 | Dynamic hover, selection and click alignment | Pending | dev15 default movement accepted. Edge checks pending |
 | Bar menu alignment, switching outputs and live offsets | Pending | Pending |
 | Dev16b theme isolation, Apply and borders | Pending | Pending |
@@ -364,6 +371,8 @@ For each run record date, build, host, compositor and driver, outputs, scale, re
 | dev16a (delivered) | Direct role selection and typography menus |
 | dev16b (delivered) | Working copy, protected themes and preset browser |
 | dev17 (delivered) | Output-specific bar menu placement and offsets |
+| dev17a (delivered) | Fixed bar menu positions |
+| dev18 (delivered) | Text fitting and pointer checks |
 | RC1 | Matched hardware checks, profiling, regression review and documentation |
 | 0.1 | GUI acceptance and archived checklist |
 | 0.2 or later | After approval, start real integration with native Hyprland IPC and workspaces |
@@ -408,3 +417,5 @@ Real Hyprland IPC, workspace and window tracking, D-Bus ownership, MPRIS, notifi
 | 2026-12-17 | 0.1-dev16a | Corrected color assignments and field focus. Added searchable font menu and numeric dropdowns. |
 | 2026-12-17 | 0.1-dev16b | Independent theme copies, protected presets, custom replacement checks and gradient capture tests. |
 | 2026-12-17 | 0.1-dev17 | Clock, media and tray layer overlays, click remapping and independent live offsets. Live placement pending. |
+| 2026-12-17 | 0.1-dev17a | Fixed menu positions independent of module width. |
+| 2026-12-17 | 0.1-dev18 | Text fitting and pointer checks. Hardware review next. |
