@@ -1288,7 +1288,7 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
             if let Some(action) = a
                 .focus
                 .and_then(|id| a.surfaces.get(&id))
-                .and_then(|s| s.hover)
+                .and_then(|s| s.scene.hit(a.pointer_xy.0, a.pointer_xy.1))
             {
                 a.bar_click(action, true)
             }
@@ -1299,7 +1299,7 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
             ..
         } if a.focus == Some(PREVIEW + 6) => {
             if let Some(surface) = a.surfaces.get(&(PREVIEW + 6)) {
-                let action = match surface.hover {
+                let action = match surface.scene.hit(a.pointer_xy.0, a.pointer_xy.1) {
                     Some(Action::Menu(i)) => Action::Menu(i),
                     _ => Action::Menu(None),
                 };
@@ -1330,7 +1330,7 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
                     a.model.point_at(s.hover);
                     s.pressed = s.hover
                 } else if let Some(action) = s.pressed.take()
-                    && Some(action) == s.hover
+                    && Some(action) == s.scene.hit(a.pointer_xy.0, a.pointer_xy.1)
                 {
                     if matches!(s.role, Role::Bar(_)) {
                         a.bar_click(action, false)

@@ -134,13 +134,13 @@ impl View<'_> {
                         s.shape(tile, tint, tint, 7. * unit);
                         s.label(tile, &letter, size, t.background);
                     }
-                    s.label(
+                    s.paragraph(
                         r(d + 14., y, a * 0.57 - d - 14., b),
                         if kind == "Timer" { "Timer" } else { app },
                         size,
                         fg,
                     );
-                    s.label(
+                    s.paragraph(
                         r(a * 0.58, y, a * 0.4, b),
                         if kind == "Timer" {
                             "Stopwatch · Alarm"
@@ -204,8 +204,11 @@ impl View<'_> {
                         Some(("♫".into(), size * 1.85, fg)),
                     ));
                 }
-                s.label(
-                    r(art, 0., a, b * 0.54),
+                // Use spare vertical padding for a second line without moving
+                // the artwork, close button or dismissal target.
+                let extra = (l.padding as f32 * 0.4).min(7.);
+                s.paragraph(
+                    r(art, -extra, a, b * 0.54 + extra),
                     self.model
                         .timer_notice
                         .as_ref()
@@ -213,8 +216,8 @@ impl View<'_> {
                     size,
                     fg,
                 );
-                s.label(
-                    r(art, b * 0.54, a, b * 0.46),
+                s.paragraph(
+                    r(art, b * 0.54, a, b * 0.46 + extra),
                     self.model
                         .timer_notice
                         .as_ref()

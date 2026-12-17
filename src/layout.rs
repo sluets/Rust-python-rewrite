@@ -244,11 +244,99 @@ pub fn ellipsize(text: &str, width: f32, mut measure: impl FnMut(&str) -> f32) -
     if measure("…") > width {
         return String::new();
     }
-    let ends: Vec<_> = text.char_indices().map(|(i, _)| i).collect();
+    use unicode_segmentation::UnicodeSegmentation;
+    let ends: Vec<_> = text.grapheme_indices(true).map(|(i, _)| i).collect();
     let n = ends.partition_point(|&end| measure(&format!("{}…", &text[..end])) <= width);
     format!("{}…", text[..ends[n.saturating_sub(1)]].trim_end())
 }
 
+/// Fit a paragraph without changing its widget or the associated pointer target.
+/// Prefer word boundaries, but allow long paths and unspaced text to break at
+/// whole graphemes. Reserve the last visible line for an overflow indicator.
+pub fn fit_lines(
+    text: &str,
+    width: f32,
+    limit: usize,
+    mut measure: impl FnMut(&str) -> f32,
+) -> Vec<String> {
+    use unicode_segmentation::UnicodeSegmentation;
+    let mut lines = Vec::new();
+    if width <= 0. || limit == 0 {
+        return lines;
+    }
+    let mut paragraphs = text.lines().peekable();
+    while let Some(mut rest) = paragraphs.next() {
+        rest = rest.trim();
+        loop {
+            if lines.len() + 1 == limit {
+                let last = if paragraphs.peek().is_some() {
+                    ellipsize(&format!("{rest}…"), width, &mut measure)
+                } else {
+                    ellipsize(rest, width, &mut measure)
+                };
+                lines.push(last);
+                return lines;
+            }
+            if measure(rest) <= width {
+                lines.push(rest.to_owned());
+                break;
+            }
+            let ends: Vec<_> = rest.grapheme_indices(true).map(|(i, _)| i).collect();
+            let count = ends.partition_point(|&i| measure(&rest[..i]) <= width);
+            let end = ends[count.saturating_sub(1)];
+            if end == 0 {
+                lines.push(ellipsize(rest, width, &mut measure));
+                return lines;
+            }
+            let split = if rest[end..].starts_with(char::is_whitespace) {
+                end
+            } else {
+                rest[..end]
+                    .grapheme_indices(true)
+                    .rev()
+                    .find(|(_, g)| g.chars().all(char::is_whitespace))
+                    .map_or(end, |(i, _)| i)
+            };
+            lines.push(rest[..split].trim_end().to_owned());
+            rest = rest[split..].trim_start();
+        }
+    }
+    lines
+}
+
+#[cfg(test)]
+mod flow_tests {
+    use super::*;
+    use unicode_segmentation::UnicodeSegmentation;
+    fn width(s: &str) -> f32 {
+        s.graphemes(true).count() as f32
+    }
+    #[test]
+    fn wraps_words_and_marks_hidden_lines() {
+        assert_eq!(
+            fit_lines("one two three four", 7., 2, width),
+            ["one two", "three…"]
+        );
+        assert_eq!(fit_lines("ab cd ef", 4., 3, width), ["ab", "cd", "ef"]);
+        assert_eq!(fit_lines("a\r\n\nb", 3., 3, width), ["a", "", "b"]);
+        assert_eq!(fit_lines("first\nsecond", 8., 1, width), ["first…"]);
+    }
+    #[test]
+    fn keeps_complex_graphemes_whole() {
+        assert_eq!(
+            fit_lines("👩‍💻e\u{301}日本語", 2., 2, width),
+            ["👩‍💻e\u{301}", "日…"]
+        );
+        assert_eq!(ellipsize("e\u{301}👩‍💻xyz", 3., width), "e\u{301}👩‍💻…");
+    }
+    #[test]
+    fn tight_bounds_never_force_a_glyph() {
+        assert!(fit_lines("test", 0., 1, width).is_empty());
+        assert!(fit_lines("test", 5., 0, width).is_empty());
+        assert_eq!(fit_lines("test", 0.5, 2, width), [""]);
+        assert_eq!(fit_lines("test", 1., 2, width), ["t", "…"]);
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

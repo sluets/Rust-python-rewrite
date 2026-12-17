@@ -1,6 +1,8 @@
 # Active architecture — Rev 0.1
 
-## Implemented through dev17
+## Implemented through dev18
+
+Paint::Flow fits text in physical bounds using cached Cosmic Text measurements. Layout breaks long words at grapheme boundaries and limits lines to the available height. Hit regions remain independent of text flow.
 
 Media views share track metadata. Bar sizing measures both states and the popup wraps with the renderer’s font metrics. TrayStyle computes padded icon geometry for both views.
 

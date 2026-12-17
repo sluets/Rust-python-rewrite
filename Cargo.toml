@@ -1,6 +1,6 @@
 [package]
 name = "shell-lab"
-version = "0.1.0-dev17a"
+version = "0.1.0-dev18"
 edition = "2024"
 
 [dependencies]
@@ -15,3 +15,4 @@ libc = "0.2"
 image = { version = "=0.25.8", default-features = false, features = ["png", "webp", "jpeg"] }
 resvg = { version = "=0.45.1", default-features = false }
 toml_edit = "=0.22.27"
+unicode-segmentation = "=1.14.0"
