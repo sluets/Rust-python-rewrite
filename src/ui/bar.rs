@@ -156,7 +156,7 @@ impl View<'_> {
                     };
                     let offset = (r.2 - (content * fit + 2. * side)) * 0.5;
                     for (mark, left) in [("[", x + offset), ("]", x + r.2 - offset - side)] {
-                        s.paint.push(Paint::Bracket(
+                        s.paint.push(Paint::StyledLabel(
                             Rect(left, r.1, side, r.3),
                             mark,
                             size * fit,

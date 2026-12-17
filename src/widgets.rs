@@ -11,7 +11,7 @@ pub enum Paint {
     Image(Rect, String, f32, Option<(String, f32, Color)>),
     Input(Rect, String, usize, f32, Color, Color, bool),
     GradientFrame(Rect, Color, f32, f32, BorderGradient),
-    Bracket(Rect, &'static str, f32, Color, String, bool),
+    StyledLabel(Rect, &'static str, f32, Color, String, bool),
     Box(Rect, Color, Color, f32, f32, Color),
     Label(Rect, String, f32, Color),
 }

@@ -28,6 +28,7 @@ pub struct Renderer {
     loader: Option<Loader>,
     ready: Vec<(String, Option<Pixels>)>,
     pub waiting: bool,
+    pub calls: usize,
     gl: gl::Context,
     fonts: FontSystem,
     raster: SwashCache,
@@ -107,6 +108,7 @@ impl Renderer {
                 loader: None,
                 ready: Vec::new(),
                 waiting: false,
+                calls: 0,
                 labels: HashMap::new(),
                 screen: g.get_uniform_location(program, "screen").unwrap(),
                 gl: g,
@@ -124,6 +126,7 @@ impl Renderer {
         if self.vertices.is_empty() {
             return;
         }
+        self.calls += 1;
         // Only initialized contiguous f32 data is exposed for the synchronous upload.
         unsafe {
             let bytes =
@@ -409,6 +412,15 @@ impl Renderer {
         }
         true
     }
+    pub fn counts(&self) -> (usize, usize) {
+        (
+            self.atlas.len(),
+            self.textures
+                .values()
+                .filter(|(tex, _)| tex.is_some())
+                .count(),
+        )
+    }
     pub fn draw(&mut self, commands: &[Paint], w: i32, h: i32, scale: f32, font: &str) {
         unsafe {
             let g = &self.gl;
@@ -417,6 +429,7 @@ impl Renderer {
             g.clear(gl::COLOR_BUFFER_BIT);
             g.uniform_2_f32(Some(&self.screen), w as f32, h as f32);
         }
+        self.calls = 0;
         self.waiting = false;
         if !self.ready.is_empty() {
             self.upload();
@@ -449,7 +462,7 @@ impl Renderer {
                     [radius * scale, border * scale, 0., 0.],
                     [*a, *b, *edge],
                 ),
-                Paint::Bracket(r, text, size, c, f, bold) => {
+                Paint::StyledLabel(r, text, size, c, f, bold) => {
                     self.text(physical(*r), text, size * scale, f, *c, *bold)
                 }
                 Paint::Input(bounds, text, caret, size, color, cursor, all) => {
@@ -568,9 +581,39 @@ mod tests {
             model: alt.snapshot(),
             ..view
         };
+        let mut demo = MockProvider::default();
+        demo.activate(Action::LabPage(1), 0);
+        let samples = View {
+            model: demo.snapshot(),
+            ..view
+        }
+        .lab(780., 700.);
+        demo.activate(Action::LabPage(2), 0);
+        let motion = View {
+            model: demo.snapshot(),
+            ..view
+        }
+        .lab(780., 700.);
+        demo.scenario("crowded").unwrap();
+        let crowded = View {
+            model: demo.snapshot(),
+            ..view
+        }
+        .preview(6, 396., 296.);
+        let mut diagnostic = view.preview(5, 460., 224.);
+        crate::diagnostics::DebugOptions {
+            layout: true,
+            input: true,
+            render: false,
+        }
+        .annotate(&mut diagnostic, (460., 224.), None, &Default::default());
         let mut baseline = vec![];
         for (name, w, h, scene) in [
             ("lab", 780, 700, view.lab(780., 700.)),
+            ("samples", 780, 700, samples),
+            ("motion", 780, 700, motion),
+            ("crowded", 396, 296, crowded),
+            ("debug", 460, 224, diagnostic),
             ("after", 780, 700, after.lab(780., 700.)),
             ("filtered", 460, 400, filtered),
             ("empty", 460, 400, empty),

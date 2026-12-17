@@ -7,8 +7,9 @@
 - [x] Rev 0.1-dev6 — launcher input, mock search and scrolling. Positive user feedback.
 - [x] Rev 0.1-dev7 — shared textures, sample icons, artwork and navigable gallery. Live verification pending.
 - [x] Rev 0.1-dev8 — stable identities, shared wallpaper cursor, calendar, player, tray, notification stack and power actions. Live testing pending.
-- [ ] Verify dev8a responsiveness across workspace switches before signing off.
-- [ ] Rev 0.1 — finish interactive mock views and verify both hardware targets. Follow [the living checklist](REV_0.1_CHECKLIST.md) for detailed status and proposed dev9 through RC1 sequencing.
+- [x] Dev8a retest on Intel and desktop dual-display report. Keep monitoring for workspace stalls.
+- [x] Dev9 — samples, finite motion, burst transitions, diagnostics and scenarios.
+- [ ] Rev 0.1 — finish interactive mock views and verify both hardware targets. Follow [the living checklist](REV_0.1_CHECKLIST.md) for detailed status and RC1 preparation.
 - [ ] After GUI approval — begin native Hyprland IPC, shared monitor, workspace and window state, move/focus behavior and real bar and clock services. Rev 0.2 is a proposed label.
 - [ ] Integrate media, notifications, tray, launcher parity, wallpaper, power and confirmed utilities separately. Retain mock mode.
 - [ ] Before production cutover — matched benchmarks, regression ledger, overnight zero-output and stress tests, rollback rehearsal and optional startup integration.

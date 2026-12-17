@@ -1,14 +1,26 @@
 # Rev 0.1 | Living GUI checklist
 
-**Updated 2026-12-16 · Current build 0.1-dev8a · Visual baseline dev4c · Milestone open**
+**Updated 2026-12-16 · Current build 0.1-dev9 · Visual baseline dev4c · Milestone open**
 
-The playground, bar and eight previews use simulated data. Focus traversal, animation, diagnostics and hardware validation remain open.
+The playground, bar and eight previews use simulated data. General focus traversal, layout constraints, clipping, independent corner radii and full hardware validation remain open.
 
-**Next proposed build — dev9.** Animation, playground coverage, debug overlays and stress cases. Keep real services deferred.
+**Next proposed step — RC1 preparation.** Review open GUI requirements, address gaps and run matched hardware checks before considering GUI acceptance. Keep real services deferred.
+
+### Evidence at dev9
+
+- [x] Three playground tabs, shared transitions, animated burst cards, keyboard tray navigation, seven mock scenarios and optional layout, input and render diagnostics. Preserved dev8a per-surface pacing and the locked dependency versions.
+- [x] 51 unit tests, one Mesa llvmpipe GLES readback test, formatting, strict Clippy, locked release build and validation of all eleven TOML files passed. Live dev9 behavior on both Arch systems is pending.
+- [ ] Run Motion on Intel and AMD. Check idle return with Media paused, switch workspaces during playback, then disable and restore one output. Repeat with debug overlays off for measurements.
+
+### Desktop report at dev8a
+
+- [x] Dev8a desktop report on the Ryzen 7800X3D and Radeon RX 9070 XT. Both displays worked. Disabling one display left the other usable with no duplicate bar observed. Reconnect, suspend, zero outputs and exact scaling still need separate checks.
 
 ### Evidence at dev8a
 
-- [ ] **Open regression** — Dev8 on the Intel laptop produced about four intermittent unresponsive warnings. One dialog named hyprshell.media. Wait restored responsiveness. Dismissing a burst card coincided with one incident. Repeated burst clicks alone did not reproduce it. Workspace switching is a possible trigger.
+- [x] Intel laptop retest, dev8a.log. No warning reported. All 1,142 frame starts matched completions. Media suspended nine times and resumed eight times. 29 burst replays, 81 dismissals and 274 logged ping replies. Initial playground frame took 533.92 ms. Subsequent median 0.47 ms, maximum 14.60 ms. Maximum EGL swap 3.71 ms. These are client timings. Keep startup performance separate.
+
+- [ ] **Monitor for recurrence** — Dev8 on the Intel laptop produced about four intermittent unresponsive warnings. One dialog named hyprshell.media. Wait restored responsiveness. Dismissing a burst card coincided with one incident. Repeated burst clicks alone did not reproduce it. Workspace switching is a possible trigger.
 - [x] Dev8a limits each surface to one outstanding frame callback. Hidden surfaces can accumulate a single redraw request while other surfaces continue. The client requests EGL swap interval zero on Wayland, honors suspension when advertised and dispatches queued events after rendering. Media progress ticks no longer redraw bars. No TOML or dependency changes. 43 unit tests and the separate Mesa offscreen GLES test passed. The scheduling tests simulated a withheld media callback for 100 bar and burst updates, suspension and resumption, and stale callbacks after reopening. Live Hyprland reproduction is still pending.
 - [ ] Switch workspaces with media playing, then paused, both with and without burst. Confirm the bar remains responsive elsewhere and previews repaint on return. Repeat with the media preview closed.
 
@@ -81,7 +93,7 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 - [x] Single-line editor with caret movement, insertion, deletion, select-all and clear.
 - [x] Launcher wheel input, reusable list cursor, visible selection and keyboard priority over stationary pointer.
 - [ ] General scroll containers with nested clipping and scrolling grids.
-- [ ] **Partial** — generalize sample animation timing to reusable transitions with configurable duration, immediate zero-duration behavior and idle stop.
+- [x] Shared elapsed-time transitions with configurable duration, immediate zero duration, interruption and idle stop.
 
 **Suggested component inventory** — Button, Label, Image, TextInput, Slider, ScrollView, Row, Column, Grid, Overlay, Menu and Tooltip. These names are design suggestions. Full IME, clipboard and accessibility support require separate implementation and testing later.
 
@@ -93,7 +105,8 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 - [x] Live ordering, visibility, measured or fixed widths, separate spacing, hover colors and bracket typography. Stable media target across play and pause.
 - [x] WiFi, BT and volume show transient feedback only. No device toggles, utility launches or application tracking.
 - [x] Tray icon pair opens the simulated tray menu panel.
-- [ ] **Verify** one bar per output, usable work area, no duplicates or migration after reconnect. Test both reservation modes.
+- [x] Desktop dev8a dual-monitor test and one-output removal showed no duplicate bars.
+- [ ] Verify reservation in both modes, reconnect, wake and zero-output recovery on dev9.
 - [ ] **Decision** — original demo specified no reservation. dev4c ships with reserve_space = true after reports of windows covering the bar. Keep current behavior pending a final choice. Set false when testing alongside a reserving Python bar.
 
 ### Launcher
@@ -122,7 +135,8 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 - [x] Render sample artwork in the single-notification preview.
 - [x] Separate burst test panel for stacking, expiry and dismissal. Replay resets mock cards. No history is stored.
 - [x] Click dismissal, persistent cards, six-second expiry and replay with deadline cleanup.
-- [ ] Animate appearance and dismissal. Stress repeated replacement and cleanup.
+- [x] Burst cards animate on entry, replay and dismissal. Tested 100 replay and dismissal cycles with immediate transitions.
+- [ ] Verify animated replay and timeout under load. Single notification remains a click-dismiss reference with compositor-managed window effects.
 
 ### Desktop clock and calendar
 
@@ -137,7 +151,8 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 
 - [x] Mock tray icons, hover, context menus, edge-aware placement, focus and dismissal.
 - [x] Shared volume and seek slider. Volume demo lives in the tray panel.
-- [ ] Generalize tray popup placement and add keyboard menu traversal.
+- [x] Shared horizontal popup clamping and tray keyboard traversal.
+- [ ] Verify focus changes and edge placement on both systems.
 - [x] Future external tools selected — kitty with nmtui, blueman-manager and pavucontrol. No custom device managers planned.
 
 ## 4. Configuration
@@ -153,20 +168,20 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 
 - [x] Shapes, text, layout samples, Square/Alpha controls, reset and preview switches.
 - [ ] **Verify** Square and Alpha visibly change on Hyprland. Earlier clicks logged without an obvious change. Later offscreen samples differed.
-- [ ] Add font size and weight comparisons, icons, images, emoji, widget states, scrolling and animation examples.
-- [ ] Add layout bounds, pointer hitboxes, timing and render statistics.
+- [x] Add font size and weight comparisons, icons, images, emoji, widget states, scrolling and animation examples.
+- [x] Add layout bounds, pointer hitboxes, timing and render statistics.
 - [x] Standalone launch for every view and the shared demo.
-- [ ] Add debug layout, rendering and input flags.
+- [x] Add debug layout, rendering and input flags.
 
 | Scenario | Exercise | Status |
 |---|---|---|
-| Normal | Typical desktop with all mock views | Partial |
-| Empty | No apps, notifications or media | Open |
-| Crowded | Excess workspaces and tray icons | Open |
-| Long text | Overflow, clipping, truncation and wrapping | Open |
+| Normal | Typical desktop with all mock views | Demo, live dev9 pending |
+| Empty | No apps, notifications or media | empty fixture |
+| Crowded | Excess workspaces and tray icons | crowded fixture, 20 workspaces and 10 tray icons |
+| Long text | Overflow, clipping, truncation and wrapping | long-text fixture. General wrapping open |
 | Notification burst | Stacking, replacement and expiration | Mock replay and expiry implemented. Live stress pending |
 | Wallpaper stress | Large set, quick scroll and cache bounds | 72 samples passed offscreen. Live stress pending |
-| Animation stress | Concurrent motion, pacing and return to idle | Open |
+| Animation stress | Concurrent motion, pacing and return to idle | animation fixture, live timing pending |
 
 ## 6. Hardware and release acceptance
 
@@ -175,12 +190,12 @@ Desktop — Ryzen 7 7800X3D, RX 9070 XT, dual 2560×1440. Laptop — 10th-genera
 | Check | AMD desktop | Intel laptop |
 |---|---|---|
 | Extract, build locked, run locally without installation | Pending | Pending |
-| Actual GPU name and GLES version without software override | Pending | Pending |
+| Actual GPU name and GLES version without software override | Pending | Intel UHD Graphics (ICL GT1), GLES 3.2, Mesa 26.3.2-arch1.1 |
 | Alpha, edges, legibility, clipping, hit alignment and focus | Pending | Pending |
 | Native and fractional DPI, changes during use | Pending | Pending |
-| Enumeration, reservation and multiple outputs where available | Pending | Pending |
-| Unplug, reconnect, wake, zero outputs and recovery | Pending | Pending |
-| Workspace switching with media and burst | Pending | Dev8 stall reported. Dev8a retest pending |
+| Enumeration, reservation and multiple outputs where available | Dev8a dual displays working. Reservation not measured | Pending |
+| Unplug, reconnect, wake, zero outputs and recovery | Dev8a disabling one passed. Remaining cases pending | Pending |
+| Workspace switching with media and burst | Pending | Dev8a retest clean. Monitor recurrence |
 | Idle CPU, redraws and wakeups | Pending | Pending |
 | CPU during gallery and launcher scrolling | Pending | Up to 1.1% observed with all windows open |
 | RSS and PSS at idle and under load | Pending | Dev7 ps 61.7 MiB RSS. Dev8 btop 58M all open. Idle and PSS pending |
@@ -203,8 +218,8 @@ For each run record date, build, host, compositor and driver, outputs, scale, re
 | dev6 (delivered) | Keyboard, focus, editable search, scrolling and launcher interaction |
 | dev7 (delivered) | Images, asynchronous loading, shared cache and wallpaper picker |
 | dev8 (delivered) | Window identities, floating sizes, optional Lua rules, clock, calendar, notifications, media, tray, menus and remaining mock actions |
-| dev8a (candidate) | Frame pacing and workspace stall investigation |
-| dev9 | Animations, playground, debugging and stress scenarios |
+| dev8a (laptop retest passed) | Frame pacing and workspace stall investigation |
+| dev9 (delivered) | Animations, playground, debugging and stress scenarios |
 | RC1 | Matched hardware checks, profiling, regression review and documentation |
 | 0.1 | GUI acceptance and archived checklist |
 | 0.2 or later | After approval, start real integration with native Hyprland IPC and workspaces |
@@ -231,3 +246,6 @@ Real Hyprland IPC, workspace and window tracking, D-Bus ownership, MPRIS, notifi
 | 2026-12-16 | 0.1-dev8 | Eight previews, shared wallpaper selection, stable identities, optional rules and bounded text cache. 40 unit tests and separate GLES test passed. Live tests pending. |
 | 2026-12-16 | dev8 laptop | Recorded btop snapshot with all eight previews enabled and clarified the burst test. |
 | 2026-12-16 | dev8a | Reopened workspace responsiveness. Added pacing, event dispatch and frame diagnostics. Live verification pending. |
+| 2026-12-16 | dev8a laptop | No repeat of the warning during logged retest. Continue to monitor during dev9. |
+| 2026-12-16 | dev8a desktop | Dual monitors and disabling one passed without duplicate bars. |
+| 2026-12-16 | 0.1-dev9 | Playground samples, reusable motion, debug overlays, tray keyboard input and scenarios. 51 unit tests and separate GLES test passed. |

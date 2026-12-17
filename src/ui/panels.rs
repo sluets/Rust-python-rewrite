@@ -149,6 +149,10 @@ impl Panel<'_> {
     fn media(&mut self, m: &Snapshot) {
         let (w, h) = (self.width, self.height);
         let t = self.theme;
+        if m.empty {
+            self.label(self.rect(0., 0., w, h), "No media playing", 1., t.secondary);
+            return;
+        }
         let d = h.min(w * 0.42) * 0.50;
         let (title, artist, path) = m.tracks[m.track];
         let title = if title.is_empty() {
@@ -221,7 +225,7 @@ impl Panel<'_> {
         if m.menu.is_some() {
             self.scene.hits.push((self.bounds, Action::Menu(None)));
         }
-        let cw = w / 4.;
+        let cw = w / m.tray.len().max(1) as f32;
         for (i, (_, icon)) in m.tray.iter().enumerate() {
             let x = (i as f32 + 0.5) * cw;
             let side = (h * 0.23).min(cw - 10.);
@@ -238,7 +242,10 @@ impl Panel<'_> {
         }
         if let Some(i) = m.menu {
             let menu_w = 158.;
-            let x = ((i as f32 + 0.5) * cw - menu_w / 2.).clamp(0., w - menu_w);
+            let x = crate::layout::popup_left((i as f32 + 0.5) * cw, menu_w, w);
+            if m.highlighted.is_some() && matches!(self.pointer.hover, Some(Action::Command(_))) {
+                self.pointer.hover = None;
+            }
             let y = h * 0.26;
             let frame = self.rect(x, y, menu_w, h * 0.72);
             self.scene
@@ -259,7 +266,7 @@ impl Panel<'_> {
                     ),
                     Action::Command(j),
                     text,
-                    false,
+                    m.highlighted == Some(j),
                 );
             }
         } else {
@@ -290,10 +297,32 @@ impl Panel<'_> {
         let ch = (h * 0.84 - 3. * gap) / 3.;
         let mut y = 0.;
         for (i, (heading, detail, icon)) in m.notifications.iter().enumerate() {
-            if !m.cards[i] {
+            let (portion, active) = m.card_motion[i].sample(t.animation_ms);
+            self.scene.animating |= active;
+            if portion <= 0.001 {
                 continue;
             }
-            self.button(self.rect(0., y, w, ch), Action::Dismiss(i), "", false);
+            let dy = (ch + gap) * portion;
+            if portion < 0.65 {
+                let mut tint = t.panel;
+                tint[3] *= portion;
+                self.scene.shape(
+                    self.rect(0., y, w, ch * portion),
+                    tint,
+                    tint,
+                    6. * self.canvas.scale,
+                );
+                y += dy;
+                continue;
+            }
+            let ch = ch * portion;
+            let bounds = self.rect(0., y, w, ch);
+            if m.cards[i] {
+                self.button(bounds, Action::Dismiss(i), "", false);
+            } else {
+                self.scene
+                    .shape(bounds, t.panel, t.panel, 8. * self.canvas.scale);
+            }
             let side = ch.min(84.) * 0.56;
             self.image(
                 self.rect(12., y + (ch - side) / 2., side, side),
@@ -311,7 +340,7 @@ impl Panel<'_> {
                 0.8,
                 t.secondary,
             );
-            y += ch + gap;
+            y += dy;
         }
         if y == 0. {
             self.label(

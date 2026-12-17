@@ -1,30 +1,8 @@
-# Shell Lab · Rev 0.1-dev8a
+# Shell Lab · Rev 0.1-dev9
 
 Native GUI experiment for Arch Linux and Hyprland. Everything on the bar is simulated, including power, volume and time. There are no commands behind the buttons, production sockets, D-Bus services, installation steps or Hyprland edits. You can keep the Python shell running. Two reserving bars can stack.
 
 WiFi, BT and volume show hover and press feedback only. Their future targets are nmtui, Blueman and pavucontrol. This build launches nothing and tracks no utility windows.
-
-## Dev8a workspace stall investigation
-
-Dev8a limits each surface to one outstanding frame callback. Hidden surfaces can accumulate a single redraw request while other surfaces continue. The client requests EGL swap interval zero on Wayland, honors suspension when advertised and dispatches queued events after rendering. Media progress ticks no longer redraw bars. No TOML or dependency changes.
-
-Dev8 on the Intel laptop produced about four intermittent unresponsive warnings. One dialog named hyprshell.media. Wait restored responsiveness. Dismissing a burst card coincided with one incident. Repeated burst clicks alone did not reproduce it. Workspace switching is a possible trigger.
-
-Extract into a fresh directory and run `./build.sh`. Keep your existing dev8 directory for comparison. Run the following command for a short diagnostic session. The trace file is created in this extracted directory.
-
-```sh
-env SHELL_LAB_TRACE=1 ./run.sh --demo 2>&1 | tee dev8a.log
-```
-
-1. Open Media, leave it playing and keep Burst closed. Switch to another workspace, stay there for ten seconds and check the bar. Return and check the progress and controls.
-2. Repeat with Burst open. Replay, dismiss one card and change workspaces before the six-second timeout. Check the stack after returning.
-3. Repeat paused and then with Media closed. Close and reopen Media on the original workspace.
-
-If a dialog appears, choose Wait and note which window was named. Preserve the last lines before and after recovery. A begin line without its matching frame line indicates where drawing stopped. Frame lines report total render time and time inside swap. Suspended surfaces may legitimately be quiet. Slow frames of at least 100 ms log even without tracing. Disable tracing for performance comparisons. Only share relevant lines after reviewing them.
-
-## Dev8 scope
-
-This release adds four mock panels, a six-action power menu, stable window identities and shared mouse and keyboard selection for the gallery. Use the new config directory. Keep the old folder intact for rollback. See [the checklist](REV_0.1_CHECKLIST.md) and [architecture](ARCHITECTURE.md). Use [the evidence ledger](FEATURES.md) for comparison details. Historical links and original Python references are available in the separate project packet.
 
 ## First run
 
@@ -49,6 +27,42 @@ The playground is a normal xdg toplevel. Hyprland may tile it. Close it with you
 
 The scripts resolve their own directory. run.sh builds only if the binary is absent. Re-run build.sh after Rust or GLSL edits. If the extractor strips executable bits, use `chmod +x build.sh run.sh test.sh`. Cargo writes build products under target and uses its normal user cache. Rustup may fetch the pinned toolchain. A first build needs these downloads unless already cached. No vendor tree is included.
 
+## Dev9 playground
+
+No Hyprland rules are required. Keep the previous folder for rollback. Your eleven dev8a TOML files remain compatible. All desktop actions and stress data stay simulated.
+
+- **Playground** retains the eight preview switches. Click Square and Alpha, reverse them mid-transition and reset. Each toggle should animate without leaving an idle animation running.
+- **Samples** compares regular and bold at three sizes. Check Unicode and emoji fallback, click between the first two state samples and try the disabled third one. Scroll the wheel over the page to move through 72 images, three visible at once. The yellow indicator tracks the viewport.
+- **Motion** runs 96 shapes concurrently for 12 times animation_ms. The default is 2.16 seconds. Restart during playback, then leave the pointer still. The page returns to Idle. Pause Media for idle testing and wait for burst expiry.
+- In the existing [style] table in config/playground.toml or config/burst.toml set animation_ms from 0 to 2000. Zero disables motion. Omit the key to inherit theme.toml. Burst cards animate when a stack opens, replays, expires or is dismissed. The single notification remains independent.
+- In a focused Tray panel, Left and Right cycle icons, Up and Down navigate commands, Enter chooses and Escape dismisses the menu before closing the panel. Commands remain simulated.
+
+### Optional diagnostics
+
+```sh
+./run.sh --demo --scenario animation --debug-render
+./run.sh --app wallpaper --debug-layout --debug-input
+./run.sh --demo --scenario crowded
+```
+
+Combine the flags or omit them all. Layout outlines paint bounds in cyan. Input marks hit regions in pink, highlights a hovered button in yellow and logs pointer targets and actions. The overlays have no hit regions of their own. Render prints per-surface client time, swap duration, GL draw calls, cached glyphs and loaded images to stderr. The overlay shows the previous frame to avoid forcing a refresh. Its first line starts at zero. The counters include diagnostics. These timings do not measure GPU completion or monitor latency. Turn diagnostics off for normal performance comparisons.
+
+| --scenario | Demo behavior |
+|---|---|
+| normal | Default playground and bars |
+| empty | Launcher, media and burst with empty initial data. Replay can repopulate burst |
+| crowded | 20 workspaces and a tray panel with 10 icons |
+| long-text | Long launcher entry, notification and track title for clipping checks |
+| burst | Start the replayable three-card test. One card expires after six seconds |
+| wallpaper | Open the 72-image gallery. Page through it to exceed the 64-slot cache |
+| animation | Start Motion and open Burst. The motion run stops automatically |
+
+An explicit --app restricts which view opens. Scenarios select simulated startup data. Gallery scrolling, dismissal and workspace changes are manual tests. The shell never changes your actual workspace or outputs.
+
+### Regression checks
+
+The dev8a laptop retest did not repeat the unresponsive warning. The desktop handled disabling one of two displays without duplicate bars. Repeat both checks on dev9. If a stall returns, capture a short trace with `env SHELL_LAB_TRACE=1 ./run.sh --demo 2>&1 | tee dev9.log`. Try Media playing and paused, with and without Burst. Return to the workspace and verify repaint. Share relevant lines around any warning. See REV_0.1_CHECKLIST.md and FEATURES.md for evidence and outstanding checks.
+
 ## Dependencies
 
 Use rustup with 1.90.0, rustfmt and Clippy, a linker (Arch base-devel), pkgconf, wayland with wayland-client and wayland-egl, libffi, libglvnd with EGL, Mesa and a working GLES 3 driver. Install fonts separately if needed. JetBrains Mono matches the Python CSS. Cosmic Text uses system fallback. The protocol crates supply XML bindings. No GTK, Qt, Vulkan, Quickshell or COSMIC session needed. The shell links the system libxkbcommon.so.0 (Arch package libxkbcommon). The keyboard test reads the US layout from xkeyboard-config. Image decoding uses image 0.25.8 and resvg 0.45.1. No additional system image libraries are required.
@@ -57,9 +71,9 @@ Cargo.lock is authoritative. The system backend of wayland-client 0.31.15 suppli
 
 ## Try the GUI
 
-The eight switches open previews. You can also use PWR on the bar. The launcher logs a simulated choice and closes. Wallpaper thumbnails come from bundled samples and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. Click the single notification to dismiss it. Make sure the terminal prints Shell Lab 0.1.0-dev8.
+The eight switches open previews. You can also use PWR on the bar. The launcher logs a simulated choice and closes. Wallpaper thumbnails come from bundled samples and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. Click the single notification to dismiss it. Make sure the terminal prints Shell Lab 0.1.0-dev9.
 
-### Dev8 checks
+### Preview checks
 
 Run `./run.sh --app NAME` with any name below. The matching TOML file lives under config. Everything can also be tested from the demo without changing compositor settings.
 
@@ -166,7 +180,7 @@ Unsafe calls are confined to egl.rs, render.rs, events.rs, keyboard.rs and image
 
 ## Validation and limitations
 
-The locked release built on Debian x86_64 with Rust 1.90.0. ldd confirmed libwayland-client, libwayland-egl and libEGL. 43 unit tests and one explicit offscreen test passed. See FEATURES.md and docs/captures for actual Mesa llvmpipe GLES 3.2 output with fallback fonts. The build environment had no target GPU or live Hyprland session. Unit tests check configuration, hit regions and close actions. Offscreen readback checks both sample changes using deterministic fixtures in tests/defaults. Verify compositor events, redraw, closing, scaling and reservation on Arch.
+The locked release built on Debian x86_64 with Rust 1.90.0. ldd confirmed libwayland-client, libwayland-egl and libEGL. 51 unit tests and one explicit offscreen test passed. See FEATURES.md and docs/captures for actual Mesa llvmpipe GLES 3.2 output with fallback fonts. The build environment had no target GPU or live Hyprland session. Unit tests check configuration, hit regions and close actions. Offscreen readback checks both sample changes using deterministic fixtures in tests/defaults. Verify compositor events, redraw, closing, scaling and reservation on Arch.
 
 1. Start on the Intel laptop first. Confirm Intel graphics in stderr, crisp small text, aligned clicks, idle CPU and smooth radius transitions. Check the display at native scale and your usual fractional setting.
 2. Repeat on the Radeon desktop. Inspect `hyprctl layers` for exactly one hyprshell-bar per enabled monitor. Confirm tiled windows stop below the bar. Toggle reserve_space to compare the work area. Change the module order and height live.
