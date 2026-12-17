@@ -66,3 +66,11 @@ Dev8 on the Intel laptop produced about four intermittent unresponsive warnings.
 Dev8a limits each surface to one outstanding frame callback. Hidden surfaces can accumulate a single redraw request while other surfaces continue. The client requests EGL swap interval zero on Wayland, honors suspension when advertised and dispatches queued events after rendering. Media progress ticks no longer redraw bars. No TOML or dependency changes.
 
 43 unit tests and the separate Mesa offscreen GLES test passed. The scheduling tests simulated a withheld media callback for 100 bar and burst updates, suspension and resumption, and stale callbacks after reopening. Live Hyprland reproduction is still pending.
+
+## Rev 0.1-dev9 · 2026-12-16
+
+Dev8a desktop report on the Ryzen 7800X3D and Radeon RX 9070 XT. Both displays worked. Disabling one display left the other usable with no duplicate bar observed. Reconnect, suspend, zero outputs and exact scaling still need separate checks.
+
+Three playground tabs, shared transitions, animated burst cards, keyboard tray navigation, seven mock scenarios and optional layout, input and render diagnostics. Preserved dev8a per-surface pacing and the locked dependency versions.
+
+51 unit tests, one Mesa llvmpipe GLES readback test, formatting, strict Clippy, locked release build and validation of all eleven TOML files passed. Live dev9 behavior on both Arch systems is pending.

@@ -4,6 +4,10 @@ use crate::config::Layout;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect(pub f32, pub f32, pub f32, pub f32);
+/// Center a popup at the anchor while keeping it inside the parent.
+pub fn popup_left(center: f32, width: f32, parent: f32) -> f32 {
+    (center - width * 0.5).clamp(0., (parent - width).max(0.))
+}
 impl Rect {
     pub fn contains(self, x: f32, y: f32) -> bool {
         x >= self.0 && y >= self.1 && x < self.0 + self.2 && y < self.1 + self.3

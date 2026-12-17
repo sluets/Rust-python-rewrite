@@ -6,7 +6,9 @@ mod input;
 mod keyboard;
 mod layout;
 use input::Key;
+mod diagnostics;
 mod mock;
+mod motion;
 mod pacing;
 mod render;
 mod state;
@@ -66,6 +68,7 @@ struct Surface {
     managed: bool,
     ready: bool,
     frames: pacing::Frames,
+    stats: diagnostics::Stats,
     waiting_images: bool,
     scene: Scene,
     hover: Option<Action>,
@@ -140,6 +143,7 @@ struct App {
     suppress_hover: [bool; 2],
     wheel: f64,
     bars: bool,
+    debug: diagnostics::DebugOptions,
     frame_token: u64,
     trace: bool,
     software: bool,
@@ -244,6 +248,7 @@ impl App {
                 managed: false,
                 ready: false,
                 frames: pacing::Frames::default(),
+                stats: diagnostics::Stats::default(),
                 waiting_images: false,
                 window: None,
                 scene: Scene::default(),
@@ -328,6 +333,7 @@ impl App {
                 s.scene = build(updated);
             }
             let theme = surface.theme(&self.config);
+            self.debug.annotate(&mut s.scene, size, s.hover, &s.stats);
             renderer.draw(&s.scene.paint, w, h, s.scale, &theme.font);
             s.waiting_images = renderer.waiting;
             s.wl.damage_buffer(0, 0, w, h);
@@ -345,6 +351,24 @@ impl App {
             let swap_start = std::time::Instant::now();
             window.swap();
             let elapsed = started.elapsed();
+            if self.debug.render {
+                s.stats.frames += 1;
+                s.stats.ms = elapsed.as_secs_f32() * 1000.;
+                s.stats.calls = renderer.calls;
+                (s.stats.glyphs, s.stats.textures) = renderer.counts();
+                eprintln!(
+                    "render {} #{} {}x{} {:.3}ms swap={:?} draws={} glyphs={} textures={}",
+                    surface_name(id),
+                    s.stats.frames,
+                    w,
+                    h,
+                    s.stats.ms,
+                    swap_start.elapsed(),
+                    s.stats.calls,
+                    s.stats.glyphs,
+                    s.stats.textures
+                );
+            }
             if self.trace || elapsed.as_millis() >= 100 {
                 eprintln!(
                     "frame {} id={id} total={elapsed:?} swap={:?}",
@@ -404,12 +428,10 @@ impl App {
                     self.model.move_grid(key, cols, rows);
                 }
             }
-            Some(id)
-                if id == PREVIEW + 6
-                    && key == Key::Escape
-                    && self.model.snapshot().menu.is_some() =>
-            {
-                self.dispatch(Action::Menu(None))
+            Some(id) if id == PREVIEW + 6 => {
+                if let Some(action) = self.model.tray_key(key) {
+                    self.dispatch(action);
+                }
             }
             Some(id) if id == PREVIEW + 4 && matches!(key, Key::Right | Key::Left) => {
                 self.dispatch(Action::Month(if key == Key::Right { 1 } else { -1 }))
@@ -421,6 +443,15 @@ impl App {
         }
     }
     fn scroll_view(&mut self, value: f64) {
+        if self.focus == Some(0) && self.model.snapshot().page == 1 {
+            self.wheel += value;
+            let steps = (self.wheel / 10.).trunc();
+            if steps != 0. {
+                self.wheel -= steps * 10.;
+                self.dispatch(Action::ScrollSamples(steps as isize));
+            }
+            return;
+        }
         let Some(id @ (PREVIEW | WALL)) = self.focus else {
             return;
         };
@@ -448,8 +479,17 @@ impl App {
         }
     }
     fn dispatch(&mut self, action: Action) {
-        self.model
-            .activate(action, self.config.views[8].1.animation_ms);
+        if self.debug.input {
+            eprintln!(
+                "input action={action:?} focus={:?}",
+                self.focus.map(surface_name)
+            );
+        }
+        self.model.activate_timed(
+            action,
+            self.config.views[8].1.animation_ms,
+            self.config.views[7].1.animation_ms,
+        );
         if self
             .standalone
             .is_some_and(|i| !self.model.snapshot().open[i])
@@ -557,11 +597,16 @@ impl App {
         }
         if let Some(s) = self.focus.and_then(|id| self.surfaces.get_mut(&id)) {
             let next = s.scene.hit(x as f32, y as f32);
+            if self.debug.input && next != s.hover {
+                eprintln!("pointer {x:.1},{y:.1} target={next:?}");
+            }
             let previous = self.model.snapshot().selected[1];
+            let old_command = self.model.snapshot().highlighted;
             if moved {
                 self.model.point_at(next);
             }
-            s.frames.dirty |= next != s.hover
+            s.frames.dirty |= old_command != self.model.snapshot().highlighted
+                || next != s.hover
                 || (moved && matches!(next, Some(Action::Choose(1, id)) if id != previous));
             s.hover = next;
             if matches!(
@@ -981,6 +1026,8 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
 });
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut standalone = None;
+    let mut debug = diagnostics::DebugOptions::default();
+    let mut scenario = "normal".to_string();
     let mut args = std::env::args().skip(1);
     let (mut bars, mut lab, mut software) = (true, true, false);
     while let Some(arg) = args.next() {
@@ -1008,6 +1055,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 _ => return Err("unknown app, see --help".into()),
             },
+            "--debug-layout" => debug.layout = true,
+            "--debug-input" => debug.input = true,
+            "--debug-render" => debug.render = true,
+            "--scenario" => scenario = args.next().ok_or("--scenario needs a name")?,
             "--allow-software" => software = true,
             "--check-config" => {
                 Config::read()?;
@@ -1016,7 +1067,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             "--help" => {
                 println!(
-                    "shell-lab [--demo | --app bar | --app launcher | --app wallpaper | --app playground | --app clock | --app media | --app tray | --app burst | --app power | --app notifications] [--allow-software] [--check-config]"
+                    "shell-lab [--demo | --app bar | --app launcher | --app wallpaper | --app playground | --app clock | --app media | --app tray | --app burst | --app power | --app notifications] [--scenario normal|empty|crowded|long-text|burst|wallpaper|animation] [--debug-layout] [--debug-render] [--debug-input] [--allow-software] [--check-config]"
                 );
                 return Ok(());
             }
@@ -1024,6 +1075,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     eprintln!("Shell Lab {}", env!("CARGO_PKG_VERSION"));
+    let mut model = MockProvider::default();
+    let initial = model.scenario(&scenario)?;
     let mut watch = events::Watch::new()?;
     let config = Config::read()?;
     let conn = Connection::connect_to_env()?;
@@ -1036,7 +1089,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         display: egl::Display::new(Some(conn.clone())),
         renderer: None,
         config,
-        model: MockProvider::default(),
+        model,
+        debug,
         pointer_xy: (0., 0.),
         focus: None,
         keyboard_focus: None,
@@ -1066,6 +1120,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if lab {
         if app.globals.wm.is_none() {
             return Err("xdg-shell required".into());
+        }
+        if bars {
+            for &i in initial {
+                app.dispatch(Action::Toggle(i));
+            }
+        }
+        if scenario == "animation" {
+            app.dispatch(Action::RunMotion);
         }
         app.create(0, &q)
     }

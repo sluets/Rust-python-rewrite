@@ -1,6 +1,6 @@
 # Active architecture — Rev 0.1
 
-## Implemented through dev8a
+## Implemented through dev9
 
 | Boundary | Ownership |
 |---|---|
@@ -27,6 +27,8 @@ src/pacing.rs tracks pending frame tokens independently per surface. A callback 
 Dev8 keeps eight preview slots in FILES order with playground at index 8. The mock provider owns playback and notification deadlines. Poll waits for the earliest keyboard, mock or reload deadline and also wakes for display and image events. Closing the panels drops their deadlines. src/ui/panels.rs composes the calendar, player, tray menu and burst. Slider regions map horizontal pointer position to typed actions. A 128-entry least-recently-used text cache prevents calendar labels from flushing the entire cache. The wallpaper grid shares one selection across input methods.
 
 Window IDs follow hyprshell.NAME. Layer namespaces follow hyprshell-NAME. The shell reads xdg-shell tiled edges from v2 onward where available and leaves compositor-managed geometry alone on reload. The optional Lua example is never loaded by the program.
+
+src/motion.rs samples monotonic elapsed time and retargets from the current interpolated value. Only active scenes request a follow-up frame through the existing pacing gate. The 96-shape wave uses one start time. Neither transitions nor overlays introduce a timer. A suspended surface catches up from elapsed time on return. src/diagnostics.rs appends noninteractive paint after hit testing. The previous per-surface frame snapshot supplies metrics. Test data comes from MockProvider::scenario and uses the same scene and input paths as normal mode.
 
 To extend the shell, add data and actions to state.rs, simulate them in mock.rs and define the affected views in ui.rs. Add the view to src/ui and use shared layout and button bounds. Keep pixel and interaction tests independent of real desktop services. The renderer should only change for new drawing primitives.
 
