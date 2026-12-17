@@ -1,6 +1,6 @@
-# Shell Lab · Rev 0.1-dev10
+# Shell Lab · Rev 0.1-dev12
 
-Native GUI experiment for Arch Linux and Hyprland. Everything on the bar is simulated, including power, volume and time. There are no commands behind the buttons, production sockets, D-Bus services, installation steps or Hyprland edits. You can keep the Python shell running. Two reserving bars can stack.
+Native GUI experiment for Arch Linux and Hyprland. The time utilities run locally. The regular bar clock, power and volume are simulated. There are no commands behind the buttons, production sockets, D-Bus services, installation steps or Hyprland edits. You can keep the Python shell running. Two reserving bars can stack.
 
 WiFi, BT and volume show hover and press feedback only. Their future targets are nmtui, Blueman and pavucontrol. This build launches nothing and tracks no utility windows.
 
@@ -26,6 +26,30 @@ The playground is a normal xdg toplevel. Hyprland may tile it. Close it with you
 | ./run.sh --demo --allow-software | Explicit software diagnostic, unsuitable for performance measurements |
 
 The scripts resolve their own directory. run.sh builds only if the binary is absent. Re-run build.sh after Rust or GLSL edits. If the extractor strips executable bits, use `chmod +x build.sh run.sh test.sh`. Cargo writes build products under target and uses its normal user cache. Rustup may fetch the pinned toolchain. A first build needs these downloads unless already cached. No vendor tree is included.
+
+## Dev12 utilities
+
+Use the Launcher switch in the demo. Type `calc` or `timer` and press Enter. Searching for `alarm` or `stopwatch` also finds Timer. Both utilities use the existing process, theme, rendering resources and input handling. There are no extra playground switches. All other applications still log simulated choices.
+
+- **Calculator** supports keyboard input and a clickable keypad. Try `128*4` and Enter. C clears, Backspace removes an input digit, ± changes sign and % divides by 100. Operations run left to right. It uses floating point and limited display precision.
+- **Timer** starts at five minutes. Select 10s for a quick check. Presets and ±1m replace the duration and stop the current countdown. Start, pause, resume or reset it. Close the Timer window with Super+C while the demo stays open. The countdown continues. Click the active bar status to toggle the window. Completion hides the status and displays a click-to-dismiss card in the single notification slot, replacing any current sample there.
+- **Stopwatch** counts whole seconds. Lap shows the last three elapsed readings. Stop and restart to resume. Reset clears the readings.
+- **Alarm** uses the computer's local clock. Click the time, type `3:30am`, press Enter and click Enable alarm. The next occurrence is used, including tomorrow if that minute has started. You can also type `15:30` or `3:30 PM`. Existing adjustment buttons remain and AM/PM switches half-days. Editing an armed time reschedules it on commit. Disable alarm cancels it.
+- **Direct entry** works on all three large displays. Type over the selected value. Enter saves, Escape cancels. Timer and Stopwatch accept seconds, `mm:ss` or `h:mm:ss` up to 23:59:59. A new timer duration stops the countdown. A new stopwatch value stops it and clears laps. Use Start to run from that value.
+- **Bar** shows Timer, SW and Alarm together while active, even after closing the utility in demo mode. Paused countdowns stay visible. Stopping the stopwatch or disarming the alarm removes its text. The separate demo clock still shows simulated data.
+- **Limits** are one local alarm at a time and a visual notification in the existing shared slot. No audio, system wake or persistence. Leave the demo running. If the system sleeps through an alarm, the event can be processed on resume. Re-arm after changing time zones. The session-only preview is unsuitable for critical reminders.
+
+![Time entry](docs/captures/editing.png)
+![Alarm armed](docs/captures/alarm.png)
+![All statuses](docs/captures/timer-bar.png)
+
+For isolated checks run `./run.sh --app calculator` or `./run.sh --app timer`. Standalone mode exits on closing the utility and has no bar. Use `./run.sh --demo` to test background countdowns.
+
+Keep calculator.toml and timer.toml in config. Their app IDs are hyprshell.calculator and hyprshell.timer. If bringing forward a bar.toml, include `"timer"` in modules to expose all three time tools. The shipped bar places it before clock. A timer key in [widths] or [limits] adjusts its width. No configuration changes are required for the defaults.
+
+![Calculator](docs/captures/calculator.png)
+![Timer](docs/captures/timer.png)
+![Timer completion](docs/captures/timer-done.png)
 
 ## Dev10 checks
 
@@ -90,7 +114,7 @@ An explicit --app restricts which view opens. Scenarios select simulated startup
 
 ### Regression checks
 
-The dev8a laptop retest did not repeat the unresponsive warning. The desktop handled disabling one of two displays without duplicate bars. Repeat both checks on dev10. If a stall returns, capture a short trace with `env SHELL_LAB_TRACE=1 ./run.sh --demo 2>&1 | tee dev10.log`. Try Media playing and paused, with and without Burst. Return to the workspace and verify repaint. Share relevant lines around any warning. See REV_0.1_CHECKLIST.md and FEATURES.md for evidence and outstanding checks.
+The dev8a laptop retest did not repeat the unresponsive warning. The desktop handled disabling one of two displays without duplicate bars. Repeat both checks on dev12. If a stall returns, capture a short trace with `env SHELL_LAB_TRACE=1 ./run.sh --demo 2>&1 | tee dev12.log`. Try Media playing and paused, with and without Burst. Return to the workspace and verify repaint. Share relevant lines around any warning. See REV_0.1_CHECKLIST.md and FEATURES.md for evidence and outstanding checks.
 
 ## Dependencies
 
@@ -100,7 +124,7 @@ Cargo.lock is authoritative. The system backend of wayland-client 0.31.15 suppli
 
 ## Try the GUI
 
-The eight switches open previews. You can also use PWR on the bar. The launcher logs a simulated choice and closes. Wallpaper thumbnails come from bundled samples and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. Click the single notification to dismiss it. Make sure the terminal prints Shell Lab 0.1.0-dev10.
+The eight switches open previews. You can also use PWR on the bar. The launcher opens either internal utility or logs a simulated external choice. Wallpaper thumbnails come from bundled samples and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. Click the single notification to dismiss it. Make sure the terminal prints Shell Lab 0.1.0-dev12.
 
 ### Preview checks
 
@@ -128,7 +152,7 @@ Only bundled paths are read. Missing images use the fallback until cache evictio
 
 ### Launcher check
 
-Run `./run.sh --app launcher` for a single test, or use the Launcher switch in the demo to reopen repeatedly. The mock catalog contains 50 entries. It never scans the desktop or runs a command. The first six entries match dev5.
+Run `./run.sh --app launcher` for a single test, or use the Launcher switch in the demo to reopen repeatedly. The mock catalog contains 51 entries. It never scans the desktop or runs a command. The first six entries match dev5.
 
 - Type once the window has keyboard focus. Try `fire`, Down, Enter. Expect `mock launch: Firefox Nightly` in the terminal. A click on the same result uses the same ID. Escape cancels. Reopening starts with an empty query.
 - Use Left, Right, Home, End, Backspace and Delete for editing. Ctrl+A selects the full field. Ctrl+U clears it. Search is a case-insensitive name substring. With no matches, Enter leaves the launcher open.
@@ -161,6 +185,8 @@ The hover and selected colors default to secondary and accent. Global keys inclu
 | wallpaper.toml | Columns 1–8 and rows 1–6, item dimensions for thumbnails, minimum 80×48 |
 | notifications.toml | show_art, text block dimensions minimum 120×40, artwork side follows item_height |
 | power.toml | Six buttons in two rows, each at least 90×72 |
+| calculator.toml | Minimum content size 280×360 |
+| timer.toml | Minimum content size 320×260 |
 | playground.toml | Cards at least 140×140, switch_height 32–130. Use position = "window". |
 
 ### Shared borders
@@ -186,7 +212,7 @@ Edit config/bar.toml and save to reload. Keep gap and padding above all tables. 
 - **[hover]** applies to every bar button. background falls back to panel, text to the style hover color and brackets to hover text. Optional border draws a one-pixel outline. pressed sets the top of the pressed gradient. Use six or eight hex digits. Explicit hover settings override inherited colors.
 - To check media, click near the right edge of the playing title twice without moving. The paused label centers in the same button. Automatic sizing reserves the wider state. Setting media to a positive width locks both to that width.
 
-All nine view files use logical pixels. width (200–3840) and height (80–2160) set the preferred size. item_width and item_height are capped at 1600 and 800. padding (0–96) is the minimum inset in the design before scaling. gap (0–64) separates items. Content is centered and shrinks proportionally to fit. Extra space stays around the content. Choose a larger surface or smaller items if text is too small. title controls the in-view heading. Each preview accepts `show_close = true` above [style] to restore × independently of title. It defaults to false when omitted and reloads live. Very large fonts can clip.
+All eleven view files use logical pixels. width (200–3840) and height (80–2160) set the preferred size. item_width and item_height are capped at 1600 and 800. padding (0–96) is the minimum inset in the design before scaling. gap (0–64) separates items. Content is centered and shrinks proportionally to fit. Extra space stays around the content. Choose a larger surface or smaller items if text is too small. title controls the in-view heading. Each preview accepts `show_close = true` above [style] to restore × independently of title. It defaults to false when omitted and reloads live. Very large fonts can clip.
 
 ### Placement
 
@@ -209,7 +235,7 @@ Unsafe calls are confined to egl.rs, render.rs, events.rs, keyboard.rs and image
 
 ## Validation and limitations
 
-The locked release built on Debian x86_64 with Rust 1.90.0. ldd confirmed libwayland-client, libwayland-egl and libEGL. 51 unit tests and one explicit offscreen test passed. See FEATURES.md and docs/captures for actual Mesa llvmpipe GLES 3.2 output with fallback fonts. The build environment had no target GPU or live Hyprland session. Unit tests check configuration, hit regions and close actions. Offscreen readback checks both sample changes using deterministic fixtures in tests/defaults. Verify compositor events, redraw, closing, scaling and reservation on Arch.
+The locked release built on Debian x86_64 with Rust 1.90.0. ldd confirmed libwayland-client, libwayland-egl and libEGL. 67 unit tests and one explicit offscreen test passed. See FEATURES.md and docs/captures for actual Mesa llvmpipe GLES 3.2 output with fallback fonts. The build environment had no target GPU or live Hyprland session. Unit tests check configuration, hit regions and close actions. Offscreen readback checks both sample changes using deterministic fixtures in tests/defaults. Verify compositor events, redraw, closing, scaling and reservation on Arch.
 
 1. Start on the Intel laptop first. Confirm Intel graphics in stderr, crisp small text, aligned clicks, idle CPU and smooth radius transitions. Check the display at native scale and your usual fractional setting.
 2. Repeat on the Radeon desktop. Inspect `hyprctl layers` for exactly one hyprshell-bar per enabled monitor. Confirm tiled windows stop below the bar. Toggle reserve_space to compare the work area. Change the module order and height live.

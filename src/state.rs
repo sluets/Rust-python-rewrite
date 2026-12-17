@@ -4,6 +4,9 @@ use crate::motion::Transition;
 use std::time::Instant;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Action {
+    Calc(char),
+    Time(crate::tools::Tool),
+    Tick,
     Workspace(u8),
     Media,
     Network,
@@ -32,6 +35,9 @@ pub enum Action {
     Reset,
 }
 pub struct Snapshot {
+    pub calc: crate::tools::Calculator,
+    pub timer: crate::tools::TimeTools,
+    pub timer_notice: Option<(&'static str, String)>,
     pub search: crate::input::Search,
     pub workspaces: Vec<u8>,
     pub wallpapers: Vec<String>,
@@ -60,7 +66,7 @@ pub struct Snapshot {
     pub cards: [bool; 3],
     pub expires: Option<Instant>,
     pub beat: Option<Instant>,
-    pub open: [bool; 8],
+    pub open: [bool; 10],
     pub selected: [usize; 4],
     pub round: bool,
     pub fade: bool,
@@ -79,6 +85,10 @@ impl Snapshot {
         format!("circle={} faded={}", self.round, self.fade)
     }
     pub fn deadline(&self) -> Option<Instant> {
-        self.beat.into_iter().chain(self.expires).min()
+        self.beat
+            .into_iter()
+            .chain(self.expires)
+            .chain(self.timer.tick)
+            .min()
     }
 }

@@ -7,6 +7,7 @@ use std::{
 };
 use wayland_client::Connection;
 pub struct Watch {
+    alarm: Option<(i64, File)>,
     file: File,
     deadline: Option<Instant>,
 }
@@ -30,6 +31,7 @@ impl Watch {
                 return Err(io::Error::last_os_error());
             }
             Ok(Self {
+                alarm: None,
                 file,
                 deadline: None,
             })
@@ -40,6 +42,7 @@ impl Watch {
         conn: &Connection,
         repeat: Option<Instant>,
         image_fd: i32,
+        alarm: Option<i64>,
     ) -> Result<bool, Box<dyn std::error::Error>> {
         let Some(guard) = conn.prepare_read() else {
             return Ok(false);
@@ -54,6 +57,12 @@ impl Watch {
             }
             Err(e) => return Err(e.into()),
         }
+        if self.alarm.as_ref().map(|v| v.0) != alarm {
+            self.alarm = match alarm {
+                Some(t) => Some((t, alarm_file(t)?)),
+                None => None,
+            };
+        }
         let mut fds = [
             libc::pollfd {
                 fd: guard.connection_fd().as_raw_fd(),
@@ -62,6 +71,11 @@ impl Watch {
             },
             libc::pollfd {
                 fd: self.file.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: self.alarm.as_ref().map_or(-1, |v| v.1.as_raw_fd()),
                 events: libc::POLLIN,
                 revents: 0,
             },
@@ -129,4 +143,68 @@ fn editor_rename_is_visible() {
     fs::remove_file(file).unwrap();
     fs::remove_dir(dir).unwrap();
     assert!(buf[..count].windows(10).any(|w| w == b"theme.toml"));
+}
+
+// Resolve the next occurrence in the process's local time zone. Searching
+// real minutes skips nonexistent DST times and includes both repeated hours.
+pub fn next_alarm(minutes: i32, now: i64) -> Option<i64> {
+    let start = now.div_euclid(60) * 60;
+    (1..=48 * 60).map(|i| start + i * 60).find(|t| {
+        let mut local = std::mem::MaybeUninit::<libc::tm>::uninit();
+        // SAFETY: localtime_r writes into caller-owned storage and returns null on failure.
+        unsafe {
+            if libc::localtime_r(t, local.as_mut_ptr()).is_null() {
+                return false;
+            }
+            let local = local.assume_init();
+            local.tm_hour * 60 + local.tm_min == minutes
+        }
+    })
+}
+pub fn wall_seconds() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
+}
+
+fn alarm_file(at: i64) -> io::Result<File> {
+    // SAFETY: take ownership of a new descriptor only after success. The kernel
+    // copies the spec during the call. File closes the descriptor on every exit.
+    unsafe {
+        let fd = libc::timerfd_create(libc::CLOCK_REALTIME, libc::TFD_NONBLOCK | libc::TFD_CLOEXEC);
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let file = File::from_raw_fd(fd);
+        let spec = libc::itimerspec {
+            it_interval: libc::timespec {
+                tv_sec: 0,
+                tv_nsec: 0,
+            },
+            it_value: libc::timespec {
+                tv_sec: at,
+                tv_nsec: 0,
+            },
+        };
+        if libc::timerfd_settime(fd, libc::TFD_TIMER_ABSTIME, &spec, std::ptr::null_mut()) < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(file)
+    }
+}
+
+#[test]
+fn local_alarm_deadline_and_one_shot_fd() {
+    let first = next_alarm(210, wall_seconds()).unwrap();
+    assert_eq!(next_alarm(210, first - 1), Some(first));
+    assert!(next_alarm(210, first).unwrap() > first);
+    let mut fd = alarm_file(wall_seconds() - 1).unwrap();
+    let mut bytes = [0; 8];
+    fd.read_exact(&mut bytes).unwrap();
+    assert_eq!(u64::from_ne_bytes(bytes), 1);
+    assert_eq!(
+        fd.read(&mut bytes).unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
 }

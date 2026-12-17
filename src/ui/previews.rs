@@ -134,8 +134,22 @@ impl View<'_> {
                         s.shape(tile, tint, tint, 7. * unit);
                         s.label(tile, &letter, size, t.background);
                     }
-                    s.label(r(d + 14., y, a * 0.57 - d - 14., b), app, size, fg);
-                    s.label(r(a * 0.58, y, a * 0.4, b), kind, size * 0.84, muted);
+                    s.label(
+                        r(d + 14., y, a * 0.57 - d - 14., b),
+                        if kind == "Timer" { "Timer" } else { app },
+                        size,
+                        fg,
+                    );
+                    s.label(
+                        r(a * 0.58, y, a * 0.4, b),
+                        if kind == "Timer" {
+                            "Stopwatch · Alarm"
+                        } else {
+                            kind
+                        },
+                        size * 0.84,
+                        muted,
+                    );
                 }
                 s.end_clip();
             }
@@ -181,20 +195,30 @@ impl View<'_> {
                     s.shape(cover, muted, panel, radius);
                     s.paint.push(Paint::Image(
                         cover,
-                        self.model.artwork.clone(),
+                        if self.model.timer_notice.is_some() {
+                            "assets/icons/Timer.svg".into()
+                        } else {
+                            self.model.artwork.clone()
+                        },
                         radius,
                         Some(("♫".into(), size * 1.85, fg)),
                     ));
                 }
                 s.label(
                     r(art, 0., a, b * 0.54),
-                    &self.model.notification.0,
+                    self.model
+                        .timer_notice
+                        .as_ref()
+                        .map_or(self.model.notification.0.as_str(), |n| n.0),
                     size,
                     fg,
                 );
                 s.label(
                     r(art, b * 0.54, a, b * 0.46),
-                    &self.model.notification.1,
+                    self.model
+                        .timer_notice
+                        .as_ref()
+                        .map_or(self.model.notification.1.as_str(), |n| n.1.as_str()),
                     size * 0.76,
                     accent,
                 );

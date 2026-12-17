@@ -704,9 +704,59 @@ mod tests {
         }
         .preview(3, 540., 296.);
         assert!(focus.focus_ring(Action::Choose(3, 1), cfg.theme.foreground));
+        let mut tool = MockProvider::default();
+        use crate::tools::Tool;
+        for k in "128*4=".chars() {
+            tool.activate(Action::Calc(k), 0);
+        }
+        let window = |m: &MockProvider, i, w, h| {
+            View {
+                model: m.snapshot(),
+                ..view
+            }
+            .preview(i, w, h)
+        };
+        let calc = window(&tool, 8, 360., 452.);
+        tool.activate(Action::Time(Tool::Run), 0);
+        let timer = window(&tool, 9, 444., 324.);
+        tool.activate(Action::Time(Tool::Page(1)), 0);
+        let stopwatch = window(&tool, 9, 444., 324.);
+        tool.activate(Action::Time(Tool::Page(2)), 0);
+        tool.activate(Action::Toggle(9), 0);
+        tool.activate(Action::Time(Tool::Watch), 0);
+        tool.activate(Action::Time(Tool::Edit), 0);
+        for c in "3:30am".chars() {
+            tool.activate(Action::Time(Tool::Type(crate::input::Key::Text(c))), 0);
+        }
+        let editing = window(&tool, 9, 444., 324.);
+        tool.activate(Action::Time(Tool::Arm), 0);
+        let alarm = window(&tool, 9, 444., 324.);
+        let mut with_timer = Config::fixture();
+        with_timer
+            .bar
+            .modules
+            .insert(3, crate::config::Module::Timer);
+        let timer_bar = View {
+            config: &with_timer,
+            model: tool.snapshot(),
+            ..view
+        }
+        .bar(1440., 38., |s, n, f, b| renderer.measure(s, n, f, b));
+        assert!(timer_bar.hits.iter().any(|(_, a)| *a == Action::Toggle(9)));
+
+        tool.expire_timer();
+        let done = window(&tool, 2, 356., 118.);
+        assert_eq!(done.hit(128., 50.), Some(Action::Close(2)));
         let mut baseline = vec![];
         for (name, w, h, scene) in [
             ("lab", 780, 700, view.lab(780., 700.)),
+            ("calculator", 360, 452, calc),
+            ("timer", 444, 324, timer),
+            ("stopwatch", 444, 324, stopwatch),
+            ("editing", 444, 324, editing),
+            ("alarm", 444, 324, alarm),
+            ("timer-done", 356, 118, done),
+            ("timer-bar", 1440, 38, timer_bar),
             ("focus", 540, 296, focus),
             ("samples", 780, 700, samples),
             ("motion", 780, 700, motion),

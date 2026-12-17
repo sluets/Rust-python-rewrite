@@ -1,0 +1,16 @@
+width = 444
+height = 324
+position = "window"
+margin = 20
+padding = 16
+gap = 8
+title = false
+show_close = false
+item_width = 412
+item_height = 292
+app_id = "hyprshell.timer"
+namespace = "hyprshell-timer"
+
+[style]
+# size = 17
+# radius = 10

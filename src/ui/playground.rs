@@ -1,7 +1,7 @@
 use super::*;
 impl View<'_> {
     pub fn lab(&self, w: f32, h: f32) -> Scene {
-        let (l, t) = &self.config.views[8];
+        let (l, t) = &self.config.views[10];
         let mut s = Scene::frame(w, h, t);
         let (cw, ch, gap, sh) = (
             l.item_width as f32,
@@ -19,7 +19,7 @@ impl View<'_> {
         if l.title {
             s.label(
                 r(0., 0., width, 30.),
-                "S H E L L    /    0.1-dev10",
+                "S H E L L    /    0.1-dev12",
                 size * 0.85,
                 t.accent,
             );
@@ -297,7 +297,7 @@ impl View<'_> {
         }
         let sw = (width - gap) / 2.;
         let switches = Grid::new(Rect(0., head + ch + gap, sw, sh), gap, 2);
-        for (i, name) in NAMES.iter().enumerate() {
+        for (i, name) in NAMES.iter().take(8).enumerate() {
             let Rect(x, y, _, _) = switches.cell(i);
             let row = r(x, y, sw, sh);
             let on = self.model.open[i];

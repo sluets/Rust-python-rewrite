@@ -5,6 +5,7 @@ mod images;
 mod input;
 mod keyboard;
 mod layout;
+mod tools;
 use input::Key;
 mod diagnostics;
 mod mock;
@@ -48,9 +49,9 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
 };
 type Q = QueueHandle<App>;
 type Id = u32; // Registry global name for each output. Zero is the playground.
-// Keep the four mock surfaces separate from compositor output names.
+// Keep the mock surfaces separate from compositor output names.
 const WALL: Id = PREVIEW + 1;
-const PREVIEW: Id = u32::MAX - 7;
+const PREVIEW: Id = u32::MAX - 9;
 enum Role {
     Overlay(layer::ZwlrLayerSurfaceV1),
     Lab(xdg_surface::XdgSurface, xdg_toplevel::XdgToplevel),
@@ -199,8 +200,8 @@ impl App {
             let top = x.get_toplevel(q, id);
             let (title, key, w, h) = if id == 0 {
                 {
-                    let (w, h) = self.config.views[8].0.dimensions();
-                    ("Rendering playground", 8, w, h)
+                    let (w, h) = self.config.views[10].0.dimensions();
+                    ("Rendering playground", 10, w, h)
                 }
             } else {
                 let i = (id - PREVIEW) as usize;
@@ -260,7 +261,7 @@ impl App {
         );
     }
     fn draw(&mut self, q: &Q) {
-        for i in 0..8 {
+        for i in 0..10 {
             let id = PREVIEW + i;
             if self.model.snapshot().open[i as usize] && self.globals.wm.is_some() {
                 if !self.surfaces.contains_key(&id) {
@@ -433,6 +434,11 @@ impl App {
         let Some(s) = self.surfaces.get_mut(&id) else {
             return;
         };
+        if id == PREVIEW + 9 && self.model.snapshot().timer.editor.is_some() {
+            s.nav = None;
+            self.dispatch(Action::Time(crate::tools::Tool::Type(key)));
+            return;
+        }
         if let Key::Tab(reverse) = key {
             s.nav = s.scene.traverse(s.nav, reverse);
             s.frames.dirty = true;
@@ -478,6 +484,17 @@ impl App {
             }
         }
         match self.keyboard_focus {
+            Some(id) if id == PREVIEW + 8 && key != Key::Escape => {
+                let op = match key {
+                    Key::Text(c) if "0123456789.+-*/=".contains(c) => c,
+                    Key::Text('c' | 'C') | Key::Clear | Key::Delete => 'C',
+                    Key::Text('%') => '%',
+                    Key::Enter => '=',
+                    Key::Backspace => '←',
+                    _ => return,
+                };
+                self.dispatch(Action::Calc(op));
+            }
             Some(PREVIEW) => {
                 self.suppress_pointer(PREVIEW);
                 if let Some(action) = self.model.search_key(key, self.rows()) {
@@ -561,11 +578,18 @@ impl App {
                 self.focus.map(surface_name)
             );
         }
+        // Avoid repainting the bar, lab and notification on each stopwatch tick.
+        let before = self.model.snapshot();
+        let old_timer = before.timer.bar_state();
+        let old_notice = before.timer_notice.clone();
         self.model.activate_timed(
             action,
-            self.config.views[8].1.animation_ms,
+            self.config.views[10].1.animation_ms,
             self.config.views[7].1.animation_ms,
         );
+        if self.standalone == Some(0) && !self.model.snapshot().open[0] {
+            self.standalone = (8..10).find(|i| self.model.snapshot().open[*i]).or(Some(0));
+        }
         if self
             .standalone
             .is_some_and(|i| !self.model.snapshot().open[i])
@@ -583,8 +607,14 @@ impl App {
         {
             self.set_keyboard_focus(None);
         }
+        let now = self.model.snapshot();
+        let timer_changed = old_timer != now.timer.bar_state();
+        let notice_changed = old_notice != now.timer_notice;
         for (&id, s) in &mut self.surfaces {
-            s.frames.dirty |= surface_kind(id).affected_by(action);
+            let kind = surface_kind(id);
+            s.frames.dirty |= kind.affected_by(action)
+                || (timer_changed && kind == SurfaceKind::Bar)
+                || (notice_changed && matches!(kind, SurfaceKind::Lab | SurfaceKind::Preview(2)));
         }
     }
     fn reload(&mut self) {
@@ -593,7 +623,7 @@ impl App {
             Ok(c) => {
                 // Role changes require a fresh wl_surface. Keep the mock model alive.
                 if self.globals.shell.is_some() {
-                    for index in 0..8 {
+                    for index in 0..10 {
                         if c.views[index].0.namespace != self.config.views[index].0.namespace
                             || (c.views[index].0.position == Position::Window)
                                 != (self.config.views[index].0.position == Position::Window)
@@ -621,7 +651,7 @@ impl App {
                 for (&id, s) in &mut self.surfaces {
                     if let Role::Lab(_, top) = &s.role {
                         let (i, title) = if id == 0 {
-                            (8, "Rendering playground")
+                            (10, "Rendering playground")
                         } else {
                             let i = (id - PREVIEW) as usize;
                             (i, NAMES[i])
@@ -1119,8 +1149,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 lab = true
             }
             "--app" => match args.next().as_deref() {
-                Some(name) if FILES[..8].contains(&name) => {
-                    standalone = FILES[..8].iter().position(|v| *v == name);
+                Some(name) if FILES[..10].contains(&name) => {
+                    standalone = FILES[..10].iter().position(|v| *v == name);
                     bars = false;
                     lab = false;
                 }
@@ -1143,12 +1173,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--allow-software" => software = true,
             "--check-config" => {
                 Config::read()?;
-                println!("All eleven configuration files passed validation.");
+                println!("All thirteen configuration files passed validation.");
                 return Ok(());
             }
             "--help" => {
                 println!(
-                    "shell-lab [--demo | --app bar | --app launcher | --app wallpaper | --app playground | --app clock | --app media | --app tray | --app burst | --app power | --app notifications] [--scenario normal|empty|crowded|long-text|burst|wallpaper|animation] [--debug-layout] [--debug-render] [--debug-input] [--allow-software] [--check-config]"
+                    "shell-lab [--demo | --app bar | --app launcher | --app wallpaper | --app playground | --app clock | --app media | --app tray | --app burst | --app power | --app notifications | --app calculator | --app timer] [--scenario normal|empty|crowded|long-text|burst|wallpaper|animation] [--debug-layout] [--debug-render] [--debug-input] [--allow-software] [--check-config]"
                 );
                 return Ok(());
             }
@@ -1246,6 +1276,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .chain(app.model.snapshot().deadline())
                 .min(),
             app.renderer.as_ref().map_or(-1, render::Renderer::image_fd),
+            app.model.snapshot().timer.alarm_at,
         )? {
             app.reload()
         }
