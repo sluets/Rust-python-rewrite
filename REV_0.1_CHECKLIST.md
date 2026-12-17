@@ -2,6 +2,22 @@
 
 **Updated 2026-12-17 · Current build 0.1-rc2 · Visual baseline dev4c · Milestone open**
 
+## RC2 standalone playground compositor capture · 17 December 2026
+
+Restarted the traced standalone playground and captured the same focused 731×685 window region in Hyprland at baseline, after Square, and after Alpha. The compositor captures show the left sample changing from a square labeled Square to a circle labeled Circle. The middle sample visibly dimmed and changed from Alpha 90% to Alpha 15%. The settled state passed on this standalone run. The user clarified that they expected the controls to change the whole playground. The controls intentionally change only their own sample cards. No full-demo failure is confirmed. Captures are retained locally outside the source archive.
+
+## RC2 playground frame trace · 17 December 2026
+
+Ran the standalone playground with SHELL_LAB_TRACE=1 under live Intel Hyprland. Round and Fade toggled the internal circle and faded flags and produced completed frame submissions through the end of each animation. Traced buffer sizes included 466×483 and 1019×778. The user still reported no visible change. The trace confirms input handling and client frame submission. It does not verify the pixels presented on screen. Compare before and after pixels from the live window to narrow down the rendering or presentation issue.
+
+## RC2 Intel text and configuration reload · 17 December 2026
+
+The user confirmed the long launcher and notification text looked fine on Intel. RC2 logged selection of the long multilingual launcher entry. Keyboard scrolling and focus alignment were not confirmed.
+
+The demo used a separate config with bar reservation enabled at the user's request. Changing the open clock menu from offsets (0, 6) to (-120, 46) reloaded successfully and visibly moved the menu. A string in the integer offset was rejected and the user confirmed the menu held its position. Restoring the original offsets reloaded successfully. This covers the clock on one output.
+
+RC2 logged Square, Alpha and Reset actions. A separate theme editor instance used the same isolated config. The isolated working theme changed and the demo reloaded it. Main configuration and bundled preset files matched their original contents. The user reported that the theme editor worked well. Revert and preset isolation were not individually confirmed. The user saw no visual change from Square or Alpha despite logged actions. Live playground feedback remains unresolved.
+
 ## RC2 continuation decision · 17 December 2026
 
 The user approved moving forward with RC2 based on the Intel live results. AMD verification is deferred and does not block further development. AMD behavior remains unverified.
@@ -347,7 +363,7 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 ## 5. Playground and diagnostics
 
 - [x] Shapes, text, layout samples, Square/Alpha controls, reset and preview switches.
-- [ ] **Verify** Square and Alpha visibly change on Hyprland. Earlier clicks logged without an obvious change. Later offscreen samples differed.
+- [x] **Verified on Intel Hyprland** — Square and Alpha update their sample cards in standalone RC2. The earlier report reflected an expectation that the whole playground would change.
 - [x] Add font size and weight comparisons, icons, images, emoji, widget states, scrolling and animation examples.
 - [x] Add layout bounds, pointer hitboxes, timing and render statistics.
 - [x] Standalone launch for every view and the shared demo.
@@ -369,9 +385,9 @@ Desktop — Ryzen 7 7800X3D, RX 9070 XT, dual 2560×1440. Laptop — 10th-genera
 
 | Check | AMD desktop | Intel laptop |
 |---|---|---|
-| Long text, row targets and right-clicks | Pending | RC2 long-text scenario tested. Clock and media right-clicks passed. Launcher and notification text fit and row targets remain open. |
+| Long text, row targets and right-clicks | Pending | RC2 long-text scenario tested. Clock and media right-clicks passed. User confirmed launcher and notification text fit. One launcher selection logged. Keyboard scrolling and focus alignment remain open. |
 | Dynamic hover, selection and click alignment | Pending | dev15 default movement accepted. Edge checks pending |
-| Bar menu alignment, switching outputs and live offsets | Pending | RC2 clock, media and tray alignment passed on one display. Switching outputs and live offsets remain open. |
+| Bar menu alignment, switching outputs and live offsets | Pending | RC2 clock, media and tray alignment passed on one display. Live clock offset changes and recovery passed. Media and tray offset changes and switching outputs remain open. |
 | Dev16b theme isolation, Apply and borders | Pending | Pending |
 | Dev16a selection, menus and focus | Pending | Pending |
 | Native editor, disk conflicts and demo reload | Pending | Pending |
@@ -473,3 +489,7 @@ Real Hyprland IPC, workspace and window tracking, D-Bus ownership, MPRIS, notifi
 | 2026-12-17 | 0.1-rc2 Intel smoke test | Standalone playground started on live Hyprland and rendered its first frame on Intel UHD. |
 | 2026-12-17 | 0.1-rc2 Intel demo | Three bar menus and two right-click actions passed. Two-minute paused sample stable. Clean demo exit and bar removal confirmed. |
 | 2026-12-17 | 0.1-rc2 continuation | User approved moving forward after Intel live checks. AMD verification deferred. |
+| 2026-12-17 | 0.1-rc2 Intel follow-up | Long launcher and notification text accepted. Clock offsets updated, rejected invalid input, and recovered after repair. |
+| 2026-12-17 | 0.1-rc2 playground feedback | User reported Square and Alpha still showed no visual change. Theme editor feedback was positive. |
+| 2026-12-17 | 0.1-rc2 playground trace | Round and Fade changed internal state and submitted frames. User still saw no visible change. |
+| 2026-12-17 | 0.1-rc2 playground capture | Live standalone compositor captures confirmed Square to Circle and Alpha 90% to 15%. User clarified that they expected a whole-playground change. |
