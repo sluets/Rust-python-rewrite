@@ -10,6 +10,8 @@ In the installed application launcher, Ctrl+Enter and Ctrl+click request a move 
 
 **Single-pass retest** — After the two-pass harness made the workspace switch look like part of Ctrl+Enter, the keyboard test was repeated with one launcher on workspace 1. Hyprland confirmed the same playground moved from workspace 2 to workspace 1 and took focus. The launcher exited, no duplicate started, and SQLite recorded one activation.
 
+**Live Intel memory spot check** — The user reported the full dev9 demo holding at roughly 60 MB on the Intel laptop. The RC2 reference was 62,340 KiB (60.9 MiB) RSS over 120 seconds with media paused. The dev9 sampling tool, duration and exact settings were unconfirmed. This spot check covers the simulated demo workload.
+
 ## Rev 0.2-dev8 launcher website history and shell apps · 17 December 2026
 
 A leading slash opens website history. Typing a complete address after the slash offers to open it over HTTPS. The list filters as the user types and remembers addresses accepted by the default browser. Calculator, Timer, Theme Editor and Playground appear in the app list and use the same favorite, hide and usage ranking as installed applications.
