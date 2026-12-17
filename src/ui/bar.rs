@@ -95,11 +95,7 @@ impl View<'_> {
                 Network => item("WiFi".into(), Some(Action::Network), false),
                 Bluetooth => item("BT".into(), Some(Action::Bluetooth), false),
                 Volume => item(m.volume.clone(), Some(Action::Volume), false),
-                Clock => item(
-                    m.clock[usize::from(!m.date)].clone(),
-                    Some(Action::Clock),
-                    false,
-                ),
+                Clock => item(m.clock.bar_label(m.date).into(), Some(Action::Clock), false),
                 Timer => {
                     if let Some(text) = m.timer.status() {
                         item(text, Some(Action::Toggle(9)), m.timer.paused);

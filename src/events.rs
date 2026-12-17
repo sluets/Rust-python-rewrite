@@ -112,6 +112,7 @@ impl Watch {
         repeat: Option<Instant>,
         image_fd: i32,
         workspace_fd: i32,
+        clock_fd: i32,
         alarm: Option<i64>,
     ) -> Result<bool, Box<dyn std::error::Error>> {
         let Some(guard) = conn.prepare_read() else {
@@ -156,6 +157,11 @@ impl Watch {
             },
             libc::pollfd {
                 fd: workspace_fd,
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: clock_fd,
                 events: libc::POLLIN,
                 revents: 0,
             },
@@ -227,17 +233,20 @@ fn editor_rename_is_visible() {
 // real minutes skips nonexistent DST times and includes both repeated hours.
 pub fn next_alarm(minutes: i32, now: i64) -> Option<i64> {
     let start = now.div_euclid(60) * 60;
-    (1..=48 * 60).map(|i| start + i * 60).find(|t| {
-        let mut local = std::mem::MaybeUninit::<libc::tm>::uninit();
-        // SAFETY: localtime_r writes into caller-owned storage and returns null on failure.
-        unsafe {
-            if libc::localtime_r(t, local.as_mut_ptr()).is_null() {
-                return false;
-            }
-            let local = local.assume_init();
-            local.tm_hour * 60 + local.tm_min == minutes
+    (1..=48 * 60)
+        .map(|i| start + i * 60)
+        .find(|&t| local_time(t).is_ok_and(|local| local.tm_hour * 60 + local.tm_min == minutes))
+}
+
+pub fn local_time(seconds: i64) -> io::Result<libc::tm> {
+    let mut local = std::mem::MaybeUninit::<libc::tm>::uninit();
+    // SAFETY: localtime_r writes into caller-owned storage on success.
+    unsafe {
+        if libc::localtime_r(&seconds, local.as_mut_ptr()).is_null() {
+            return Err(io::Error::last_os_error());
         }
-    })
+        Ok(local.assume_init())
+    }
 }
 pub fn wall_seconds() -> i64 {
     std::time::SystemTime::now()
@@ -247,29 +256,97 @@ pub fn wall_seconds() -> i64 {
 }
 
 fn alarm_file(at: i64) -> io::Result<File> {
-    // SAFETY: take ownership of a new descriptor only after success. The kernel
-    // copies the spec during the call. File closes the descriptor on every exit.
+    let file = realtime_timer()?;
+    arm_realtime(&file, at, libc::TFD_TIMER_ABSTIME)?;
+    Ok(file)
+}
+
+fn realtime_timer() -> io::Result<File> {
+    // SAFETY: File only takes ownership of a successfully created descriptor.
     unsafe {
         let fd = libc::timerfd_create(libc::CLOCK_REALTIME, libc::TFD_NONBLOCK | libc::TFD_CLOEXEC);
         if fd < 0 {
             return Err(io::Error::last_os_error());
         }
-        let file = File::from_raw_fd(fd);
-        let spec = libc::itimerspec {
-            it_interval: libc::timespec {
-                tv_sec: 0,
-                tv_nsec: 0,
-            },
-            it_value: libc::timespec {
-                tv_sec: at,
-                tv_nsec: 0,
-            },
-        };
-        if libc::timerfd_settime(fd, libc::TFD_TIMER_ABSTIME, &spec, std::ptr::null_mut()) < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(file)
+        Ok(File::from_raw_fd(fd))
     }
+}
+
+fn arm_realtime(file: &File, at: i64, flags: i32) -> io::Result<()> {
+    let spec = libc::itimerspec {
+        it_interval: libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        },
+        it_value: libc::timespec {
+            tv_sec: at,
+            tv_nsec: 0,
+        },
+    };
+    // SAFETY: the owned descriptor stays open and the kernel copies the spec.
+    if unsafe { libc::timerfd_settime(file.as_raw_fd(), flags, &spec, std::ptr::null_mut()) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+pub struct MinuteTimer(File);
+
+impl MinuteTimer {
+    pub fn start() -> io::Result<Self> {
+        let timer = Self(realtime_timer()?);
+        timer.rearm(wall_seconds())?;
+        Ok(timer)
+    }
+
+    pub fn fd(&self) -> i32 {
+        self.0.as_raw_fd()
+    }
+
+    pub fn take(&mut self) -> io::Result<Option<i64>> {
+        let mut expirations = [0; 8];
+        match self.0.read(&mut expirations) {
+            Ok(_) => (),
+            Err(error) if error.raw_os_error() == Some(libc::ECANCELED) => (),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                ) =>
+            {
+                return Ok(None);
+            }
+            Err(error) => return Err(error),
+        }
+        let now = wall_seconds();
+        self.rearm(now)?;
+        Ok(Some(now))
+    }
+
+    fn rearm(&self, now: i64) -> io::Result<()> {
+        let at = next_minute(now);
+        match arm_realtime(
+            &self.0,
+            at,
+            libc::TFD_TIMER_ABSTIME | libc::TFD_TIMER_CANCEL_ON_SET,
+        ) {
+            // A clock adjustment can race with rearming. The kernel still
+            // arms the new deadline when timerfd_settime returns ECANCELED.
+            Err(error) if error.raw_os_error() == Some(libc::ECANCELED) => Ok(()),
+            result => result,
+        }
+    }
+}
+
+fn next_minute(now: i64) -> i64 {
+    now + (60 - now.rem_euclid(60))
+}
+
+#[test]
+fn wall_clock_deadline_aligns_to_the_next_wall_minute() {
+    assert_eq!(next_minute(119), 120);
+    assert_eq!(next_minute(120), 180);
+    assert_eq!(next_minute(121), 180);
 }
 
 #[test]

@@ -1,5 +1,13 @@
 # Verification ledger
 
+## Rev 0.2-dev2 local clock · 17 December 2026
+
+The opt-in live bar and its calendar use a shared local time and date reading. The bar refreshes at minute boundaries through an absolute realtime timer, and the calendar highlights today. The date toggle and month navigation still work. The graphical demo keeps the fixed Rev 0.1 reading. No dependencies changed.
+
+**Build and simulated checks** — Rust 1.90.0 formatting, all-target check, strict Clippy, locked release build, and config validation passed. Eleven focused tests passed, covering fixed demo labels, midnight and noon, year rollover, current-day coloring, preserved month browsing, the minute deadline, the existing local alarm, and bar menus. The full suite was not rerun.
+
+**Live Intel** — The isolated live bar matched the system date and time at launch and submitted new bar frames at the 1:46 PM and 1:47 PM minute boundaries. Opening the calendar and toggling the bar's date produced the expected action logs and frame submissions. The user confirmed that the live clock menu and the date and time displayed correctly. Clock jumps, suspend/resume, and midnight were not exercised live.
+
 ## Rev 0.2-dev1 workspace clicks · 17 December 2026
 
 Left-clicking a regular workspace in the opt-in live bar now requests focus through Hyprland's Lua dispatcher. The worker checks the clicked output and workspace against its latest snapshot. It uses the compositor's workspace address where available. Active styling follows the workspace event after dispatch. Special workspace indicators and the simulated demo retain their existing behavior.

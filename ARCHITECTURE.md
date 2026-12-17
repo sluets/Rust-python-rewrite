@@ -10,6 +10,10 @@ Left-clicks on regular workspaces queue a typed focus request to the worker. The
 
 The [Hyprland IPC reference](https://wiki.hypr.land/ipc/) documents the runtime directory and query socket.
 
+## Local clock
+
+The live bar samples local time on startup and arms a realtime timer for the next minute boundary. The timer descriptor joins the Wayland poll loop, so the clock does not schedule redraws between minute boundaries. If the system time jumps, the timer is canceled and the loop samples the clock again. The bar and calendar share the same reading. When browsing a different month, the selected month stays in place across a clock refresh. The demo keeps its original fixed reading.
+
 ## Dev18 implementation and RC2 source organization (live review pending)
 
 Paint::Flow fits text in physical bounds using cached Cosmic Text measurements. Layout breaks long words at grapheme boundaries and limits lines to the available height. Hit regions remain independent of text flow.

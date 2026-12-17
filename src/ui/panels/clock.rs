@@ -6,33 +6,23 @@ impl Panel<'_> {
         let t = self.theme;
         self.label(
             self.rect(0., 0., w, h * 0.16),
-            &m.clock[1],
+            &m.clock.time,
             2.25,
             t.foreground,
         );
         self.label(
             self.rect(0., h * 0.16, w, h * 0.08),
-            &m.full_date,
+            &m.clock.full_date,
             0.94,
             t.secondary,
         );
-        let months = [
-            "January",
-            "February",
-            "March",
-            "April",
-            "May",
-            "June",
-            "July",
-            "August",
-            "September",
-            "October",
-            "November",
-            "December",
-        ];
         self.label(
             self.rect(48., h * 0.27, w - 96., h * 0.10),
-            &format!("{}  {}", months[(m.month % 12) as usize], m.month / 12),
+            &format!(
+                "{}  {}",
+                crate::clock::MONTHS[m.month.rem_euclid(12) as usize],
+                m.month.div_euclid(12)
+            ),
             1.05,
             t.accent,
         );
@@ -66,7 +56,7 @@ impl Panel<'_> {
                 cw - 6.,
                 ch,
             );
-            let today = m.month == 2026 * 12 + 11 && day == 16;
+            let today = m.month == m.clock.month && day == m.clock.day;
             if today {
                 self.scene.shape(r, t.accent, t.accent, r.3 * 0.4);
             }
