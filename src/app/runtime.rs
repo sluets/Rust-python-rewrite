@@ -4,6 +4,7 @@ use super::*;
 pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut theme_editor = false;
     let mut live_workspaces = false;
+    let mut switch_windows = false;
     let mut standalone = None;
     let mut log_memory = false;
     let mut debug = diagnostics::DebugOptions::default();
@@ -14,6 +15,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         match arg.as_str() {
             "--demo" => {
                 live_workspaces = false;
+                switch_windows = false;
                 theme_editor = false;
                 standalone = None;
                 bars = true;
@@ -22,12 +24,19 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             "--app" => {
                 theme_editor = false;
                 live_workspaces = false;
+                switch_windows = false;
                 match args.next().as_deref() {
                     Some("theme") => {
                         theme_editor = true;
                         standalone = None;
                         bars = false;
                         lab = true;
+                    }
+                    Some("windows") => {
+                        standalone = Some(0);
+                        bars = false;
+                        lab = false;
+                        switch_windows = true;
                     }
                     Some(name) if FILES[..10].contains(&name) => {
                         standalone = FILES[..10].iter().position(|v| *v == name);
@@ -74,6 +83,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 );
                 println!("shell-lab --hyprland-monitors | --hyprland-workspaces");
                 println!("shell-lab --app live-bar");
+                println!("shell-lab --app windows");
                 return Ok(());
             }
             _ => return Err(format!("Unknown argument {arg}").into()),
@@ -82,6 +92,14 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     eprintln!("Shell Lab {}", env!("CARGO_PKG_VERSION"));
     let mut model = MockProvider::default();
     let initial = model.scenario(&scenario)?;
+    let window_switcher = switch_windows
+        .then(crate::hyprland::windows::Switcher::open)
+        .transpose()?;
+    if let Some(switcher) = &window_switcher {
+        let rows = switcher.rows();
+        eprintln!("Window switcher loaded {} windows", rows.len());
+        model.set_open_windows(rows, switcher.destination_name().map(str::to_owned));
+    }
     let mut watch = events::Watch::new()?;
     let config = Config::read()?;
     let workspace_feed = live_workspaces
@@ -118,6 +136,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         model,
         live_workspaces: live_workspaces.then(Default::default),
         workspace_feed,
+        window_switcher,
         debug,
         menu_anchors: [None; 10],
         pointer_xy: (0., 0.),
@@ -236,5 +255,10 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     app.surfaces.clear();
     conn.flush()?;
+    if let Some(switcher) = app.window_switcher.take() {
+        // Let Wayland process the picker closure before requesting focus.
+        queue.roundtrip(&mut app)?;
+        switcher.apply_selection()?;
+    }
     Ok(())
 }

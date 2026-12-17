@@ -47,6 +47,11 @@ impl Drop for State {
     }
 }
 impl State {
+    fn modifier_active(&self, name: &std::ffi::CStr) -> bool {
+        // SAFETY: this state is live and the modifier name is NUL-terminated.
+        unsafe { xkb_state_mod_name_is_active(self.0.as_ptr(), name.as_ptr(), 8) > 0 }
+    }
+
     fn parse(bytes: &[u8]) -> Option<Self> {
         let text = std::ffi::CStr::from_bytes_with_nul(bytes).ok()?;
         // SAFETY: valid terminated buffer remains live for parsing XKB text v1.
@@ -68,8 +73,7 @@ impl State {
         // SAFETY: borrowed keymap remains valid while state is live. Names are static C strings.
         unsafe {
             let sym = xkb_state_key_get_one_sym(state, code);
-            let active =
-                |name: &std::ffi::CStr| xkb_state_mod_name_is_active(state, name.as_ptr(), 8) > 0;
+            let active = |name: &std::ffi::CStr| self.modifier_active(name);
             if active(c"Mod1") || active(c"Mod4") {
                 return None;
             }
@@ -77,6 +81,7 @@ impl State {
                 return match sym {
                     65 | 97 => Some((SelectAll, false)),
                     85 | 117 => Some((Clear, false)),
+                    0xff0d | 0xff8d | 0xfe34 => Some((ControlEnter, false)),
                     _ => None,
                 };
             }
@@ -114,6 +119,15 @@ pub struct Keyboard {
     repeat: Option<(u32, Instant)>,
 }
 impl Keyboard {
+    pub fn window_click_modifiers(&self) -> (bool, bool) {
+        self.state.as_ref().map_or((false, false), |state| {
+            (
+                state.modifier_active(c"Control"),
+                state.modifier_active(c"Shift"),
+            )
+        })
+    }
+
     pub fn keymap(&mut self, fd: OwnedFd, size: u32) {
         self.cancel();
         self.state = None;

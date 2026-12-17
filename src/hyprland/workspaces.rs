@@ -1,10 +1,9 @@
 //! Hyprland workspace snapshots and a socket worker for the optional live bar.
-use super::{Query, command_socket, send, snapshot_at};
+use super::{Query, command_socket, lua_string_value, send, snapshot_at};
 use crate::state::WorkspaceKey;
 use serde::Deserialize;
 use std::{
     collections::BTreeMap,
-    fmt::Write as _,
     hash::{DefaultHasher, Hash, Hasher},
     io::{self, Read, Write},
     os::{fd::AsRawFd, unix::net::UnixStream},
@@ -42,11 +41,7 @@ impl Label {
 
     fn focus_request(&self) -> Option<String> {
         let selector = self.selector.as_ref()?;
-        // Escape each byte so compositor data remains a Lua string literal.
-        let mut escaped = String::new();
-        for byte in selector.bytes() {
-            write!(&mut escaped, "\\{byte:03}").expect("write to String");
-        }
+        let escaped = lua_string_value(selector);
         Some(format!(
             "/dispatch hl.dsp.focus({{ workspace = \"{escaped}\" }})"
         ))
@@ -67,7 +62,7 @@ impl Snapshot {
 }
 
 #[derive(Deserialize)]
-struct WorkspaceRef {
+pub(super) struct WorkspaceRef {
     #[serde(default)]
     id: i64,
     #[serde(default)]
@@ -120,6 +115,8 @@ impl WorkspaceRef {
 #[derive(Deserialize)]
 struct Monitor {
     name: String,
+    #[serde(default)]
+    focused: bool,
     #[serde(rename = "activeWorkspace")]
     active: WorkspaceRef,
     #[serde(rename = "specialWorkspace")]
@@ -131,6 +128,59 @@ struct Workspace {
     #[serde(flatten)]
     reference: WorkspaceRef,
     monitor: String,
+}
+
+pub(super) struct Destination {
+    monitor: String,
+    label: Label,
+}
+
+impl Destination {
+    pub fn at_picker_open(monitors: &str) -> serde_json::Result<Option<Self>> {
+        let monitors: Vec<Monitor> = serde_json::from_str(monitors)?;
+        Ok(monitors
+            .into_iter()
+            .find(|monitor| monitor.focused)
+            .and_then(|monitor| {
+                if monitor
+                    .special
+                    .as_ref()
+                    .and_then(WorkspaceRef::key)
+                    .is_some()
+                {
+                    return None;
+                }
+                let label = monitor.active.label(true, false).filter(Label::can_focus)?;
+                Some(Self {
+                    monitor: monitor.name,
+                    label,
+                })
+            }))
+    }
+
+    pub fn name(&self) -> &str {
+        &self.label.name
+    }
+
+    pub fn still_exists(&self, workspaces: &str) -> serde_json::Result<bool> {
+        let workspaces: Vec<Workspace> = serde_json::from_str(workspaces)?;
+        Ok(workspaces.iter().any(|workspace| {
+            workspace.monitor == self.monitor && self.matches(&workspace.reference)
+        }))
+    }
+
+    pub fn matches(&self, workspace: &WorkspaceRef) -> bool {
+        workspace.label(false, false).is_some_and(|label| {
+            label.key == self.label.key && label.selector == self.label.selector
+        })
+    }
+
+    pub fn lua_value(&self) -> &str {
+        self.label
+            .selector
+            .as_deref()
+            .expect("validated destination selector")
+    }
 }
 
 fn decode(monitors: &str, workspaces: &str) -> serde_json::Result<Snapshot> {

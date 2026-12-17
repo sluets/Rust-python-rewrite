@@ -1,5 +1,29 @@
 # Changelog
 
+## Rev 0.2-dev4 modifier clicks and group moves · 17 December 2026
+
+Shift+click toggles individual window marks. Marks survive search changes, and the footer shows the number marked. Ctrl+click, Ctrl+Enter and the Move button act on the same marked group. With no marks, Ctrl+click moves the clicked row and Ctrl+Enter or the button moves the highlighted row. Plain clicks still focus the chosen window on its existing workspace.
+
+**Build and simulated checks** — Formatting, locked all-target check, strict Clippy, locked release build, and config validation passed on Rust 1.90.0. Twenty focused tests passed, including modifier routing, marks across search changes, destination validation, and demo GUI regression checks.
+
+**Live Intel** — A single Ctrl+click moved one window. In the corrected group build, Shift+click marked three windows on workspace 2 and toggled an additional row on and off. A group action from the picker on workspace 1 moved all three marked windows. Hyprland readback confirmed all three arrived with zero failures, and the picker exited successfully.
+
+## Rev 0.2-dev4 move a selected window · 17 December 2026
+
+The live window switcher adds a Move to workspace button and Ctrl+Enter. The destination is the focused monitor's regular workspace when the picker opened. The switcher revalidates the selected window and destination before sending an explicit move-and-follow request. A window already on the destination workspace uses the existing focus action. Plain Enter and clicking a row keep their focus-only behavior. Special workspace setup and controls remain deferred.
+
+**Build and simulated checks** — Rust 1.90.0 formatting, locked all-target check, strict Clippy, locked release build, and configuration validation passed. Four focused window switcher tests and the GUI baseline target test passed. These cover destination validation, named selector encoding, keyboard routing, recycled window addresses, and live search. The full suite was not rerun and no dependencies changed.
+
+**Live Intel** — The isolated picker loaded four windows and rendered via Intel UHD on Hyprland 0.57.2. One selected window was moved from another workspace. The post-command client snapshot matched the intended destination, the picker exited with status 0, and the user confirmed the moved window took focus. No live multi-output or named destination test was run.
+
+## Rev 0.2-dev3 window switcher · 17 December 2026
+
+The opt-in `--app windows` uses the launcher layout to list focusable Hyprland windows from a snapshot taken when it opens. Search matches the title or application class. Click a row or press Enter to close the picker and focus the selected window after revalidating its identity. Escape dismisses the picker. The picker launches no applications, moves no windows, and retains no window titles on disk. The demo launcher still uses its original fixtures.
+
+**Build and simulated checks** — Formatting, locked all-target check, strict Clippy, release build, and configuration validation passed with Rust 1.90.0. Nineteen focused tests passed, including client filtering and ordering, recycled address rejection, title and class search, launcher interaction, and GUI baseline checks. The full suite was not rerun.
+
+**Live Intel** — On Hyprland 0.57.2, the isolated picker loaded four open windows and rendered via Intel UHD hardware OpenGL ES. A selection closed the picker, Hyprland returned a successful focus response, and the process exited with status 0. The user confirmed that selecting a window switched to the workspace where that window was already open. The existing live clock bar stayed running. Moving windows and refreshing the list while the picker is open remain future work.
+
 ## Rev 0.2-dev2 local clock · 17 December 2026
 
 The opt-in live bar and its calendar use a shared local time and date reading. The bar refreshes at minute boundaries through an absolute realtime timer, and the calendar highlights today. The date toggle and month navigation still work. The graphical demo keeps the fixed Rev 0.1 reading. No dependencies changed.

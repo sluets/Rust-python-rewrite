@@ -46,6 +46,8 @@ impl SurfaceKind {
             Theme(_) | LabPage(_) | ScrollSamples(_) | SampleChoice(_) | RunMotion | Round
             | Fade | Reset => self == Self::Lab,
             Choose(0, _) => self == Self::Lab,
+            MoveWindow(_) => false,
+            MarkWindow(_) => self == Self::Preview(0),
             Choose(i, _) => self == Self::Preview(i),
             Toggle(3) | Close(3) | Power => matches!(self, Self::Lab | Self::Bar),
 

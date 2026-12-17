@@ -1,10 +1,12 @@
 //! Bounded Hyprland IPC. The GUI worker owns workspace focus requests.
 #![forbid(unsafe_code)]
 
+pub mod windows;
 pub mod workspaces;
 
 use std::{
     env,
+    fmt::Write as _,
     io::{self, Read, Write},
     os::unix::net::UnixStream,
     path::{Component, Path, PathBuf},
@@ -14,10 +16,20 @@ use std::{
 const RESPONSE_LIMIT: usize = 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(2);
 
+fn lua_string_value(value: &str) -> String {
+    let mut escaped = String::new();
+    // Encode every byte so compositor data cannot become Lua syntax.
+    for byte in value.bytes() {
+        write!(&mut escaped, "\\{byte:03}").expect("write to String");
+    }
+    escaped
+}
+
 #[derive(Clone, Copy)]
 pub enum Query {
     Monitors,
     Workspaces,
+    Clients,
 }
 
 impl Query {
@@ -25,6 +37,7 @@ impl Query {
         match self {
             Self::Monitors => b"j/monitors",
             Self::Workspaces => b"j/workspaces",
+            Self::Clients => b"j/clients",
         }
     }
 }

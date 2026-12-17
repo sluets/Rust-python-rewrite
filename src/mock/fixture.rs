@@ -10,6 +10,9 @@ impl Default for Snapshot {
                 .map(|i| format!("assets/wallpapers/{i:02}.{}", ["webp", "png", "jpg"][i % 3]))
                 .collect(),
             artwork: "assets/record.svg".into(),
+            window_switcher: false,
+            window_move_destination: None,
+            marked_windows: Default::default(),
             apps: vec![
                 ("Kitty", "Terminal"),
                 ("Firefox", "Browser"),

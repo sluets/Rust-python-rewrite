@@ -12,6 +12,24 @@ impl MockProvider {
     pub fn snapshot(&self) -> &Snapshot {
         &self.0
     }
+    pub fn set_open_windows(
+        &mut self,
+        windows: Vec<(String, String)>,
+        destination: Option<String>,
+    ) {
+        self.0.window_switcher = true;
+        self.0.window_move_destination = destination;
+        self.0.marked_windows.clear();
+        self.0.apps = windows;
+        self.0.search = Default::default();
+    }
+    pub fn windows_to_move(&self, fallback: usize) -> Vec<usize> {
+        if self.0.marked_windows.is_empty() {
+            vec![fallback]
+        } else {
+            self.0.marked_windows.iter().copied().collect()
+        }
+    }
     pub fn update_clock(&mut self, clock: crate::clock::Reading) -> bool {
         let state = &mut self.0;
         if clock == state.clock {
@@ -144,8 +162,20 @@ impl MockProvider {
                 .search
                 .app(state.search.cursor.index, state.apps.len())
                 .map(|id| Action::Choose(0, id)),
+            Key::ControlEnter if state.window_move_destination.is_some() => state
+                .marked_windows
+                .first()
+                .copied()
+                .or_else(|| {
+                    state
+                        .search
+                        .app(state.search.cursor.index, state.apps.len())
+                })
+                .map(Action::MoveWindow),
             _ => {
-                state.search.key(key, &state.apps, rows);
+                state
+                    .search
+                    .key(key, &state.apps, rows, state.window_switcher);
                 None
             }
         }
@@ -205,6 +235,16 @@ impl MockProvider {
             Replay => state.cards = [true; 3],
             Workspace(n) => state.workspace = n,
             LiveWorkspace(_) => return,
+            MoveWindow(_) => return,
+            MarkWindow(index) => {
+                if state.window_switcher
+                    && state.window_move_destination.is_some()
+                    && index < state.apps.len()
+                    && !state.marked_windows.remove(&index)
+                {
+                    state.marked_windows.insert(index);
+                }
+            }
             Media => state.playing ^= true,
             // External utility shortcuts have no persistent selection in the mock.
             Network | Bluetooth | Volume => {}
