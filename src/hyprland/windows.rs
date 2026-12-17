@@ -1,12 +1,14 @@
 //! Snapshot of focusable windows for the opt-in window switcher.
 #![forbid(unsafe_code)]
 
+mod feed;
+
 use super::{
     Query, command_socket, lua_string_value, send, snapshot_at,
     workspaces::{Destination, WorkspaceRef},
 };
 use serde::Deserialize;
-use std::{io, path::PathBuf};
+use std::{collections::HashMap, io, path::PathBuf};
 
 pub const APP_ID: &str = "hyprshell.windows";
 
@@ -27,7 +29,7 @@ struct Client {
     stable_id: Option<String>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Hash, PartialEq, Eq)]
 struct Identity {
     address: u64,
     pid: i64,
@@ -42,8 +44,18 @@ struct Window {
     workspace: Option<WorkspaceRef>,
 }
 
-fn decode(payload: &str) -> serde_json::Result<Vec<Window>> {
+struct ClientSnapshot {
+    windows: Vec<Window>,
+    destination: Option<Destination>,
+}
+
+fn client_snapshot(payload: &str, picker_pid: i64) -> serde_json::Result<ClientSnapshot> {
     let clients: Vec<Client> = serde_json::from_str(payload)?;
+    let destination = clients
+        .iter()
+        .find(|client| client.mapped && client.pid == picker_pid && client.class == APP_ID)
+        .and_then(|client| client.workspace.as_ref())
+        .and_then(Destination::for_workspace);
     let mut windows: Vec<_> = clients
         .into_iter()
         .filter_map(|client| {
@@ -51,7 +63,7 @@ fn decode(payload: &str) -> serde_json::Result<Vec<Window>> {
                 || client.hidden
                 || client.accepts_input == Some(false)
                 || client.class == APP_ID
-                || client.pid == i64::from(std::process::id())
+                || client.pid == picker_pid
             {
                 return None;
             }
@@ -87,7 +99,28 @@ fn decode(payload: &str) -> serde_json::Result<Vec<Window>> {
         })
         .collect();
     windows.sort_by_key(|window| window.recent.unwrap_or(i32::MAX));
-    Ok(windows)
+    Ok(ClientSnapshot {
+        windows,
+        destination,
+    })
+}
+
+fn snapshot(socket: &std::path::Path) -> io::Result<ClientSnapshot> {
+    let response = snapshot_at(socket, Query::Clients)?;
+    client_snapshot(&response, i64::from(std::process::id())).map_err(io::Error::other)
+}
+
+impl Window {
+    fn detail(&self) -> String {
+        let workspace = self
+            .workspace
+            .as_ref()
+            .map(|workspace| label(workspace.display_name()))
+            .filter(|name| !name.is_empty());
+        let workspace =
+            workspace.map_or_else(|| "Workspace unknown".into(), |name| format!("WS {name}"));
+        format!("{workspace}\n{}", self.class)
+    }
 }
 
 fn label(text: &str) -> String {
@@ -103,6 +136,13 @@ pub struct Switcher {
     windows: Vec<Window>,
     destination: Option<Destination>,
     selection: Option<Selection>,
+    feed: feed::Feed,
+}
+
+pub struct RowUpdate {
+    pub rows: Vec<(String, String)>,
+    pub previous_indices: Vec<Option<usize>>,
+    pub destination: Option<String>,
 }
 
 enum Selection {
@@ -113,29 +153,53 @@ enum Selection {
 impl Switcher {
     pub fn open() -> Result<Self, Box<dyn std::error::Error>> {
         let socket = command_socket()?;
-        let windows = decode(&snapshot_at(&socket, Query::Clients)?)?;
-        let destination = match snapshot_at(&socket, Query::Monitors)
-            .and_then(|response| Destination::at_picker_open(&response).map_err(io::Error::other))
-        {
-            Ok(destination) => destination,
-            Err(error) => {
-                eprintln!("Move here unavailable: {error}");
-                None
-            }
-        };
+        let ClientSnapshot {
+            windows,
+            destination,
+        } = snapshot(&socket)?;
+        let feed = feed::Feed::start(socket.clone())?;
         Ok(Self {
             socket,
             windows,
             destination,
             selection: None,
+            feed,
         })
     }
 
     pub fn rows(&self) -> Vec<(String, String)> {
         self.windows
             .iter()
-            .map(|window| (window.title.clone(), window.class.clone()))
+            .map(|window| (window.title.clone(), window.detail()))
             .collect()
+    }
+
+    pub fn fd(&self) -> i32 {
+        self.feed.fd()
+    }
+
+    pub fn refresh(&mut self) -> Option<RowUpdate> {
+        // A queued click indexes the list that was visible at activation.
+        if self.selection.is_some() {
+            return None;
+        }
+        let next = self.feed.take()?;
+        let (ordered, previous_indices) = reconcile(&self.windows, next.windows);
+        let changed = self.destination != next.destination
+            || self.windows.len() != ordered.len()
+            || self.windows.iter().zip(&ordered).any(|(old, new)| {
+                old.identity != new.identity
+                    || old.title != new.title
+                    || old.class != new.class
+                    || old.workspace != new.workspace
+            });
+        self.windows = ordered;
+        self.destination = next.destination;
+        changed.then(|| RowUpdate {
+            rows: self.rows(),
+            previous_indices,
+            destination: self.destination_name().map(label),
+        })
     }
 
     pub fn destination_name(&self) -> Option<&str> {
@@ -163,11 +227,25 @@ impl Switcher {
         true
     }
 
+    pub fn prepare_selection(&mut self) -> io::Result<()> {
+        if matches!(self.selection, Some(Selection::Move(_))) {
+            // Read the actual picker location before its surface is destroyed.
+            // It may have moved since the last event refresh.
+            self.destination = snapshot(&self.socket)?.destination;
+            if self.destination.is_none() {
+                return Err(io::Error::other(
+                    "The window picker is no longer on a regular workspace",
+                ));
+            }
+        }
+        Ok(())
+    }
+
     pub fn apply_selection(&self) -> Result<(), Box<dyn std::error::Error>> {
         let Some(selection) = &self.selection else {
             return Ok(());
         };
-        let current = decode(&snapshot_at(&self.socket, Query::Clients)?)?;
+        let current = snapshot(&self.socket)?.windows;
         match selection {
             Selection::Focus(index) => {
                 let target = find_window(&self.windows[*index].identity, &current)?;
@@ -214,7 +292,7 @@ impl Switcher {
 
         // Resolve the result from the compositor, including partial success.
         // Focus once, after all moves, so the group does not change focus while moving.
-        let updated = decode(&snapshot_at(&self.socket, Query::Clients)?)?;
+        let updated = snapshot(&self.socket)?.windows;
         let mut moved = 0;
         let mut already_here = 0;
         let mut last = None;
@@ -242,6 +320,28 @@ impl Switcher {
         }
         Ok(())
     }
+}
+
+fn reconcile(previous: &[Window], next: Vec<Window>) -> (Vec<Window>, Vec<Option<usize>>) {
+    let mut positions: HashMap<_, _> = next
+        .iter()
+        .enumerate()
+        .map(|(index, window)| (window.identity.clone(), index))
+        .collect();
+    let mut pending: Vec<_> = next.into_iter().map(Some).collect();
+    let mut windows = Vec::with_capacity(pending.len());
+    let previous_indices = previous
+        .iter()
+        .map(|old| {
+            let index = positions.remove(&old.identity)?;
+            let updated = pending[index].take()?;
+            let row = windows.len();
+            windows.push(updated);
+            Some(row)
+        })
+        .collect();
+    windows.extend(pending.into_iter().flatten());
+    (windows, previous_indices)
 }
 
 fn on_workspace(window: &Window, destination: &Destination) -> bool {
@@ -296,6 +396,10 @@ fn move_request(identity: &Identity, destination: &Destination) -> String {
 mod tests {
     use super::*;
 
+    fn decode(payload: &str) -> serde_json::Result<Vec<Window>> {
+        Ok(client_snapshot(payload, -9)?.windows)
+    }
+
     #[test]
     fn switcher_filters_nonfocusable_windows_and_sorts_by_recency() {
         let windows = decode(r#"[
@@ -332,16 +436,78 @@ mod tests {
     }
 
     #[test]
+    fn refresh_preserves_existing_order_and_rejects_reused_row_identities() {
+        let old = decode(r#"[
+          {"address":"0x1","mapped":true,"hidden":false,"pid":-1,"class":"app","title":"first","stableId":"a"},
+          {"address":"0x2","mapped":true,"hidden":false,"pid":-1,"class":"app","title":"second","stableId":"b"},
+          {"address":"0x3","mapped":true,"hidden":false,"pid":-1,"class":"app","title":"third","stableId":"c"}
+        ]"#).unwrap();
+        let fresh = decode(r#"[
+          {"address":"0x3","mapped":true,"hidden":false,"pid":-1,"class":"app","title":"renamed","stableId":"c"},
+          {"address":"0x2","mapped":true,"hidden":false,"pid":-1,"class":"app","title":"replacement","stableId":"d"},
+          {"address":"0x1","mapped":true,"hidden":false,"pid":-1,"class":"app","title":"first","stableId":"a"}
+        ]"#).unwrap();
+        let (rows, remap) = reconcile(&old, fresh);
+        assert_eq!(remap, [Some(0), None, Some(1)]);
+        assert_eq!(
+            rows.iter()
+                .map(|window| window.title.as_str())
+                .collect::<Vec<_>>(),
+            ["first", "renamed", "replacement"]
+        );
+    }
+
+    #[test]
+    fn picker_target_and_duplicate_window_labels_follow_client_workspaces() {
+        let original = r#"[
+            {"address":"0x1","mapped":true,"hidden":false,"pid":101,"class":"hyprshell.windows","title":"Picker","workspace":{"id":1,"name":"1"}},
+            {"address":"0x2","mapped":true,"hidden":false,"pid":102,"class":"kitty","title":"Shell","workspace":{"id":2,"name":"2"}},
+            {"address":"0x3","mapped":true,"hidden":false,"pid":103,"class":"kitty","title":"Shell","workspace":{"id":3,"name":"3"}},
+            {"address":"0x4","mapped":true,"hidden":false,"pid":104,"class":"hyprshell.windows","title":"Other picker","workspace":{"id":4,"name":"4"}}
+        ]"#;
+        let current = client_snapshot(original, 101).unwrap();
+        assert_eq!(current.destination.as_ref().unwrap().name(), "1");
+        assert_eq!(current.windows.len(), 2);
+        assert_eq!(current.windows[0].detail(), "WS 2\nkitty");
+        assert_eq!(current.windows[1].detail(), "WS 3\nkitty");
+        let mut model = crate::mock::MockProvider::default();
+        model.set_open_windows(
+            current
+                .windows
+                .iter()
+                .map(|window| (window.title.clone(), window.detail()))
+                .collect(),
+            Some("1".into()),
+        );
+        let frame = crate::ui::View {
+            config: &crate::config::Config::fixture(),
+            model: model.snapshot(),
+            hover: None,
+            pressed: None,
+        }
+        .preview(0, 460., 400.);
+        for workspace in ["WS 2", "WS 3"] {
+            assert!(frame.paint.iter().any(|command| matches!(
+                command,
+                crate::widgets::Paint::Flow(_, text, ..) if text == workspace
+            )));
+        }
+
+        let moved = original.replace(
+            r#""title":"Picker","workspace":{"id":1,"name":"1"}"#,
+            r#""title":"Picker","workspace":{"id":3,"name":"3"}"#,
+        );
+        let current = client_snapshot(&moved, 101).unwrap();
+        assert_eq!(current.destination.unwrap().name(), "3");
+        let gone = client_snapshot(original, 999).unwrap();
+        assert!(gone.destination.is_none());
+    }
+
+    #[test]
     fn move_request_checks_the_original_workspace_and_encodes_its_selector() {
-        let destination = Destination::at_picker_open(
-            r#"[{
-          "name":"DP-1","focused":true,
-          "activeWorkspace":{"address":"Web","type":"named","name":"Work"},
-          "specialWorkspace":{"address":"","type":"","name":""}
-        }]"#,
-        )
-        .unwrap()
-        .unwrap();
+        let workspace =
+            serde_json::from_str(r#"{"address":"Web","type":"named","name":"Work"}"#).unwrap();
+        let destination = Destination::for_workspace(&workspace).unwrap();
         let identity = Identity {
             address: 255,
             pid: 1,
@@ -357,15 +523,10 @@ mod tests {
             check_destination(&destination, "[]").unwrap_err().kind(),
             io::ErrorKind::NotFound
         );
-        let special = Destination::at_picker_open(
-            r#"[{
-          "name":"DP-1","focused":true,
-          "activeWorkspace":{"id":1,"name":"1"},
-          "specialWorkspace":{"address":"special:music","type":"special","name":"music"}
-        }]"#,
-        )
-        .unwrap();
-        assert!(special.is_none());
+        let special =
+            serde_json::from_str(r#"{"address":"special:music","type":"special","name":"music"}"#)
+                .unwrap();
+        assert!(Destination::for_workspace(&special).is_none());
     }
 }
 

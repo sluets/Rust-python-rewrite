@@ -16,9 +16,11 @@ The live bar samples local time on startup and arms a realtime timer for the nex
 
 ## Window switcher
 
-The opt-in window switcher takes a Hyprland client snapshot before opening its xdg window. It reuses the launcher's search and list rendering with title and class filters. Its selections index the same snapshot used to draw the rows. After the picker closes, a second query verifies the selected address and process ID, plus the compositor's stable ID when available. Focus uses a validated hexadecimal address with Hyprland's dispatcher. Title and class data stay in process memory. Neither query runs in the Wayland event loop.
+The opt-in window switcher takes a Hyprland client snapshot before opening its xdg window. A worker subscribes to relevant Hyprland events and refreshes the snapshot outside the Wayland event loop. The GUI retains the order of surviving rows, appends new windows, and maps the query cursor and marked rows to their current indices by window identity. A refresh clears a pending press so releasing it cannot activate a replacement row. Once an action is selected, the snapshot stays fixed until the picker closes.
 
-The move actions capture the focused monitor's regular workspace before the picker opens. Marked rows keep their original snapshot indices as filtering changes. Before moving, the switcher checks that the destination still exists on that output and skips selected windows that no longer match their original identity. It verifies each selected window's resulting workspace and reports partial success. It focuses the final confirmed window after the group has been processed.
+The switcher reuses the launcher's search and list rendering with title and class filters. After the picker closes, it verifies the selected address and process ID, plus the compositor's stable ID when available. Focus uses a validated hexadecimal address with Hyprland's dispatcher. Title and class data stay in process memory.
+
+Each client snapshot includes workspace metadata for every row. The switcher identifies its own mapped window by process and app ID to derive the move destination, including when it is sent to an unfocused workspace. It rereads that location before destroying its surface. Before moving, it checks that the destination workspace still exists and skips selected windows that no longer match their original identity. It verifies each selected window's resulting workspace and reports partial success. It focuses the final confirmed window after the group has been processed.
 
 ## Dev18 implementation and RC2 source organization (live review pending)
 

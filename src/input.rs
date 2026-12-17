@@ -146,6 +146,39 @@ impl Search {
             None => (row < total).then_some(row),
         }
     }
+    fn update_matches(&mut self, apps: &[(String, String)], search_detail: bool) {
+        let needle = self.editor.text.to_lowercase();
+        self.matches = (!needle.is_empty()).then(|| {
+            apps.iter()
+                .enumerate()
+                .filter_map(|(i, (name, detail))| {
+                    (name.to_lowercase().contains(&needle)
+                        || (search_detail && detail.to_lowercase().contains(&needle)))
+                    .then_some(i)
+                })
+                .collect()
+        });
+    }
+
+    pub fn refresh_windows(
+        &mut self,
+        apps: &[(String, String)],
+        previous_indices: &[Option<usize>],
+        rows: usize,
+    ) {
+        let selected = self
+            .app(self.cursor.index, previous_indices.len())
+            .and_then(|index| previous_indices.get(index).copied().flatten());
+        self.update_matches(apps, true);
+        let count = self.count(apps.len());
+        if let Some(selected) = selected
+            && let Some(row) = (0..count).find(|&row| self.app(row, apps.len()) == Some(selected))
+        {
+            self.cursor.index = row;
+        }
+        self.cursor.reveal(count, rows);
+    }
+
     pub fn key(&mut self, key: Key, apps: &[(String, String)], rows: usize, search_detail: bool) {
         let count = self.count(apps.len());
         match key {
@@ -161,17 +194,7 @@ impl Search {
                 self.cursor.move_by(delta, count, rows);
             }
             _ if self.editor.edit(key) => {
-                let needle = self.editor.text.to_lowercase();
-                self.matches = (!needle.is_empty()).then(|| {
-                    apps.iter()
-                        .enumerate()
-                        .filter_map(|(i, (name, detail))| {
-                            (name.to_lowercase().contains(&needle)
-                                || (search_detail && detail.to_lowercase().contains(&needle)))
-                            .then_some(i)
-                        })
-                        .collect()
-                });
+                self.update_matches(apps, search_detail);
                 self.cursor = ListCursor::default();
             }
             _ => {}

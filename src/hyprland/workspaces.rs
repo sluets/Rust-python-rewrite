@@ -1,5 +1,5 @@
 //! Hyprland workspace snapshots and a socket worker for the optional live bar.
-use super::{Query, command_socket, lua_string_value, send, snapshot_at};
+use super::{EventLines, Query, command_socket, lua_string_value, send, snapshot_at};
 use crate::state::WorkspaceKey;
 use serde::Deserialize;
 use std::{
@@ -61,7 +61,7 @@ impl Snapshot {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq, Eq)]
 pub(super) struct WorkspaceRef {
     #[serde(default)]
     id: i64,
@@ -73,6 +73,14 @@ pub(super) struct WorkspaceRef {
 }
 
 impl WorkspaceRef {
+    pub fn display_name(&self) -> &str {
+        if self.name.is_empty() {
+            &self.address
+        } else {
+            &self.name
+        }
+    }
+
     fn key(&self) -> Option<WorkspaceKey> {
         if self.id != 0 {
             return Some(WorkspaceKey::Id(self.id));
@@ -115,8 +123,6 @@ impl WorkspaceRef {
 #[derive(Deserialize)]
 struct Monitor {
     name: String,
-    #[serde(default)]
-    focused: bool,
     #[serde(rename = "activeWorkspace")]
     active: WorkspaceRef,
     #[serde(rename = "specialWorkspace")]
@@ -130,43 +136,30 @@ struct Workspace {
     monitor: String,
 }
 
+#[derive(PartialEq, Eq)]
 pub(super) struct Destination {
-    monitor: String,
     label: Label,
 }
 
 impl Destination {
-    pub fn at_picker_open(monitors: &str) -> serde_json::Result<Option<Self>> {
-        let monitors: Vec<Monitor> = serde_json::from_str(monitors)?;
-        Ok(monitors
-            .into_iter()
-            .find(|monitor| monitor.focused)
-            .and_then(|monitor| {
-                if monitor
-                    .special
-                    .as_ref()
-                    .and_then(WorkspaceRef::key)
-                    .is_some()
-                {
-                    return None;
-                }
-                let label = monitor.active.label(true, false).filter(Label::can_focus)?;
-                Some(Self {
-                    monitor: monitor.name,
-                    label,
-                })
-            }))
+    pub fn for_workspace(workspace: &WorkspaceRef) -> Option<Self> {
+        let label = workspace.label(true, false).filter(Label::can_focus)?;
+        Some(Self { label })
     }
 
     pub fn name(&self) -> &str {
-        &self.label.name
+        if self.label.name.is_empty() {
+            self.lua_value()
+        } else {
+            &self.label.name
+        }
     }
 
     pub fn still_exists(&self, workspaces: &str) -> serde_json::Result<bool> {
         let workspaces: Vec<Workspace> = serde_json::from_str(workspaces)?;
-        Ok(workspaces.iter().any(|workspace| {
-            workspace.monitor == self.monitor && self.matches(&workspace.reference)
-        }))
+        Ok(workspaces
+            .iter()
+            .any(|workspace| self.matches(&workspace.reference)))
     }
 
     pub fn matches(&self, workspace: &WorkspaceRef) -> bool {
@@ -297,7 +290,6 @@ impl Drop for Feed {
 
 const RETRY: Duration = Duration::from_secs(1);
 const COALESCE: Duration = Duration::from_millis(35);
-const MAX_EVENT: usize = 16 * 1024;
 const FOCUS_LIMIT: usize = 4096;
 
 fn apply_focus(path: &Path, snapshot: &Snapshot, intent: Focus) {
@@ -352,30 +344,6 @@ fn workspace_event(line: &[u8]) -> bool {
     )
 }
 
-#[derive(Default)]
-struct Events {
-    line: Vec<u8>,
-    overflow: bool,
-}
-
-impl Events {
-    fn push(&mut self, bytes: &[u8]) -> bool {
-        let mut relevant = false;
-        for &byte in bytes {
-            if byte == b'\n' {
-                relevant |= !self.overflow && workspace_event(&self.line);
-                self.line.clear();
-                self.overflow = false;
-            } else if self.line.len() == MAX_EVENT {
-                self.overflow = true;
-            } else if !self.overflow {
-                self.line.push(byte);
-            }
-        }
-        relevant
-    }
-}
-
 fn run(path: &Path, mut sender: UnixStream, shared: &Shared) {
     let event_path = path.with_file_name(".socket2.sock");
     let mut error_reported = false;
@@ -397,7 +365,7 @@ fn run(path: &Path, mut sender: UnixStream, shared: &Shared) {
         // Subscribe before querying so changes during startup are queued.
         let mut refresh = Some(Instant::now());
         let mut current = Snapshot::default();
-        let mut parser = Events::default();
+        let mut parser = EventLines::default();
         let mut chunk = [0; 4096];
         while !shared.stopped.load(Ordering::Relaxed) {
             if refresh.is_some_and(|due| Instant::now() >= due) {
@@ -422,7 +390,7 @@ fn run(path: &Path, mut sender: UnixStream, shared: &Shared) {
                     }
                 }
             }
-            match crate::events::wait_workspace_event(&events, &sender, refresh) {
+            match crate::events::wait_ipc_event(&events, &sender, refresh) {
                 Ok(true) => (),
                 Ok(false) => return,
                 Err(error) => {
@@ -444,7 +412,7 @@ fn run(path: &Path, mut sender: UnixStream, shared: &Shared) {
                     thread::sleep(RETRY);
                     continue 'reconnect;
                 }
-                Ok(count) if parser.push(&chunk[..count]) => {
+                Ok(count) if parser.push(&chunk[..count], workspace_event) => {
                     refresh.get_or_insert_with(|| Instant::now() + COALESCE);
                 }
                 Ok(_) => {}
@@ -499,12 +467,12 @@ mod tests {
 
     #[test]
     fn workspace_events_survive_fragmentation_and_ignore_oversized_lines() {
-        let mut events = Events::default();
-        assert!(!events.push(b"activewindow>>ignored\nwork"));
-        assert!(events.push(b"spacev2>>2,name\n"));
-        assert!(!events.push(&vec![b'x'; MAX_EVENT + 1]));
-        assert!(!events.push(b"workspace>>ignored\n"));
-        assert!(events.push(b"monitorremovedv2>>3,DP-1\n"));
+        let mut events = EventLines::default();
+        assert!(!events.push(b"activewindow>>ignored\nwork", workspace_event));
+        assert!(events.push(b"spacev2>>2,name\n", workspace_event));
+        assert!(!events.push(&vec![b'x'; super::super::MAX_EVENT + 1], workspace_event));
+        assert!(!events.push(b"workspace>>ignored\n", workspace_event));
+        assert!(events.push(b"monitorremovedv2>>3,DP-1\n", workspace_event));
     }
 
     #[test]

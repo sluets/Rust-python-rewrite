@@ -24,7 +24,9 @@
 - [x] Rev 0.2-dev2 — local time and current date in the opt-in live bar and calendar.
 - [x] Rev 0.2-dev3 — add an opt-in window switcher that searches and focuses existing Hyprland windows.
 - [x] Rev 0.2-dev4 — move existing windows to the picker workspace individually or as a marked group.
-- [ ] Share continuously updated window state.
+- [x] Rev 0.2-dev5 — refresh window switcher rows on Hyprland events and preserve marks by window identity.
+- [x] Rev 0.2-dev5 — display workspace on window rows and follow the moved picker's actual workspace as the destination.
+- [ ] Reuse live window data in other views as those views need it.
 - Special-workspace controls and music-player placement are deferred until the user chooses how to set them up.
 - [ ] Integrate media, notifications, tray, launcher parity, wallpaper, power and confirmed utilities separately. Retain mock mode.
 - [ ] Before production cutover — matched benchmarks, regression ledger, overnight zero-output and stress tests, rollback rehearsal and optional startup integration.

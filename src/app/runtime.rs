@@ -182,6 +182,33 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut memory = log_memory.then(diagnostics::MemoryLog::new);
     loop {
         queue.dispatch_pending(&mut app)?;
+        if !app.quit
+            && let Some(update) = app
+                .window_switcher
+                .as_mut()
+                .and_then(|picker| picker.refresh())
+        {
+            if app.trace {
+                eprintln!("Window switcher refreshed to {} windows", update.rows.len());
+                eprintln!(
+                    "Window switcher destination: {}",
+                    update.destination.as_deref().unwrap_or("unavailable")
+                );
+            }
+            app.model.refresh_open_windows(
+                update.rows,
+                &update.previous_indices,
+                update.destination,
+                app.rows(),
+            );
+            if let Some(surface) = app.surfaces.get_mut(&PREVIEW) {
+                // A refresh can change which original window a row indexes.
+                surface.pressed = None;
+                surface.hover = None;
+                surface.nav = None;
+                surface.frames.dirty = true;
+            }
+        }
         if let Some(timer) = &mut minute_timer
             && let Some(seconds) = timer.take()?
             && app
@@ -243,7 +270,11 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .chain(memory.as_ref().map(|log| log.next))
                 .min(),
             app.renderer.as_ref().map_or(-1, render::Renderer::image_fd),
-            app.workspace_feed.as_ref().map_or(-1, |feed| feed.fd()),
+            app.workspace_feed
+                .as_ref()
+                .map(|feed| feed.fd())
+                .or_else(|| app.window_switcher.as_ref().map(|picker| picker.fd()))
+                .unwrap_or(-1),
             minute_timer.as_ref().map_or(-1, events::MinuteTimer::fd),
             app.model.snapshot().timer.alarm_at,
         )? {
@@ -252,6 +283,9 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     if let Some(log) = memory.as_mut() {
         log.sample(true);
+    }
+    if let Some(switcher) = &mut app.window_switcher {
+        switcher.prepare_selection()?;
     }
     app.surfaces.clear();
     conn.flush()?;
