@@ -92,3 +92,53 @@ fn overlays_preserve_targets_and_idle() {
     assert_eq!(scene.hits.len(), 1);
     assert!(!scene.animating);
 }
+
+pub struct MemoryLog {
+    start: std::time::Instant,
+    pub next: std::time::Instant,
+}
+
+impl MemoryLog {
+    pub fn new() -> Self {
+        let start = std::time::Instant::now();
+        Self { start, next: start }
+    }
+
+    pub fn sample(&mut self, force: bool) {
+        use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+        let now = Instant::now();
+        if !force && now < self.next {
+            return;
+        }
+        let unix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        let rss = resident_kib(&status).map_or_else(|| "unknown".to_owned(), |v| v.to_string());
+        eprintln!(
+            "memory unix_s={unix} elapsed_s={} rss_kib={rss}",
+            now.duration_since(self.start).as_secs()
+        );
+        self.next = now + Duration::from_secs(60);
+    }
+}
+
+fn resident_kib(status: &str) -> Option<u64> {
+    status.lines().find_map(|line| {
+        line.strip_prefix("VmRSS:")?
+            .split_whitespace()
+            .next()?
+            .parse()
+            .ok()
+    })
+}
+
+#[test]
+fn memory_log_reads_resident_pages_only() {
+    assert_eq!(
+        resident_kib("VmSize: 888 kB\nVmRSS:\t  321 kB\n"),
+        Some(321)
+    );
+    assert_eq!(resident_kib("VmSize: 888 kB"), None);
+}

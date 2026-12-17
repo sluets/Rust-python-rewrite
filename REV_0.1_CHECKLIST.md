@@ -1,6 +1,15 @@
 # Rev 0.1 | Living GUI checklist
 
-**Updated 2026-12-16 · Current build 0.1-dev14 · Visual baseline dev4c · Milestone open**
+**Updated 2026-12-17 · Current build 0.1-dev15 · Visual baseline dev4c · Milestone open**
+
+## Dev15 · 17 December 2026
+
+Auto-width buttons now expand for visible brackets. Hovered and selected workspaces share one 22 px bold state. WiFi, BT and volume use the same emphasis on hover. The shipped bar.toml enables this behavior. Older configs retain their settings. Optional `--debug-memory` logs Unix time, elapsed seconds and RSS at one-minute intervals while the loop runs.
+
+Rust 1.90.0 locked release build, formatting, all-target checks, strict Clippy, 74 tests, config validation and a separate offscreen GLES test passed. A standalone Linux probe read RSS and suppressed an early repeat. Live Hyprland pointer behavior and a timed overnight dev15 run remain open.
+
+- [ ] Sweep workspace and utility edges slowly. Check click alignment, flicker, switching, 2-digit labels and media pause on each display.
+- [ ] Capture idle memory with `./run.sh --demo --debug-memory 2>&1 | tee dev15.log` and review sample gaps and RSS trend.
 
 ## Dev14 · 16 December 2026
 
@@ -50,7 +59,7 @@ The native renderer now supports independent corners on frames and images. Neste
 
 The locked Rust 1.90.0 release build, formatting, all-target check, strict Clippy, 58 unit tests, all eleven TOML files and one separate offscreen GLES test passed. Mesa llvmpipe rendered the samples. Pixel assertions cover asymmetric corners, gradient framing and intersecting viewports at 1.5×. The original dev4c target fixture remains unchanged. Software rendering does not establish GPU performance. This host denied Unix domain socket creation, so Wayland and Hyprland checks remain open.
 
-**Next step** — test dev14 on the Intel laptop and AMD desktop before RC1. The earlier measurements below remain historical.
+**Next step** — test dev15 on the Intel laptop and AMD desktop before RC1. The earlier measurements below remain historical.
 
 - [ ] Check Tab and Shift+Tab in Playground, Samples and Power. Confirm the disabled sample is skipped, Enter or Space activates a mock button and moving the pointer returns control.
 - [ ] Open a tray menu by keyboard. Tab through commands, Escape to the icon, then test Left and Right on volume and seek sliders.
@@ -181,7 +190,7 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 - [x] WiFi, BT and volume show transient feedback only. No device toggles, utility launches or application tracking.
 - [x] Tray icon pair opens the simulated tray menu panel.
 - [x] Desktop dev8a dual-monitor test and one-output removal showed no duplicate bars.
-- [ ] Verify reservation in both modes, reconnect, wake and zero-output recovery on dev14.
+- [ ] Verify reservation in both modes, reconnect, wake and zero-output recovery on dev15.
 - [ ] **Decision** — original demo specified no reservation. dev4c ships with reserve_space = true after reports of windows covering the bar. Keep current behavior pending a final choice. Set false when testing alongside a reserving Python bar.
 
 ### Launcher
@@ -252,7 +261,7 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 
 | Scenario | Exercise | Status |
 |---|---|---|
-| Normal | Typical desktop with all mock views | Demo, live dev14 pending |
+| Normal | Typical desktop with all mock views | Demo, live dev15 pending |
 | Empty | No apps, notifications or media | empty fixture |
 | Crowded | Excess workspaces and tray icons | crowded fixture, 20 workspaces and 10 tray icons |
 | Long text | Overflow, clipping, truncation and wrapping | long-text fixture. General wrapping open |
@@ -266,6 +275,8 @@ Desktop — Ryzen 7 7800X3D, RX 9070 XT, dual 2560×1440. Laptop — 10th-genera
 
 | Check | AMD desktop | Intel laptop |
 |---|---|---|
+| Dynamic hover, selection and click alignment | Pending | Pending |
+| Overnight memory | Pending | Dev8a user reported stable memory, about 60 MB in btop in the morning. 963 matched frames and 1,197 ping replies. Log lacked timestamps and RSS. Dev15 pending. |
 | Extract, build locked, run locally without installation | Pending | Pending |
 | Actual GPU name and GLES version without software override | Pending | Intel UHD Graphics (ICL GT1), GLES 3.2, Mesa 26.3.2-arch1.1 |
 | Alpha, edges, legibility, clipping, hit alignment and focus | Pending | Pending |
@@ -302,6 +313,7 @@ For each run record date, build, host, compositor and driver, outputs, scale, re
 | dev12 (delivered) | Time entry, simultaneous bar status and local one-shot alarm |
 | dev13 (delivered) | Shared named palettes and opacity |
 | dev14 (delivered) | Adaptive media labels and tray sizing |
+| dev15 (delivered) | Dynamic bar sizing and optional RSS logging |
 | RC1 | Matched hardware checks, profiling, regression review and documentation |
 | 0.1 | GUI acceptance and archived checklist |
 | 0.2 or later | After approval, start real integration with native Hyprland IPC and workspaces |
@@ -341,3 +353,4 @@ Real Hyprland IPC, workspace and window tracking, D-Bus ownership, MPRIS, notifi
 | 2026-12-16 | 0.1-dev12 | Local alarm, editable time fields and concurrent bar indicators. Hardware checks pending. |
 | 2026-12-16 | 0.1-dev13 | Shared color palettes, live file watch and compatibility checks. Live visual sign-off pending. |
 | 2026-12-16 | 0.1-dev14 | Measured media titles and configurable tray icons. |
+| 2026-12-17 | 0.1-dev15 | Dynamic bar spacing, emphasis, periodic memory diagnostics and Intel dev8a overnight report. |

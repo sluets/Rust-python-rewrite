@@ -315,6 +315,38 @@ mod tests {
         );
     }
     #[test]
+    fn workspace_expands_once_and_moves_its_neighbor() {
+        let mut c = Config::fixture();
+        c.bar.modules = vec![Module::Workspaces];
+        c.bar.brackets.reserve_space = Some(false);
+        c.bar.hover.workspace_size = Some(22);
+        c.bar.hover.bold = Some(true);
+        let m = MockProvider::default();
+        let draw = |hover| {
+            View {
+                config: &c,
+                model: m.snapshot(),
+                hover,
+                pressed: None,
+            }
+            .bar(1440., 38., measure)
+        };
+        let idle = draw(None);
+        let hot = draw(Some(Action::Workspace(1)));
+        assert!(hot.hits[0].0.2 > idle.hits[0].0.2);
+        assert!(hot.hits[1].0.0 > idle.hits[1].0.0);
+        assert_eq!(hot.hits[0].0.2, idle.hits[1].0.2);
+        assert_eq!(draw(Some(Action::Workspace(2))).hits, idle.hits);
+        assert_eq!(
+            hot.paint
+                .iter()
+                .filter(|p| matches!(p, Paint::StyledLabel(_,s,22.,_,_,true) if s=="1" || s=="2"))
+                .count(),
+            2
+        );
+        assert_eq!(draw(None).hits, idle.hits);
+    }
+    #[test]
     fn auto_width_uses_glyphs_without_hidden_padding() {
         let mut c = Config::fixture();
         c.bar.modules = vec![Module::Network];

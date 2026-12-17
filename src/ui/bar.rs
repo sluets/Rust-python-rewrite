@@ -81,7 +81,7 @@ impl View<'_> {
         } else {
             0.
         };
-        let mut label_width = |text: &str| measure(text, t.size as f32, &t.font, false);
+        let mut media_slot = 0.;
         let mut row = Line::new();
         let mut last_workspace = false;
         for (text, action, on) in items {
@@ -109,7 +109,29 @@ impl View<'_> {
             } else {
                 b.module_padding
             };
-            // Reserve both states before laying out the row, independent of hover.
+            let highlighted = on || (action.is_some() && action == self.hover);
+            let slot = if highlighted || br.reserve_space.unwrap_or(true) {
+                slot
+            } else {
+                0.
+            };
+            if module == Media {
+                media_slot = slot;
+            }
+            let emphasis =
+                highlighted && matches!(module, Workspaces | Network | Bluetooth | Volume);
+            let label_size = if emphasis {
+                if workspace {
+                    b.hover.workspace_size
+                } else {
+                    b.hover.utility_size
+                }
+            } else {
+                None
+            }
+            .unwrap_or(t.size) as f32;
+            let strong = emphasis && b.hover.bold.unwrap_or(false);
+            let mut label_width = |text: &str| measure(text, label_size, &t.font, strong);
             let content = match module {
                 Space => 0.,
                 Tray => tile + step * count.saturating_sub(1) as f32,
@@ -134,20 +156,21 @@ impl View<'_> {
                 b.limits
                     .get(&module)
                     .map_or([0., f32::MAX], |v| v.map(|x| x as f32)),
-                (text, action, on, content),
+                (text, action, on, content, slot, label_size, strong),
             );
             last_workspace = workspace;
         }
+        let mut label_width = |text: &str| measure(text, t.size as f32, &t.font, false);
         let edge = b.edge_padding as f32;
         row.shrink_first(
             w - 2. * edge,
-            label_width(&media[1]) + 2. * (slot + b.module_padding as f32),
+            label_width(&media[1]) + 2. * (media_slot + b.module_padding as f32),
             |v| v.1 == Some(Action::Media),
         );
         if !b.limits.is_empty() {
             s.begin_clip(Rect(edge, 0., (w - 2. * edge).max(0.), h));
         }
-        for (r, (text, action, on, content)) in
+        for (r, (text, action, on, content, slot, label_size, strong)) in
             row.layout(Axis::Row, Rect(edge, 4., (w - 2. * edge).max(0.), h - 8.))
         {
             if let Some(a) = action {
@@ -208,8 +231,17 @@ impl View<'_> {
                 } else if a == Action::Media {
                     let shown = crate::layout::ellipsize(&text, content, &mut label_width);
                     s.label(inner, &shown, t.size as f32, color);
+                } else if strong {
+                    s.paint.push(Paint::StyledLabel(
+                        inner,
+                        text,
+                        label_size * fit,
+                        color,
+                        t.font.clone(),
+                        true,
+                    ));
                 } else {
-                    s.label(inner, &text, t.size as f32 * fit, color);
+                    s.label(inner, &text, label_size * fit, color);
                 }
                 if (hot || on) && side > 0. {
                     let tint = if hot {
@@ -221,7 +253,7 @@ impl View<'_> {
                     for (mark, left) in [("[", x + offset), ("]", x + r.2 - offset - side)] {
                         s.paint.push(Paint::StyledLabel(
                             Rect(left, r.1, side, r.3),
-                            mark,
+                            mark.into(),
                             size * fit,
                             tint,
                             font.into(),

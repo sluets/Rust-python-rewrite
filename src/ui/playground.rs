@@ -19,7 +19,7 @@ impl View<'_> {
         if l.title {
             s.label(
                 r(0., 0., width, 30.),
-                "S H E L L    /    0.1-dev14",
+                "S H E L L    /    0.1-dev15",
                 size * 0.85,
                 t.accent,
             );
@@ -63,7 +63,7 @@ impl View<'_> {
                     for (i, word) in ["Regular  Ag  012", "Bold  Ag  012"].iter().enumerate() {
                         s.paint.push(Paint::StyledLabel(
                             block(92. + i as f32 * 310., y, 310., 50.),
-                            word,
+                            (*word).into(),
                             points * px,
                             t.foreground,
                             t.font.clone(),

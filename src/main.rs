@@ -1137,6 +1137,7 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
 });
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut standalone = None;
+    let mut log_memory = false;
     let mut debug = diagnostics::DebugOptions::default();
     let mut scenario = "normal".to_string();
     let mut args = std::env::args().skip(1);
@@ -1169,6 +1170,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--debug-layout" => debug.layout = true,
             "--debug-input" => debug.input = true,
             "--debug-render" => debug.render = true,
+            "--debug-memory" => log_memory = true,
             "--scenario" => scenario = args.next().ok_or("--scenario needs a name")?,
             "--allow-software" => software = true,
             "--check-config" => {
@@ -1178,7 +1180,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             "--help" => {
                 println!(
-                    "shell-lab [--demo | --app bar | --app launcher | --app wallpaper | --app playground | --app clock | --app media | --app tray | --app burst | --app power | --app notifications | --app calculator | --app timer] [--scenario normal|empty|crowded|long-text|burst|wallpaper|animation] [--debug-layout] [--debug-render] [--debug-input] [--allow-software] [--check-config]"
+                    "shell-lab [--demo | --app bar | --app launcher | --app wallpaper | --app playground | --app clock | --app media | --app tray | --app burst | --app power | --app notifications | --app calculator | --app timer] [--scenario normal|empty|crowded|long-text|burst|wallpaper|animation] [--debug-layout] [--debug-render] [--debug-memory] [--debug-input] [--allow-software] [--check-config]"
                 );
                 return Ok(());
             }
@@ -1242,8 +1244,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         app.create(0, &q)
     }
+    let mut memory = log_memory.then(diagnostics::MemoryLog::new);
     loop {
         queue.dispatch_pending(&mut app)?;
+        if let Some(log) = memory.as_mut() {
+            log.sample(false);
+        }
         if let Some(key) = app.keyboard.due() {
             app.on_key(key);
         }
@@ -1274,12 +1280,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .deadline()
                 .into_iter()
                 .chain(app.model.snapshot().deadline())
+                .chain(memory.as_ref().map(|log| log.next))
                 .min(),
             app.renderer.as_ref().map_or(-1, render::Renderer::image_fd),
             app.model.snapshot().timer.alarm_at,
         )? {
             app.reload()
         }
+    }
+    if let Some(log) = memory.as_mut() {
+        log.sample(true);
     }
     app.surfaces.clear();
     conn.flush()?;
