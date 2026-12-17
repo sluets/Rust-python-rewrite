@@ -1,5 +1,9 @@
 # Verification ledger
 
+## Monitor power-cycle observation
+
+The user reported that the bar disappeared when the monitor was turned off and returned when the monitor came back. This covers the visible bar behavior during one monitor off/on test. The build, hardware and Wayland output events were unconfirmed. The all-outputs-off recovery check is still open.
+
 ## Rev 0.2-dev9 move an existing app window from the launcher · 17 December 2026
 
 In the installed application launcher, Ctrl+Enter and Ctrl+click request a move of the selected app's most recently used matching window. The launcher reads its own regular workspace from Hyprland at activation. The shared window move path revalidates the target and destination, confirms the move, and focuses the window. With no matching window, the launcher stays open and displays the reason.

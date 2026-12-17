@@ -1,5 +1,7 @@
 # Changelog
 
+The user confirmed that the bar disappeared when the monitor was turned off and returned when it came back. See the [verification ledger](FEATURES.md#monitor-power-cycle-observation).
+
 ## Rev 0.2-dev9 application launcher window moves · 17 December 2026
 
 Ctrl+Enter and Ctrl+click move an existing matching window to the application launcher's current regular workspace and focus it. Move requests share the window switcher's compositor validation. If a matching window is unavailable, the launcher stays open.
