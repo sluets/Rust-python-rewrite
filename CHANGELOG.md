@@ -1,5 +1,23 @@
 # Changelog
 
+## Dev16b · 17 December 2026
+
+Dev16a settings carried into other palettes. Dev16b makes theme.toml a complete active working copy. Browse and search 36 presets, edit in memory and Apply or Revert independently of Save As. Bundled names are protected and custom replacement requires explicit confirmation. Each preset includes its own border gradient, font, size and opacity. Per-app overrides remain separate.
+
+The Rust 1.90.0 locked release build, formatting, all-target checks, strict Clippy, 85 tests, config validation and Mesa GLES offscreen test passed. The capture run checked both border endpoints across 216 renders (six scenes per preset). Tests cover search, isolation, working-copy activation, reopening without a source preset, file conflicts and overwrite confirmation. Live Hyprland checks remain open.
+
+## Dev16a · 17 December 2026
+
+The user reported unexpected color cycling and controls trapping focus in dev16. Color assignments now stay selected. Swatches link palette entries, while RGBA and hex edits affect the selected assignment alone. Edit palette returns to named colors. Installed font search, size and opacity menus replace text entry. Clicking away cancels unfinished input.
+
+Rust 1.90.0 locked release build, formatting, all-target checks, strict Clippy, 82 tests, config validation and separate Mesa GLES rendering passed. Tests cover repeated selection, isolated colors, restore, palette mode, switching controls, canceling edits and selecting menu values. Live Hyprland verification remains open.
+
+## Dev16 · 17 December 2026
+
+The standalone Rust theme editor reads local TOML on launch. It previews palette colors, shared roles and master typography. Palette save, new file creation, shared settings and activation are separate operations. Changes to per-app files remain outside the editor. The user confirmed dev15 spacing and hover movement at the shipped defaults.
+
+Rust 1.90.0 locked release build, formatting, all-target checks, strict Clippy, 80 tests, config validation and separate offscreen Mesa GLES rendering passed. Six editor tests cover stale files, invalid configurations, duplicate names, read-only targets, draft confirmation, comment preservation, independent saves and reopen behavior. Live Hyprland testing remains open.
+
 ## Dev15 · 17 December 2026
 
 Auto-width buttons now expand for visible brackets. Hovered and selected workspaces share one 22 px bold state. WiFi, BT and volume use the same emphasis on hover. The shipped bar.toml enables this behavior. Older configs retain their settings. Optional `--debug-memory` logs Unix time, elapsed seconds and RSS at one-minute intervals while the loop runs.

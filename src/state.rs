@@ -4,6 +4,7 @@ use crate::motion::Transition;
 use std::time::Instant;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Action {
+    Theme(crate::editor::Control),
     Calc(char),
     Time(crate::tools::Tool),
     Tick,

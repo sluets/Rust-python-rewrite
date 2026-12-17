@@ -1,0 +1,42 @@
+# Self-contained Shell Lab theme. The name records the source only.
+theme = "rose-pine-dawn"
+
+[colors]
+bg0 = "#faf4ed"
+bg1 = "#fffaf3"
+bg2 = "#f2e9de"
+fg0 = "#575279"
+yellow = "#d7827e"
+blue = "#907aa9"
+aqua = "#56949f"
+red = "#b4637a"
+green = "#286983"
+orange = "#ea9d34"
+purple = "#ea9d34"
+gray = "#797593"
+
+[style]
+# Shared frame opacity. Remove to use alpha from the background color.
+background_opacity = 0.95
+background = "$bg0"
+panel = "$bg1"
+foreground = "$fg0"
+accent = "$red"
+secondary = "$green"
+font = "JetBrains Mono"
+size = 17
+radius = 10
+# Optional outer frame and image overrides, 0 to 64 logical pixels.
+# radius_top_left = 0
+# radius_top_right = 24
+# radius_bottom_right = 0
+# radius_bottom_left = 24
+border = 2
+animation_ms = 180
+
+# All outer frames. 0 runs left to right, 90 top to bottom.
+[border_gradient]
+enabled = true
+start = "$red"
+end = "$green"
+angle = 0

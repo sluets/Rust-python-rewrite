@@ -1,0 +1,51 @@
+# Omit a group to hide it. "space" absorbs remaining width.
+modules = ["workspaces", "media", "space", "network", "bluetooth", "volume", "clock", "power"]
+height = 38
+margin = 8
+gap = 2
+# Gaps between workspace buttons and extra padding on each side of labels
+workspace_gap = 1
+workspace_padding = 0
+module_padding = 0
+edge_padding = 10
+# Set false to preserve dev1's overlay behavior.
+reserve_space = true
+
+[style]
+# size = 17
+# hover = "#8ec07c"
+# selected = "#fe8019"
+
+# Total clickable width in logical pixels. 0 measures the label and brackets.
+# Fixed widths include padding. Try network = 46 for a tighter WiFi button.
+[widths]
+workspaces = 0 # per workspace
+media = 0      # automatically holds the larger of playing and paused
+network = 0
+bluetooth = 0
+volume = 0
+clock = 0
+power = 0
+
+[brackets]
+enabled = true
+font = "DejaVu Sans" # omit to inherit the bar font
+size = 19            # omit for bar size + 2
+bold = true
+# color = "#fabd2f"  # active state, defaults to selected
+
+# All buttons, including workspaces. Colors allow an optional alpha byte.
+[hover]
+background = "#3c3836"
+text = "#8ec07c"
+brackets = "#fabd2f"
+# border = "#83a598" # one pixel when set
+# pressed = "#83a598" # top of pressed gradient
+
+# Optional outer frame overrides. Omitted fields inherit theme.toml.
+# For compositor-only borders set border = 0 inside the existing style table.
+# [border_gradient]
+# enabled = true
+# start = "#fabd2f"
+# end = "#83a598"
+# angle = 45

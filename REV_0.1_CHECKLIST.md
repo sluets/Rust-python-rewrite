@@ -1,6 +1,34 @@
 # Rev 0.1 | Living GUI checklist
 
-**Updated 2026-12-17 · Current build 0.1-dev15 · Visual baseline dev4c · Milestone open**
+**Updated 2026-12-17 · Current build 0.1-dev16b · Visual baseline dev4c · Milestone open**
+
+## Dev16b · 17 December 2026
+
+Dev16a settings carried into other palettes. Dev16b makes theme.toml a complete active working copy. Browse and search 36 presets, edit in memory and Apply or Revert independently of Save As. Bundled names are protected and custom replacement requires explicit confirmation. Each preset includes its own border gradient, font, size and opacity. Per-app overrides remain separate.
+
+The Rust 1.90.0 locked release build, formatting, all-target checks, strict Clippy, 85 tests, config validation and Mesa GLES offscreen test passed. The capture run checked both border endpoints across 216 renders (six scenes per preset). Tests cover search, isolation, working-copy activation, reopening without a source preset, file conflicts and overwrite confirmation. Live Hyprland checks remain open.
+
+- [ ] On both machines preview a light and dark theme. Verify the live bar, editor and popup borders after Apply.
+- [ ] Edit the working copy, save a custom preset, switch away and back, then confirm original presets and manual TOML edits remain intact.
+
+## Dev16a · 17 December 2026
+
+The user reported unexpected color cycling and controls trapping focus in dev16. Color assignments now stay selected. Swatches link palette entries, while RGBA and hex edits affect the selected assignment alone. Edit palette returns to named colors. Installed font search, size and opacity menus replace text entry. Clicking away cancels unfinished input.
+
+Rust 1.90.0 locked release build, formatting, all-target checks, strict Clippy, 82 tests, config validation and separate Mesa GLES rendering passed. Tests cover repeated selection, isolated colors, restore, palette mode, switching controls, canceling edits and selecting menu values. Live Hyprland verification remains open.
+
+- [ ] On both systems click accent twice, assign a swatch and change RGBA. Verify other roles keep their colors. Check Restore, Edit palette, Save settings and reopening.
+- [ ] Verify font search, scrolling, size, opacity and clicking away from both menus and text input on Hyprland.
+
+## Dev16 · 17 December 2026
+
+The standalone Rust theme editor reads local TOML on launch. It previews palette colors, shared roles and master typography. Palette save, new file creation, shared settings and activation are separate operations. Changes to per-app files remain outside the editor. The user confirmed dev15 spacing and hover movement at the shipped defaults.
+
+Rust 1.90.0 locked release build, formatting, all-target checks, strict Clippy, 80 tests, config validation and separate offscreen Mesa GLES rendering passed. Six editor tests cover stale files, invalid configurations, duplicate names, read-only targets, draft confirmation, comment preservation, independent saves and reopen behavior. Live Hyprland testing remains open.
+
+- [x] Dev15 default bar movement accepted by user. Retain the delivered spacing.
+- [ ] Test `./run.sh --app theme` on both machines. Browse, edit and save a copy, then set it with the demo visible.
+- [ ] Verify external edits before launch and during a draft, including reopening after closing without save. Check font fallback, alpha, keyboard focus and dragging at fractional scale.
 
 ## Dev15 · 17 December 2026
 
@@ -59,7 +87,7 @@ The native renderer now supports independent corners on frames and images. Neste
 
 The locked Rust 1.90.0 release build, formatting, all-target check, strict Clippy, 58 unit tests, all eleven TOML files and one separate offscreen GLES test passed. Mesa llvmpipe rendered the samples. Pixel assertions cover asymmetric corners, gradient framing and intersecting viewports at 1.5×. The original dev4c target fixture remains unchanged. Software rendering does not establish GPU performance. This host denied Unix domain socket creation, so Wayland and Hyprland checks remain open.
 
-**Next step** — test dev15 on the Intel laptop and AMD desktop before RC1. The earlier measurements below remain historical.
+**Next step** — test dev16b on the Intel laptop and AMD desktop before RC1. The earlier measurements below remain historical.
 
 - [ ] Check Tab and Shift+Tab in Playground, Samples and Power. Confirm the disabled sample is skipped, Enter or Space activates a mock button and moving the pointer returns control.
 - [ ] Open a tray menu by keyboard. Tab through commands, Escape to the icon, then test Left and Right on volume and seek sliders.
@@ -190,7 +218,7 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 - [x] WiFi, BT and volume show transient feedback only. No device toggles, utility launches or application tracking.
 - [x] Tray icon pair opens the simulated tray menu panel.
 - [x] Desktop dev8a dual-monitor test and one-output removal showed no duplicate bars.
-- [ ] Verify reservation in both modes, reconnect, wake and zero-output recovery on dev15.
+- [ ] Verify reservation in both modes, reconnect, wake and zero-output recovery on dev16b.
 - [ ] **Decision** — original demo specified no reservation. dev4c ships with reserve_space = true after reports of windows covering the bar. Keep current behavior pending a final choice. Set false when testing alongside a reserving Python bar.
 
 ### Launcher
@@ -261,7 +289,7 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 
 | Scenario | Exercise | Status |
 |---|---|---|
-| Normal | Typical desktop with all mock views | Demo, live dev15 pending |
+| Normal | Typical desktop with all mock views | Demo, live dev16b pending |
 | Empty | No apps, notifications or media | empty fixture |
 | Crowded | Excess workspaces and tray icons | crowded fixture, 20 workspaces and 10 tray icons |
 | Long text | Overflow, clipping, truncation and wrapping | long-text fixture. General wrapping open |
@@ -275,7 +303,10 @@ Desktop — Ryzen 7 7800X3D, RX 9070 XT, dual 2560×1440. Laptop — 10th-genera
 
 | Check | AMD desktop | Intel laptop |
 |---|---|---|
-| Dynamic hover, selection and click alignment | Pending | Pending |
+| Dynamic hover, selection and click alignment | Pending | dev15 default movement accepted. Edge checks pending |
+| Dev16b theme isolation, Apply and borders | Pending | Pending |
+| Dev16a selection, menus and focus | Pending | Pending |
+| Native editor, disk conflicts and demo reload | Pending | Pending |
 | Overnight memory | Pending | Dev8a user reported stable memory, about 60 MB in btop in the morning. 963 matched frames and 1,197 ping replies. Log lacked timestamps and RSS. Dev15 pending. |
 | Extract, build locked, run locally without installation | Pending | Pending |
 | Actual GPU name and GLES version without software override | Pending | Intel UHD Graphics (ICL GT1), GLES 3.2, Mesa 26.3.2-arch1.1 |
@@ -314,6 +345,9 @@ For each run record date, build, host, compositor and driver, outputs, scale, re
 | dev13 (delivered) | Shared named palettes and opacity |
 | dev14 (delivered) | Adaptive media labels and tray sizing |
 | dev15 (delivered) | Dynamic bar sizing and optional RSS logging |
+| dev16 (delivered) | Standalone shared theme editor |
+| dev16a (delivered) | Direct role selection and typography menus |
+| dev16b (delivered) | Working copy, protected themes and preset browser |
 | RC1 | Matched hardware checks, profiling, regression review and documentation |
 | 0.1 | GUI acceptance and archived checklist |
 | 0.2 or later | After approval, start real integration with native Hyprland IPC and workspaces |
@@ -354,3 +388,6 @@ Real Hyprland IPC, workspace and window tracking, D-Bus ownership, MPRIS, notifi
 | 2026-12-16 | 0.1-dev13 | Shared color palettes, live file watch and compatibility checks. Live visual sign-off pending. |
 | 2026-12-16 | 0.1-dev14 | Measured media titles and configurable tray icons. |
 | 2026-12-17 | 0.1-dev15 | Dynamic bar spacing, emphasis, periodic memory diagnostics and Intel dev8a overnight report. |
+| 2026-12-17 | 0.1-dev16 | Native theme editor, local TOML actions and file conflict checks. Hardware checks open. |
+| 2026-12-17 | 0.1-dev16a | Corrected color assignments and field focus. Added searchable font menu and numeric dropdowns. |
+| 2026-12-17 | 0.1-dev16b | Independent theme copies, protected presets, custom replacement checks and gradient capture tests. |

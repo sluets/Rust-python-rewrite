@@ -1,4 +1,4 @@
-# Shell Lab · Rev 0.1-dev15
+# Shell Lab · Rev 0.1-dev16b
 
 Native GUI experiment for Arch Linux and Hyprland. The time utilities run locally. The regular bar clock, power and volume are simulated. There are no commands behind the buttons, production sockets, D-Bus services, installation steps or Hyprland edits. You can keep the Python shell running. Two reserving bars can stack.
 
@@ -13,10 +13,11 @@ Use a writable extracted directory. From a terminal in that directory run
 ./run.sh --demo
 ```
 
-The playground is a normal xdg toplevel. Hyprland may tile it. Close it with your usual window-close binding to end the entire demo. For bar-only testing, stop the terminal process with Ctrl+C. To roll back, exit and discard the extracted directory. No configuration restore is needed.
+The playground is a normal xdg toplevel. Hyprland may tile it. Close it with your usual window-close binding to end the entire demo. For bar-only testing, stop the terminal process with Ctrl+C. To roll back, exit and discard the extracted directory. Keep any palette or shared edits you want before discarding this directory.
 
 | Command | Purpose |
 |---|---|
+| ./run.sh --app theme | Open the native theme editor |
 | ./run.sh --app wallpaper | Open only the sample gallery |
 | ./run.sh --app launcher | Open only the mock launcher and exit on dismissal |
 | ./run.sh --app playground | Just the playground |
@@ -25,40 +26,37 @@ The playground is a normal xdg toplevel. Hyprland may tile it. Close it with you
 | ./test.sh --offscreen | Also exercise all ten views on a Mesa surfaceless EGL pbuffer |
 | ./run.sh --demo --allow-software | Explicit software diagnostic, unsuitable for performance measurements |
 
-The scripts resolve their own directory. run.sh builds only if the binary is absent. Re-run build.sh after Rust or GLSL edits. If the extractor strips executable bits, use `chmod +x build.sh run.sh test.sh`. Cargo writes build products under target and uses its normal user cache. Rustup may fetch the pinned toolchain. A first build needs these downloads unless already cached. No vendor tree is included.
+## Theme editor
 
-## Dev13 · Shared color palettes
+Run `./run.sh --app theme` in a separate terminal alongside `./run.sh --demo` from the same build. The native Wayland window uses app ID `hyprshell.theme`. Its default size is 880 × 668 logical pixels. Keep the editor and demo in the same extracted folder to see the demo reload on save.
 
-Run `./run.sh --demo`, open several previews and change the first setting in **config/theme.toml**. Save the file. Keep the selector above all table headers.
+The active configuration is a full working copy in `config/theme.toml`. Each file under `config/themes/` contains its own colors, assignments, gradient, master font, size, opacity, geometry and timing. The theme name records the source. Editing the name alone does not load another preset.
 
-```toml
-theme = "nord"
+1. Open the name menu and type to search among 36 bundled presets and your own files. Click a row or press Enter to preview it. Use the arrows to browse. The editor reads the active copy on every launch. Nothing is saved by browsing or closing.
+2. Select a color assignment on the right. Click a swatch to link it to a named color, or use RGBA and hex to change that assignment alone. Border 1 and 2 control the gradient endpoints. Restore undoes the selected change back to the loaded or last saved state.
+3. Choose **Edit palette** to edit the actual named swatches. All linked roles in this draft follow the changed color. Press Enter for RRGGBB or RRGGBBAA. Click away to cancel text input.
+4. Search installed fonts by typing in the font menu. Choose size (10–32) and opacity (0–100%). Per-app overrides remain intact and can override the master values.
+5. Apply as often as you like. Save a reusable preset when ready.
+
+| Action | Result |
+|---|---|
+| Apply | Atomically replaces only config/theme.toml with a complete validated copy. The shell reloads it. |
+| Save as… | Writes a complete preset under config/themes/ without activating it. Enter a name without .toml, using letters, digits, hyphen or underscore. |
+| Revert | Reads config/theme.toml again. Repeat to confirm discarding a draft. |
+
+The editor blocks all bundled names. To overwrite your own preset, type its existing name, press Enter, read the confirmation and press Enter again. Escape cancels. If a target changed on disk, reload or save under a new name. A manual change made at the exact instant of file replacement can still race with the final check. File protection applies inside the editor. Direct filesystem commands can still modify presets.
+
+## Presets and manual activation
+
+See [all 36 presets and credits](PRESETS.md) and the [visual index](docs/dev16b-presets.png). The gradients belong to the shell’s own frames. Compositor decorations and per-app overrides are independent.
+
+From the source directory, the following replaces the working copy with Nord. Save wanted edits first.
+
+```sh
+cp config/themes/nord.toml config/theme.toml
 ```
 
-The shipped choices are `gruvbox` (default), `nord`, `catppuccin` and `dracula`. These are shell adaptations. The power menu renders below follow that order, left to right on each row.
-
-![Four power menu palettes](docs/captures/palettes.png)
-
-### Make your own
-
-From the extracted Rust folder, run `cp config/themes/gruvbox.toml config/themes/mine.toml`. Edit the [colors] table in mine.toml and change the selector to `theme = "mine"`. Keep keys referenced by the shell. Each palette is a single [colors] table. Names and keys use 1–96 ASCII letters, digits, underscores or hyphens. Use quoted RGB or RGBA hex, optionally prefixed with #. Palette values must be literal colors. You can add custom keys if each theme that uses them defines them.
-
-The existing [style] in theme.toml assigns colors to roles. For example, change `accent = "$yellow"` to `accent = "$red"`. The two gradient endpoints have independent assignments. Keep [border_gradient] start and end mapped to the colors you want. Bar [hover] and [brackets] color fields also support references. Icons, wallpapers, album covers and diagnostic outlines retain their own colors.
-
-Each application inherits the resolved defaults. To customize only Power, edit its existing [style] table in config/power.toml.
-
-```toml
-[style]
-accent = "$red"
-background = "$bg1"
-background_opacity = 0.88
-```
-
-Use a literal such as `accent = "#ff6600"` to keep one value fixed across themes. Shared background_opacity (0–1) sets the frame alpha independently of RGB. A local eight-digit background overrides inherited alpha. A local background_opacity takes precedence over both. Remove the shared opacity to use the palette's background alpha directly.
-
-Saving the selector, changing the active palette or atomically replacing a file triggers the existing debounced reload. The whole candidate must validate before any view changes. If a palette, key or color is invalid, read the terminal error, correct it and save again. At startup there is no previous configuration. Use `./run.sh --check-config` to check the selected palette and all 13 main files without a compositor. Inactive palettes are checked when selected.
-
-**Upgrading from dev12.** Keep your previous folder. Start with the shipped config/theme.toml and config/themes. Copy your sizing, fonts and layout settings. For bar hover colors that follow the palette, keep the new [hover] assignments. A complete literal-color dev12 config still works without a selector. A file containing $ references requires a selector. Existing flat theme keys are supported. Define each key only once.
+Use the shipped dev16b folder for the complete preset library. Keep your original folder. To import a legacy dev16a customization, copy its theme.toml and referenced palette into a separate scratch copy of the old configuration and run the dev16b binary from that directory with `--app theme`. Save As produces a complete file to copy into the new themes folder under a custom name. The legacy selector remains supported for reading configurations without embedded colors. A complete working copy always uses its embedded colors.
 
 ## Dev12 utilities
 
@@ -137,7 +135,7 @@ No Hyprland rules are required. Keep the previous folder for rollback. Your elev
 
 ### Optional diagnostics
 
-For overnight monitoring run `./run.sh --demo --debug-memory 2>&1 | tee dev15.log`. Add `env SHELL_LAB_TRACE=1` before ./run.sh for frame and ping details. Memory lines include Unix seconds, monotonic elapsed seconds and resident KiB from /proc/self/status at startup, roughly every minute and on normal window close. The timer wakes the event loop without scheduling a redraw. A stalled or suspended loop can leave gaps. Ctrl+C can skip the final sample.
+For overnight monitoring run `./run.sh --demo --debug-memory 2>&1 | tee dev16b.log`. Add `env SHELL_LAB_TRACE=1` before ./run.sh for frame and ping details. Memory lines include Unix seconds, monotonic elapsed seconds and resident KiB from /proc/self/status at startup, roughly every minute and on normal window close. The timer wakes the event loop without scheduling a redraw. A stalled or suspended loop can leave gaps. Ctrl+C can skip the final sample.
 
 ```sh
 ./run.sh --demo --scenario animation --debug-render
@@ -161,7 +159,7 @@ An explicit --app restricts which view opens. Scenarios select simulated startup
 
 ### Regression checks
 
-The dev8a laptop retest did not repeat the unresponsive warning. The desktop handled disabling one of two displays without duplicate bars. Repeat both checks on dev15. If a stall returns, capture a short trace with `env SHELL_LAB_TRACE=1 ./run.sh --demo 2>&1 | tee dev15.log`. Try Media playing and paused, with and without Burst. Return to the workspace and verify repaint. Share relevant lines around any warning. See REV_0.1_CHECKLIST.md and FEATURES.md for evidence and outstanding checks.
+The dev8a laptop retest did not repeat the unresponsive warning. The desktop handled disabling one of two displays without duplicate bars. Repeat both checks on dev16b. If a stall returns, capture a short trace with `env SHELL_LAB_TRACE=1 ./run.sh --demo 2>&1 | tee dev16b.log`. Try Media playing and paused, with and without Burst. Return to the workspace and verify repaint. Share relevant lines around any warning. See REV_0.1_CHECKLIST.md and FEATURES.md for evidence and outstanding checks.
 
 ## Dependencies
 
@@ -171,7 +169,7 @@ Cargo.lock is authoritative. The system backend of wayland-client 0.31.15 suppli
 
 ## Try the GUI
 
-The eight switches open previews. You can also use PWR on the bar. The launcher opens either internal utility or logs a simulated external choice. Wallpaper thumbnails come from bundled samples and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. Click the single notification to dismiss it. Make sure the terminal prints Shell Lab 0.1.0-dev15.
+The eight switches open previews. You can also use PWR on the bar. The launcher opens either internal utility or logs a simulated external choice. Wallpaper thumbnails come from bundled samples and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. Click the single notification to dismiss it. Make sure the terminal prints Shell Lab 0.1.0-dev16b.
 
 ### Preview checks
 
@@ -226,8 +224,8 @@ The hover and selected colors default to secondary and accent. Global keys inclu
 
 | File in config/ | Main controls |
 |---|---|
-| theme.toml | Palette selection, shared typography, colors, animation and frame defaults |
-| themes/*.toml | Named color sets |
+| theme.toml | Active working copy including colors, typography, animation and frame defaults |
+| themes/*.toml | Complete reusable presets |
 | bar.toml | Reorder or remove unique modules. Space absorbs slack. Height up to 100, margin 0–100. gap, workspace_gap, workspace_padding, module_padding and edge_padding accept 0–60. reserve_space defaults to true in the shipped file. Two reserving bars can stack. |
 | launcher.toml | Rows 1–6, search_height 24–120, item dimensions for rows, minimum 240×32. [icons] enabled and size 12–96, capped to fit |
 | wallpaper.toml | Columns 1–8 and rows 1–6, item dimensions for thumbnails, minimum 80×48 |

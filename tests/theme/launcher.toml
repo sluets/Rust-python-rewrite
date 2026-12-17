@@ -1,0 +1,40 @@
+# Logical pixels. See README.md for placement and sizing.
+width = 460
+height = 400
+position = "window"
+margin = 20
+padding = 18
+gap = 6
+title = false
+show_close = false
+item_width = 424
+item_height = 46
+rows = 6
+search_height = 48
+
+[style]
+# Inherit theme.toml. Uncomment individual overrides to test.
+# font = "JetBrains Mono"
+# size = 17
+# background = "#282828ef"
+# panel = "#3c3836"
+# foreground = "#fbf1c7"
+# accent = "#fabd2f"
+# secondary = "#83a598"
+# hover = "#8ec07c"
+# selected = "#fe8019"
+# border = 2
+# radius = 10
+
+# Optional outer frame overrides. Omitted fields inherit theme.toml.
+# For compositor-only borders set border = 0 inside the existing style table.
+# [border_gradient]
+# enabled = true
+# start = "#fabd2f"
+# end = "#83a598"
+# angle = 45
+
+# Sample vector icons. Disable to restore colored letter tiles.
+[icons]
+enabled = true
+size = 36 # 12–96 logical pixels, capped to fit the row

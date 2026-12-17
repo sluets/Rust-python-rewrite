@@ -1,0 +1,42 @@
+# Self-contained Shell Lab theme. The name records the source only.
+theme = "ayu-mirage"
+
+[colors]
+bg0 = "#1f2430"
+bg1 = "#242936"
+bg2 = "#323844"
+fg0 = "#cccac2"
+yellow = "#ffd173"
+blue = "#73d0ff"
+aqua = "#95e6cb"
+red = "#f28779"
+green = "#d5ff80"
+orange = "#ffad66"
+purple = "#d4bfff"
+gray = "#707a8c"
+
+[style]
+# Shared frame opacity. Remove to use alpha from the background color.
+background_opacity = 0.95
+background = "$bg0"
+panel = "$bg1"
+foreground = "$fg0"
+accent = "$orange"
+secondary = "$blue"
+font = "JetBrains Mono"
+size = 17
+radius = 10
+# Optional outer frame and image overrides, 0 to 64 logical pixels.
+# radius_top_left = 0
+# radius_top_right = 24
+# radius_bottom_right = 0
+# radius_bottom_left = 24
+border = 2
+animation_ms = 180
+
+# All outer frames. 0 runs left to right, 90 top to bottom.
+[border_gradient]
+enabled = true
+start = "$orange"
+end = "$blue"
+angle = 0

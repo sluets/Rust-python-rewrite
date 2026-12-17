@@ -1,0 +1,42 @@
+# Self-contained Shell Lab theme. The name records the source only.
+theme = "oxocarbon-dark"
+
+[colors]
+bg0 = "#161616"
+bg1 = "#262626"
+bg2 = "#393939"
+fg0 = "#f2f4f8"
+yellow = "#ff6f00"
+blue = "#33b1ff"
+aqua = "#3ddbd9"
+red = "#ee5396"
+green = "#42be65"
+orange = "#ff7eb6"
+purple = "#be95ff"
+gray = "#dde1e6"
+
+[style]
+# Shared frame opacity. Remove to use alpha from the background color.
+background_opacity = 0.95
+background = "$bg0"
+panel = "$bg1"
+foreground = "$fg0"
+accent = "$blue"
+secondary = "$purple"
+font = "JetBrains Mono"
+size = 17
+radius = 10
+# Optional outer frame and image overrides, 0 to 64 logical pixels.
+# radius_top_left = 0
+# radius_top_right = 24
+# radius_bottom_right = 0
+# radius_bottom_left = 24
+border = 2
+animation_ms = 180
+
+# All outer frames. 0 runs left to right, 90 top to bottom.
+[border_gradient]
+enabled = true
+start = "$blue"
+end = "$purple"
+angle = 0

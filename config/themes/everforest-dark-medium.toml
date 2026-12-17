@@ -1,0 +1,42 @@
+# Self-contained Shell Lab theme. The name records the source only.
+theme = "everforest-dark-medium"
+
+[colors]
+bg0 = "#2d353b"
+bg1 = "#343f44"
+bg2 = "#3d484d"
+fg0 = "#d3c6aa"
+yellow = "#dbbc7f"
+blue = "#7fbbb3"
+aqua = "#83c092"
+red = "#e67e80"
+green = "#a7c080"
+orange = "#e69875"
+purple = "#d699b6"
+gray = "#7a8478"
+
+[style]
+# Shared frame opacity. Remove to use alpha from the background color.
+background_opacity = 0.95
+background = "$bg0"
+panel = "$bg1"
+foreground = "$fg0"
+accent = "$green"
+secondary = "$aqua"
+font = "JetBrains Mono"
+size = 17
+radius = 10
+# Optional outer frame and image overrides, 0 to 64 logical pixels.
+# radius_top_left = 0
+# radius_top_right = 24
+# radius_bottom_right = 0
+# radius_bottom_left = 24
+border = 2
+animation_ms = 180
+
+# All outer frames. 0 runs left to right, 90 top to bottom.
+[border_gradient]
+enabled = true
+start = "$green"
+end = "$aqua"
+angle = 0
