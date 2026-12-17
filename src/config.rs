@@ -1,4 +1,6 @@
 #![forbid(unsafe_code)]
+mod palette;
+use palette::Palette;
 use serde::Deserialize;
 use std::fs;
 pub type Color = [f32; 4];
@@ -98,6 +100,9 @@ pub struct Bar {
     #[serde(default)]
     pub widths: std::collections::HashMap<Module, u32>,
     #[serde(default)]
+    pub max_title_chars: u32,
+    pub tray: Option<TrayStyle>,
+    #[serde(default)]
     pub brackets: Brackets,
     #[serde(default)]
     pub hover: BarHover,
@@ -165,6 +170,28 @@ pub enum Position {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct TrayStyle {
+    pub icon_size: u32,
+    #[serde(default)]
+    pub icon_padding: u32,
+    #[serde(default)]
+    pub gap: u32,
+}
+impl TrayStyle {
+    fn invalid(&self) -> bool {
+        !(1..=128).contains(&self.icon_size) || self.icon_padding > 64 || self.gap > 128
+    }
+    // Scale the whole group together when constrained by height or width.
+    pub fn metrics(&self, count: usize, w: f32, h: f32) -> (f32, f32, f32) {
+        let side = self.icon_size as f32 + 2. * self.icon_padding as f32;
+        let step = side + self.gap as f32;
+        let width = side + count.saturating_sub(1) as f32 * step;
+        let scale = (h.max(0.) / side).min(w.max(0.) / width).min(1.);
+        (side * scale, step * scale, self.icon_size as f32 * scale)
+    }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Icons {
     pub size: Option<u32>,
     pub enabled: Option<bool>,
@@ -176,6 +203,7 @@ pub struct Layout {
     pub window_title: Option<String>,
     pub namespace: Option<String>,
     pub icons: Option<Icons>,
+    pub tray: Option<TrayStyle>,
     pub width: u32,
     pub height: u32,
     pub padding: u32,
@@ -218,6 +246,12 @@ impl Layout {
             3..=9 => true,
             _ => matches!(self.switch_height, Some(32..=130)) && self.position == Position::Window,
         };
+        if self.tray.as_ref().is_some_and(|v| i != 6 || v.invalid()) {
+            return Err(
+                "tray settings require tray.toml, icon_size 1–128, icon_padding 0–64 and gap 0–128"
+                    .into(),
+            );
+        }
         if self
             .icons
             .as_ref()
@@ -261,7 +295,16 @@ pub struct Config {
 }
 fn resolve(mut base: toml::Table, overrides: toml::Table) -> Result<Theme, String> {
     base.extend(overrides);
-    let t: Theme = base
+    let opacity = base
+        .remove("background_opacity")
+        .map(|v| {
+            v.as_float()
+                .or_else(|| v.as_integer().map(|n| n as f64))
+                .filter(|n| (0.0..=1.0).contains(n))
+                .ok_or("background_opacity must be 0 to 1")
+        })
+        .transpose()?;
+    let mut t: Theme = base
         .try_into()
         .map_err(|e: toml::de::Error| e.to_string())?;
     if !(10..=32).contains(&t.size)
@@ -273,12 +316,19 @@ fn resolve(mut base: toml::Table, overrides: toml::Table) -> Result<Theme, Strin
     {
         return Err("invalid font, size, radius, border or animation duration".into());
     }
+    if let Some(alpha) = opacity {
+        t.background[3] = (alpha * 255.).round() as f32 / 255.;
+    }
     Ok(t)
 }
 fn table(source: &str) -> Result<toml::Table, String> {
     toml::from_str(source).map_err(|e| e.to_string())
 }
-fn split(source: &str, base: &toml::Table) -> Result<(toml::Table, Theme), String> {
+fn split(
+    source: &str,
+    base: &toml::Table,
+    palette: &Palette,
+) -> Result<(toml::Table, Theme), String> {
     let mut data = table(source)?;
     let mut overrides = match data.remove("style") {
         None => toml::Table::new(),
@@ -293,6 +343,8 @@ fn split(source: &str, base: &toml::Table) -> Result<(toml::Table, Theme), Strin
     {
         return Err("define border_gradient only once".into());
     }
+    palette.style(&mut overrides)?;
+    palette.bar(&mut data)?;
     if let (Some(toml::Value::Table(shared)), Some(toml::Value::Table(local))) = (
         base.get("border_gradient"),
         overrides.get_mut("border_gradient"),
@@ -301,7 +353,16 @@ fn split(source: &str, base: &toml::Table) -> Result<(toml::Table, Theme), Strin
             local.entry(key.clone()).or_insert_with(|| value.clone());
         }
     }
-    Ok((data, resolve(base.clone(), overrides)?))
+    let mut shared = base.clone();
+    // Preserve explicit local RGBA from older per-window settings.
+    if overrides
+        .get("background")
+        .and_then(toml::Value::as_str)
+        .is_some_and(|v| v.trim_start_matches('#').len() == 8)
+    {
+        shared.remove("background_opacity");
+    }
+    Ok((data, resolve(shared, overrides)?))
 }
 impl Config {
     #[cfg(test)]
@@ -319,19 +380,36 @@ impl Config {
     }
     // Build all views before replacing any live state.
     pub(crate) fn load(read: impl Fn(&str) -> Result<String, String>) -> Result<Self, String> {
-        let base = table(&read("theme")?).map_err(|e| format!("theme.toml {e}"))?;
+        let mut base = table(&read("theme")?).map_err(|e| format!("theme.toml {e}"))?;
+        let palette = Palette::load(&mut base, &read)?;
+        if let Some(style) = base.remove("style") {
+            let toml::Value::Table(style) = style else {
+                return Err("theme.toml expected [style]".into());
+            };
+            for (key, value) in style {
+                if base.insert(key.clone(), value).is_some() {
+                    return Err(format!("theme.toml duplicate {key} in [style]"));
+                }
+            }
+        }
+        palette
+            .style(&mut base)
+            .map_err(|e| format!("theme.toml {e}"))?;
         resolve(base.clone(), toml::Table::new()).map_err(|e| format!("theme.toml {e}"))?;
-        let (data, theme) = split(&read("bar")?, &base).map_err(|e| format!("bar.toml {e}"))?;
+        let (data, theme) =
+            split(&read("bar")?, &base, &palette).map_err(|e| format!("bar.toml {e}"))?;
         let bar: Bar = data.try_into().map_err(|e| format!("bar.toml {e}"))?;
         let mut views = Vec::new();
         for (i, name) in FILES.iter().enumerate() {
             let error = |e: String| format!("{name}.toml {e}");
-            let (data, style) = split(&read(name)?, &base).map_err(error)?;
+            let (data, style) = split(&read(name)?, &base, &palette).map_err(error)?;
             let layout: Layout = data.try_into().map_err(|e| error(format!("{e}")))?;
             layout.validate(i).map_err(error)?;
             views.push((layout, style));
         }
-        if !identifier(&bar.namespace)
+        if bar.max_title_chars > 4096
+            || bar.tray.as_ref().is_some_and(TrayStyle::invalid)
+            || !identifier(&bar.namespace)
             || !(theme.size + 8..=100).contains(&bar.height)
             || !(0..=100).contains(&bar.margin)
             || [

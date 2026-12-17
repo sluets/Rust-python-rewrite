@@ -1,5 +1,22 @@
 # Verification ledger
 
+## Dev14 · 16 December 2026
+
+The bar now uses the current mock artist and title. Automatic sizing uses available space and preserves the click target across pause. The media popup wraps measured titles to a second line when possible. The bar and tray popup each have independent icon size, padding and gap controls. Dev13 themes were reported working.
+
+Locked release tests, formatting, strict Clippy, all-target checks, config validation and the offscreen Mesa GLES render passed. Live Intel and AMD testing remains open.
+
+- [ ] Run ./run.sh --demo --scenario long-text on both systems. Check the complete title, pause twice near its right edge and try a running timer.
+- [ ] Edit max_title_chars and the media width limit while playing. Check both outputs.
+- [ ] Change each tray independently and verify the menu still opens at its icon in the crowded scenario.
+
+## Dev13 · 16 December 2026
+
+Added named shared color palettes, per-app overrides, separate background opacity, gradient and bar interaction colors, and file watching for config/themes. Existing literal colors remain supported. The default remains Gruvbox.
+
+The locked release build, formatting, strict Clippy, all-target checks, 71 unit tests and separate offscreen Mesa GLES test passed. The test run captured Power, Media and the hovered bar in all four palettes. Default renders for those three views matched dev12 pixel for pixel. A temporary config passed with each shipped selector, a new custom file, a local override and the complete dev12 config. Missing files, malformed colors and missing references were rejected. Direct writes and atomic rename events passed inotify tests. Live Hyprland testing is pending.
+
+
 ## Dev12 · 16 December 2026
 
 The timer module displays the active countdown, running stopwatch and armed local alarm together. Click the large display on any tab for direct entry. Countdown presets and adjustment buttons remain. The one-shot alarm uses a real local deadline and a shell notification. It is visual only, cannot wake a machine and ends with the session. Calculator behavior is unchanged.

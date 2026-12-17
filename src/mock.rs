@@ -160,12 +160,6 @@ impl MockProvider {
             Track(step) => {
                 state.track = (state.track as i32 + step).rem_euclid(3) as usize;
                 state.seconds = 0;
-                state.media[0] = [
-                    "II  NoMeansNo - Rags",
-                    "II  The Very Long…",
-                    "II  Unknown track",
-                ][state.track]
-                    .into();
             }
             Seek(n) => state.seconds = n.min(180),
             Level(n) => {
@@ -386,7 +380,6 @@ impl Default for Snapshot {
             .map(|(a, b)| (a.into(), b.into()))
             .into(),
             notification: ("NoMeansNo – Rags".into(), "Tauon  /  Now playing".into()),
-            media: ["II  NoMeansNo - Rags".into(), ">  Paused".into()],
             clock: ["12/16/2026  4:20 PM".into(), "4:20 PM".into()],
             volume: "64%".into(),
             workspace: 2,
@@ -640,7 +633,6 @@ impl MockProvider {
             "empty" => {
                 s.empty = true;
                 s.playing = false;
-                s.media = ["No media".into(), "No media".into()];
                 s.cards = [false; 3];
                 s.card_motion = [Transition::fixed(0.); 3];
                 s.apps.clear();

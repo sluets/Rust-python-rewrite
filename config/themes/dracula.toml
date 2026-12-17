@@ -1,0 +1,13 @@
+[colors]
+bg0 = "#282a36"
+bg1 = "#44475a"
+bg2 = "#56596c"
+fg0 = "#f8f8f2"
+yellow = "#f1fa8c"
+blue = "#bd93f9"
+aqua = "#8be9fd"
+red = "#ff5555"
+green = "#50fa7b"
+orange = "#ffb86c"
+purple = "#ff79c6"
+gray = "#b7b8cd"

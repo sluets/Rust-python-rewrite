@@ -166,23 +166,22 @@ impl Panel<'_> {
             artist
         };
         self.image(self.rect(0., 0., d, d), path.into());
-        let title = if title.chars().count() > 23 {
-            format!("{}…", title.chars().take(22).collect::<String>())
-        } else {
-            title.to_owned()
-        };
-        self.label(
+        let size = t.size as f32 * self.canvas.scale;
+        self.scene.paint.push(Paint::Track(
             self.rect(d + 8., 0., w - d - 8., d * 0.56),
-            &title,
-            1.08,
+            title.into(),
+            size * 1.08,
             t.foreground,
-        );
-        self.label(
-            self.rect(d + 8., d * 0.50, w - d - 8., d * 0.42),
-            artist,
-            0.91,
+            true,
+        ));
+        self.scene.paint.push(Paint::Track(
+            self.rect(d + 8., d * 0.56, w - d - 8., d * 0.38),
+            artist.into(),
+            size * 0.91,
             t.secondary,
-        );
+            false,
+        ));
+
         let y = h * 0.51;
         self.label(
             self.rect(0., y, 48., h * 0.2),
@@ -219,16 +218,20 @@ impl Panel<'_> {
             );
         }
     }
-    fn tray(&mut self, m: &Snapshot) {
+    fn tray(&mut self, m: &Snapshot, style: Option<&TrayStyle>) {
         let (w, h) = (self.width, self.height);
         let t = self.theme;
         if m.menu.is_some() {
             self.scene.hits.push((self.bounds, Action::Menu(None)));
         }
         let cw = w / m.tray.len().max(1) as f32;
+        let auto = (h * 0.23).min((cw - 10.).max(0.));
+        let (side, step, size) = style.map_or((auto, cw, auto * 0.64), |v| {
+            v.metrics(m.tray.len(), w, h * 0.23)
+        });
+        let center = |i: usize| w / 2. + (i as f32 + 0.5 - m.tray.len() as f32 / 2.) * step;
         for (i, (_, icon)) in m.tray.iter().enumerate() {
-            let x = (i as f32 + 0.5) * cw;
-            let side = (h * 0.23).min(cw - 10.);
+            let x = center(i);
             self.button(
                 self.rect(x - side / 2., 0., side, side),
                 Action::Menu(if m.menu == Some(i) { None } else { Some(i) }),
@@ -236,13 +239,13 @@ impl Panel<'_> {
                 m.menu == Some(i),
             );
             self.image(
-                self.rect(x - side * 0.32, side * 0.18, side * 0.64, side * 0.64),
+                self.rect(x - size / 2., (side - size) / 2., size, size),
                 format!("assets/icons/{icon}.svg"),
             );
         }
         if let Some(i) = m.menu {
             let menu_w = 158.;
-            let x = crate::layout::popup_left((i as f32 + 0.5) * cw, menu_w, w);
+            let x = crate::layout::popup_left(center(i), menu_w, w);
             if m.highlighted.is_some() && matches!(self.pointer.hover, Some(Action::Command(_))) {
                 self.pointer.hover = None;
             }
@@ -386,7 +389,7 @@ impl View<'_> {
         match i {
             4 => p.calendar(self.model),
             5 => p.media(self.model),
-            6 => p.tray(self.model),
+            6 => p.tray(self.model, l.tray.as_ref()),
             7 => p.burst(self.model, l.gap as f32),
             8 => p.calculator(self.model, l.gap as f32),
             9 => p.time_tools(self.model, l.gap as f32),
@@ -449,7 +452,7 @@ fn absent_metadata_has_readable_fallbacks() {
             scene
                 .paint
                 .iter()
-                .any(|p| matches!(p,Paint::Label(_,s,_,_) if s==expected))
+                .any(|p| matches!(p,Paint::Label(_,s,_,_)|Paint::Track(_,s,_,_,_) if s==expected))
         );
     }
 }

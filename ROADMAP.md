@@ -12,6 +12,8 @@
 - [x] Dev10 — independent corners, nested clipping, bar limits and keyboard focus.
 - [x] Dev11 — Calculator and Timer via Launcher. Alarm preview only.
 - [x] Dev12 — typed time entry, simultaneous statuses and a session-local alarm.
+- [x] Dev13 — named palettes, scoped overrides and independent alpha.
+- [x] Dev14 — measured song titles and tray geometry.
 - [ ] Rev 0.1 — verify both hardware targets. Follow [the living checklist](REV_0.1_CHECKLIST.md) for detailed status and RC1 preparation.
 - [ ] After GUI approval — begin native Hyprland IPC, shared monitor, workspace and window state, move/focus behavior and real bar and clock services. Rev 0.2 is a proposed label.
 - [ ] Integrate media, notifications, tray, launcher parity, wallpaper, power and confirmed utilities separately. Retain mock mode.

@@ -114,6 +114,23 @@ impl<T> Line<T> {
             value: child,
         });
     }
+    /// Give back excess width before compressing adjacent controls.
+    pub fn shrink_first(&mut self, space: f32, floor: f32, matches: impl Fn(&T) -> bool) {
+        if self.total <= space {
+            return;
+        }
+        if let Some(child) = self.items.iter_mut().find(|c| matches(&c.value))
+            && let Some(width) = &mut child.preferred
+        {
+            let reduction = self.total - space;
+            // When even the compact row cannot fit, retain proportional compression.
+            if *width - reduction < child.min.max(floor) {
+                return;
+            }
+            *width -= reduction;
+            self.total -= reduction;
+        }
+    }
     pub fn layout(mut self, axis: Axis, area: Rect) -> impl Iterator<Item = (Rect, T)> {
         let (mut at, space) = match axis {
             Axis::Row => (area.0, area.2),
@@ -220,6 +237,18 @@ impl Canvas {
         )
     }
 }
+pub fn ellipsize(text: &str, width: f32, mut measure: impl FnMut(&str) -> f32) -> String {
+    if measure(text) <= width {
+        return text.into();
+    }
+    if measure("…") > width {
+        return String::new();
+    }
+    let ends: Vec<_> = text.char_indices().map(|(i, _)| i).collect();
+    let n = ends.partition_point(|&end| measure(&format!("{}…", &text[..end])) <= width);
+    format!("{}…", text[..ends[n.saturating_sub(1)]].trim_end())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

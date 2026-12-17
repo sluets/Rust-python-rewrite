@@ -10,18 +10,25 @@ module_padding = 0
 edge_padding = 10
 # Set false to preserve dev1's overlay behavior.
 reserve_space = true
+# Title only, excluding artist. 0 uses all available space.
+max_title_chars = 0
+
+[tray]
+icon_size = 22
+icon_padding = 4 # each side of each icon
+gap = 0 # extra space between padded icons
 
 [style]
 # size = 17
-# hover = "#8ec07c"
-# selected = "#fe8019"
+# hover = "$aqua"
+# selected = "$orange"
 
 # Total clickable width in logical pixels. 0 measures the label and brackets.
 # Fixed widths include padding. Try network = 46 for a tighter WiFi button.
 # Optional [minimum, maximum] widths in logical pixels.
 # [limits]
 # network = [48, 72]
-# media = [170, 260]
+# media = [100, 850]
 
 [widths]
 workspaces = 0 # per workspace
@@ -37,20 +44,20 @@ enabled = true
 font = "DejaVu Sans" # omit to inherit the bar font
 size = 19            # omit for bar size + 2
 bold = true
-# color = "#fabd2f"  # active state, defaults to selected
+# color = "$yellow"  # active state, defaults to selected
 
 # All buttons, including workspaces. Colors allow an optional alpha byte.
 [hover]
-background = "#3c3836"
-text = "#8ec07c"
-brackets = "#fabd2f"
-# border = "#83a598" # one pixel when set
-# pressed = "#83a598" # top of pressed gradient
+background = "$bg1"
+text = "$aqua"
+brackets = "$yellow"
+# border = "$blue" # one pixel when set
+# pressed = "$blue" # top of pressed gradient
 
 # Optional outer frame overrides. Omitted fields inherit theme.toml.
 # For compositor-only borders set border = 0 inside the existing style table.
 # [border_gradient]
 # enabled = true
-# start = "#fabd2f"
-# end = "#83a598"
+# start = "$yellow"
+# end = "$blue"
 # angle = 45

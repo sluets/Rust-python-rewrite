@@ -33,6 +33,7 @@ impl DebugOptions {
                     | Paint::GradientFrame(r, ..)
                     | Paint::StyledLabel(r, ..)
                     | Paint::Box(r, ..)
+                    | Paint::Track(r, ..)
                     | Paint::Label(r, ..) => *r,
                 };
                 s.paint.push(outline(r, [0.2, 0.85, 1., 0.72]));

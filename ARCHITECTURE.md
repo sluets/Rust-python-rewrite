@@ -1,6 +1,10 @@
 # Active architecture — Rev 0.1
 
-## Implemented through dev12
+## Implemented through dev14
+
+Media views share track metadata. Bar sizing measures both states and the popup wraps with the renderer’s font metrics. TrayStyle computes padded icon geometry for both views.
+
+The selector in theme.toml loads one config/themes file. src/config/palette.rs resolves references only in color fields while constructing a candidate Config. The rendering path still receives numeric colors. The same inotify descriptor watches the config and themes directories. No new dependency or rendering pass is required.
 
 | Boundary | Ownership |
 |---|---|

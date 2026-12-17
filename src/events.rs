@@ -7,6 +7,7 @@ use std::{
 };
 use wayland_client::Connection;
 pub struct Watch {
+    palettes: std::ffi::CString,
     alarm: Option<(i64, File)>,
     file: File,
     deadline: Option<Instant>,
@@ -16,6 +17,9 @@ impl Watch {
         Self::directory(c"config")
     }
     fn directory(path: &std::ffi::CStr) -> io::Result<Self> {
+        let mut nested = path.to_bytes().to_vec();
+        nested.extend_from_slice(b"/themes");
+        let palettes = std::ffi::CString::new(nested).expect("CStr contains no interior nul");
         unsafe {
             let fd = libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC);
             if fd < 0 {
@@ -25,17 +29,47 @@ impl Watch {
             if libc::inotify_add_watch(
                 fd,
                 path.as_ptr(),
-                libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO | libc::IN_DELETE,
+                libc::IN_CLOSE_WRITE
+                    | libc::IN_MOVED_TO
+                    | libc::IN_MOVED_FROM
+                    | libc::IN_CREATE
+                    | libc::IN_DELETE,
             ) < 0
             {
                 return Err(io::Error::last_os_error());
             }
-            Ok(Self {
+            let watch = Self {
+                palettes,
                 alarm: None,
                 file,
                 deadline: None,
-            })
+            };
+            watch.watch_palettes()?;
+            Ok(watch)
         }
+    }
+    // inotify watches are not recursive. Re-register after directory swaps.
+    // Re-adding the same directory updates its mask without duplicating it.
+    fn watch_palettes(&self) -> io::Result<()> {
+        // SAFETY: both the file and the NUL-terminated pathname outlive the call.
+        let wd = unsafe {
+            libc::inotify_add_watch(
+                self.file.as_raw_fd(),
+                self.palettes.as_ptr(),
+                libc::IN_ONLYDIR
+                    | libc::IN_CLOSE_WRITE
+                    | libc::IN_MOVED_TO
+                    | libc::IN_MOVED_FROM
+                    | libc::IN_DELETE,
+            )
+        };
+        if wd < 0 {
+            let e = io::Error::last_os_error();
+            if e.kind() != io::ErrorKind::NotFound {
+                return Err(e);
+            }
+        }
+        Ok(())
     }
     pub fn wait(
         &mut self,
@@ -117,6 +151,9 @@ impl Watch {
                 if n == 0 {
                     break;
                 }
+            }
+            if let Err(err) = self.watch_palettes() {
+                eprintln!("Palette watch: {err}");
             }
             self.deadline = Some(Instant::now() + Duration::from_millis(120));
         }
@@ -207,4 +244,27 @@ fn local_alarm_deadline_and_one_shot_fd() {
         fd.read(&mut bytes).unwrap_err().kind(),
         io::ErrorKind::WouldBlock
     );
+}
+
+#[test]
+fn palette_writes_and_renames_wake_the_config_watch() {
+    use std::{ffi::CString, fs, os::unix::ffi::OsStrExt};
+    let root = std::env::temp_dir().join(format!("palette-test-{}", std::process::id()));
+    let folder = root.join("themes");
+    fs::create_dir_all(&folder).unwrap();
+    let mut watch = Watch::directory(&CString::new(root.as_os_str().as_bytes()).unwrap()).unwrap();
+    let palette = folder.join("nord.toml");
+    let mut buf = [0; 8192];
+    for replace in [false, true] {
+        if replace {
+            let temp = folder.join("temp");
+            fs::write(&temp, "new").unwrap();
+            fs::rename(temp, &palette).unwrap();
+        } else {
+            fs::write(&palette, "initial").unwrap();
+        }
+        let count = watch.file.read(&mut buf).unwrap();
+        assert!(buf[..count].windows(9).any(|s| s == b"nord.toml"));
+    }
+    fs::remove_dir_all(root).unwrap();
 }

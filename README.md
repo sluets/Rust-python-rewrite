@@ -1,4 +1,4 @@
-# Shell Lab · Rev 0.1-dev12
+# Shell Lab · Rev 0.1-dev14
 
 Native GUI experiment for Arch Linux and Hyprland. The time utilities run locally. The regular bar clock, power and volume are simulated. There are no commands behind the buttons, production sockets, D-Bus services, installation steps or Hyprland edits. You can keep the Python shell running. Two reserving bars can stack.
 
@@ -26,6 +26,39 @@ The playground is a normal xdg toplevel. Hyprland may tile it. Close it with you
 | ./run.sh --demo --allow-software | Explicit software diagnostic, unsuitable for performance measurements |
 
 The scripts resolve their own directory. run.sh builds only if the binary is absent. Re-run build.sh after Rust or GLSL edits. If the extractor strips executable bits, use `chmod +x build.sh run.sh test.sh`. Cargo writes build products under target and uses its normal user cache. Rustup may fetch the pinned toolchain. A first build needs these downloads unless already cached. No vendor tree is included.
+
+## Dev13 · Shared color palettes
+
+Run `./run.sh --demo`, open several previews and change the first setting in **config/theme.toml**. Save the file. Keep the selector above all table headers.
+
+```toml
+theme = "nord"
+```
+
+The shipped choices are `gruvbox` (default), `nord`, `catppuccin` and `dracula`. These are shell adaptations. The power menu renders below follow that order, left to right on each row.
+
+![Four power menu palettes](docs/captures/palettes.png)
+
+### Make your own
+
+From the extracted Rust folder, run `cp config/themes/gruvbox.toml config/themes/mine.toml`. Edit the [colors] table in mine.toml and change the selector to `theme = "mine"`. Keep keys referenced by the shell. Each palette is a single [colors] table. Names and keys use 1–96 ASCII letters, digits, underscores or hyphens. Use quoted RGB or RGBA hex, optionally prefixed with #. Palette values must be literal colors. You can add custom keys if each theme that uses them defines them.
+
+The existing [style] in theme.toml assigns colors to roles. For example, change `accent = "$yellow"` to `accent = "$red"`. The two gradient endpoints have independent assignments. Keep [border_gradient] start and end mapped to the colors you want. Bar [hover] and [brackets] color fields also support references. Icons, wallpapers, album covers and diagnostic outlines retain their own colors.
+
+Each application inherits the resolved defaults. To customize only Power, edit its existing [style] table in config/power.toml.
+
+```toml
+[style]
+accent = "$red"
+background = "$bg1"
+background_opacity = 0.88
+```
+
+Use a literal such as `accent = "#ff6600"` to keep one value fixed across themes. Shared background_opacity (0–1) sets the frame alpha independently of RGB. A local eight-digit background overrides inherited alpha. A local background_opacity takes precedence over both. Remove the shared opacity to use the palette's background alpha directly.
+
+Saving the selector, changing the active palette or atomically replacing a file triggers the existing debounced reload. The whole candidate must validate before any view changes. If a palette, key or color is invalid, read the terminal error, correct it and save again. At startup there is no previous configuration. Use `./run.sh --check-config` to check the selected palette and all 13 main files without a compositor. Inactive palettes are checked when selected.
+
+**Upgrading from dev12.** Keep your previous folder. Start with the shipped config/theme.toml and config/themes. Copy your sizing, fonts and layout settings. For bar hover colors that follow the palette, keep the new [hover] assignments. A complete literal-color dev12 config still works without a selector. A file containing $ references requires a selector. Existing flat theme keys are supported. Define each key only once.
 
 ## Dev12 utilities
 
@@ -73,12 +106,24 @@ Uncomment the example [limits] section in config/bar.toml or add this table once
 ```toml
 [limits]
 network = [48, 72]
-media = [170, 260]
+media = [100, 850]
 ```
 
 The pair is a minimum and maximum in logical pixels, applied after [widths] or auto measurement. The range is 0–3840 with a positive maximum. The flexible space module takes remaining room. Workspace limits apply to each button. On narrow outputs the solver compresses gaps and widths down to the configured minima, then clips excess at the content edge. Choose small minima if the bar needs to fit narrow displays.
 
 Run `./run.sh --demo --debug-input --debug-layout` to check clipped targets, then repeat without overlays. Switch workspaces during playback and burst animation. Pause playback before measuring idle. Whole-window zoom remains optional future work.
+
+## Song titles and tray icons
+
+Run `./run.sh --demo --scenario long-text`. In config/bar.toml, keep `max_title_chars = 0` above all tables to show as much as fits. Set it to 50 to cap just the title at 50 Unicode scalar values, excluding artist and playback marker. The accepted range is 0–4096. The popup uses its own available space and can wrap to two lines.
+
+With `media = 0` in [widths], the button follows the wider playback state. To leave more room in the middle, uncomment [limits] and set `media = [100, 850]` for an 850 logical pixel ceiling. For an exact preferred width across tracks, set media in [widths] instead. A narrow row can still reduce it. Media text ends with an ellipsis when constrained.
+
+Edit the existing [tray] in config/bar.toml for the pair on the bar, or config/tray.toml for the popup. All values use logical pixels. icon_size (1–128) controls the artwork. icon_padding (0–64) adds space on every side of each icon. gap (0–128) adds space between padded slots. The group scales down together to fit. At bar height 38, keep icon_size plus twice icon_padding at or below 30 for exact sizing. Without [tray], older configs use automatic sizing.
+
+![Long title in the bar](docs/captures/gruvbox-long-bar.png)
+
+![Wrapped title in the player](docs/captures/gruvbox-long.png)
 
 ## Playground
 
@@ -114,7 +159,7 @@ An explicit --app restricts which view opens. Scenarios select simulated startup
 
 ### Regression checks
 
-The dev8a laptop retest did not repeat the unresponsive warning. The desktop handled disabling one of two displays without duplicate bars. Repeat both checks on dev12. If a stall returns, capture a short trace with `env SHELL_LAB_TRACE=1 ./run.sh --demo 2>&1 | tee dev12.log`. Try Media playing and paused, with and without Burst. Return to the workspace and verify repaint. Share relevant lines around any warning. See REV_0.1_CHECKLIST.md and FEATURES.md for evidence and outstanding checks.
+The dev8a laptop retest did not repeat the unresponsive warning. The desktop handled disabling one of two displays without duplicate bars. Repeat both checks on dev14. If a stall returns, capture a short trace with `env SHELL_LAB_TRACE=1 ./run.sh --demo 2>&1 | tee dev14.log`. Try Media playing and paused, with and without Burst. Return to the workspace and verify repaint. Share relevant lines around any warning. See REV_0.1_CHECKLIST.md and FEATURES.md for evidence and outstanding checks.
 
 ## Dependencies
 
@@ -124,7 +169,7 @@ Cargo.lock is authoritative. The system backend of wayland-client 0.31.15 suppli
 
 ## Try the GUI
 
-The eight switches open previews. You can also use PWR on the bar. The launcher opens either internal utility or logs a simulated external choice. Wallpaper thumbnails come from bundled samples and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. Click the single notification to dismiss it. Make sure the terminal prints Shell Lab 0.1.0-dev12.
+The eight switches open previews. You can also use PWR on the bar. The launcher opens either internal utility or logs a simulated external choice. Wallpaper thumbnails come from bundled samples and no power action executes. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. Click the single notification to dismiss it. Make sure the terminal prints Shell Lab 0.1.0-dev14.
 
 ### Preview checks
 
@@ -163,9 +208,9 @@ Run `./run.sh --app launcher` for a single test, or use the Launcher switch in t
 
 ## Live configuration
 
-Start with this revision’s config folder. Keep your original copies. Keep the new clock, media, tray and burst files. When carrying forward bar.toml add "tray" to modules if desired. Use the new power and playground heights to fit the extra rows. Run `./run.sh --check-config` to validate all eleven without a Wayland connection. During use, saving a file or renaming one into config triggers a 120 ms debounce. The entire candidate must validate. Errors go to stderr, leaving the previous UI and mock state intact. Keep the directory itself in place.
+Start with this revision’s config folder. Keep your original copies. Keep the new clock, media, tray and burst files. When carrying forward bar.toml add "tray" to modules if desired. Use the new power and playground heights to fit the extra rows. Run `./run.sh --check-config` to validate the 13 main files and active palette without a Wayland connection. During use, saving a file or renaming one into config triggers a 120 ms debounce. The entire candidate must validate. Errors go to stderr, leaving the previous UI and mock state intact. Keep the directory itself in place.
 
-Edit the existing keys above [style]. Every [style] section can override individual theme.toml keys. Remove or comment out an override to restore inheritance. Colors use quoted RRGGBB or RRGGBBAA, alpha last. For example, try these lines in the existing launcher [style] section.
+Edit layout keys above [style] in per-app files. Every [style] section can override individual theme.toml keys. Remove or comment out an override to restore inheritance. Colors use quoted RRGGBB or RRGGBBAA, alpha last. For example, try these lines in the existing launcher [style] section.
 
 ```toml
 background = "#282828e0"
@@ -179,7 +224,8 @@ The hover and selected colors default to secondary and accent. Global keys inclu
 
 | File in config/ | Main controls |
 |---|---|
-| theme.toml | Shared typography, colors, animation and frame defaults |
+| theme.toml | Palette selection, shared typography, colors, animation and frame defaults |
+| themes/*.toml | Named color sets |
 | bar.toml | Reorder or remove unique modules. Space absorbs slack. Height up to 100, margin 0–100. gap, workspace_gap, workspace_padding, module_padding and edge_padding accept 0–60. reserve_space defaults to true in the shipped file. Two reserving bars can stack. |
 | launcher.toml | Rows 1–6, search_height 24–120, item dimensions for rows, minimum 240×32. [icons] enabled and size 12–96, capped to fit |
 | wallpaper.toml | Columns 1–8 and rows 1–6, item dimensions for thumbnails, minimum 80×48 |
@@ -207,7 +253,7 @@ When upgrading from dev4b, move your [border_gradient] table from bar.toml to th
 Edit config/bar.toml and save to reload. Keep gap and padding above all tables. Existing dev3a files work. Copy the desired tables from the shipped file to expose the controls.
 
 - **[border_gradient]** controls the outer frame. Set enabled = true with start and end colors in #RRGGBB or #RRGGBBAA form. The optional angle is an integer in degrees clockwise from left to right. Use 0 for horizontal, 90 for top to bottom and 180 to reverse horizontal. The gradient follows the physical angle, so on a wide thin bar use angles close to 90 for a strong vertical change. Set enabled = false for a solid accent border. The existing border thickness and radius still apply. A thickness of zero hides the frame.
-- **[widths]** accepts workspaces (each number), media, tray, network, bluetooth, volume, clock and power. Zero or omitted uses Cosmic Text advances plus bracket slots and twice the relevant padding. A value from 1 to 3840 sets the complete button and pointer width in logical pixels. It overrides padding. Narrow targets shrink type to fit, so start near the natural width. If the row exceeds the output, buttons and gaps compress together. The space module takes any slack.
+- **[widths]** accepts workspaces (each number), media, tray, network, bluetooth, volume, clock and power. Zero or omitted uses Cosmic Text advances plus bracket slots and twice the relevant padding. A value from 1 to 3840 sets the complete button and pointer width in logical pixels. It overrides padding. Narrow non-media targets shrink type to fit, so start near the natural width. If the row exceeds the output, buttons and gaps compress together. The space module takes any slack.
 - **[brackets]** accepts enabled, font, size (6–96), bold and active color. Omit font to follow the bar font and size to follow its size plus two. Keep the height large enough for the font. Enabled brackets reserve measured space even at rest to avoid jitter. Disable them for minimum spacing.
 - **[hover]** applies to every bar button. background falls back to panel, text to the style hover color and brackets to hover text. Optional border draws a one-pixel outline. pressed sets the top of the pressed gradient. Use six or eight hex digits. Explicit hover settings override inherited colors.
 - To check media, click near the right edge of the playing title twice without moving. The paused label centers in the same button. Automatic sizing reserves the wider state. Setting media to a positive width locks both to that width.
@@ -235,7 +281,7 @@ Unsafe calls are confined to egl.rs, render.rs, events.rs, keyboard.rs and image
 
 ## Validation and limitations
 
-The locked release built on Debian x86_64 with Rust 1.90.0. ldd confirmed libwayland-client, libwayland-egl and libEGL. 67 unit tests and one explicit offscreen test passed. See FEATURES.md and docs/captures for actual Mesa llvmpipe GLES 3.2 output with fallback fonts. The build environment had no target GPU or live Hyprland session. Unit tests check configuration, hit regions and close actions. Offscreen readback checks both sample changes using deterministic fixtures in tests/defaults. Verify compositor events, redraw, closing, scaling and reservation on Arch.
+The locked release built on Debian x86_64 with Rust 1.90.0. ldd confirmed libwayland-client, libwayland-egl and libEGL. 71 unit tests and one explicit offscreen test passed. See FEATURES.md and docs/captures for actual Mesa llvmpipe GLES 3.2 output with fallback fonts. The build environment had no target GPU or live Hyprland session. Unit tests check configuration, hit regions and close actions. Offscreen readback checks both sample changes using deterministic fixtures in tests/defaults. Verify compositor events, redraw, closing, scaling and reservation on Arch.
 
 1. Start on the Intel laptop first. Confirm Intel graphics in stderr, crisp small text, aligned clicks, idle CPU and smooth radius transitions. Check the display at native scale and your usual fractional setting.
 2. Repeat on the Radeon desktop. Inspect `hyprctl layers` for exactly one hyprshell-bar per enabled monitor. Confirm tiled windows stop below the bar. Toggle reserve_space to compare the work area. Change the module order and height live.

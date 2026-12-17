@@ -14,3 +14,8 @@ namespace = "hyprshell-tray"
 
 [style]
 # size = 17
+
+[tray]
+icon_size = 38
+icon_padding = 10
+gap = 24

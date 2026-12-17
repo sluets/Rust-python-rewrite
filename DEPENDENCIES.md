@@ -1,6 +1,6 @@
 # Dependency and build policy
 
-## Dev12 build
+## Dev14 build
 
 The Rust archive contains the authoritative Cargo.lock and rust-toolchain.toml. Direct versions below come from that lockfile.
 
@@ -21,4 +21,4 @@ The Rust archive contains the authoritative Cargo.lock and rust-toolchain.toml. 
 
 Prefer compiled-in Rust crates, thin standard API bindings and low-level libraries over desktop-specific frameworks. Keep third-party interfaces behind our own abstractions. Cargo.lock committed, build --release --locked; no unattended dependency updates. Preserve source backup via cargo vendor and generated source replacement config; offline build requires vendored sources/caches, toolchain and native libraries. Do not ship bulky vendor tree in every revision unless requested. Review licenses and security fixes deliberately. Cosmic Text is normally compiled into executable and does not require COSMIC; system fonts, Mesa/EGL, Wayland and any dynamically linked native libraries remain runtime dependencies. Verify actual linkage with ldd/readelf.
 
-See [the dev12 build guide](README.md) for setup and commands. Arch prerequisites include base-devel, rustup, pkgconf, wayland, libffi, libglvnd, Mesa, a GLES 3 driver and fonts. The protocol crates provide XML. The shell needs libxkbcommon and the keyboard tests use xkeyboard-config. No new native libraries for images. Use ./build.sh, ./test.sh --offscreen and ./run.sh --demo from the extracted Rust folder. First builds can require downloads. Preserve the Python environment. Arch validation on both machines is pending.
+See [the dev14 build guide](README.md) for setup and commands. Arch prerequisites include base-devel, rustup, pkgconf, wayland, libffi, libglvnd, Mesa, a GLES 3 driver and fonts. The protocol crates provide XML. The shell needs libxkbcommon and the keyboard tests use xkeyboard-config. No new native libraries for images. Use ./build.sh, ./test.sh --offscreen and ./run.sh --demo from the extracted Rust folder. First builds can require downloads. Preserve the Python environment. Arch validation on both machines is pending.

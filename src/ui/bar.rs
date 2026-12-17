@@ -10,6 +10,35 @@ impl View<'_> {
         let b = &self.config.bar;
         let m = self.model;
         let mut s = Scene::frame(w, h, t);
+        let (title, artist, _) = m.tracks[m.track];
+        let media = if m.empty {
+            ["No media".into(), "No media".into()]
+        } else {
+            let title = if title.is_empty() {
+                "Unknown track"
+            } else {
+                title
+            };
+            let title = if b.max_title_chars > 0
+                && let Some((i, _)) = title.char_indices().nth(b.max_title_chars as usize)
+            {
+                format!("{}…", &title[..i])
+            } else {
+                title.into()
+            };
+            let label = if artist.is_empty() {
+                format!("II  {title}")
+            } else {
+                format!("II  {artist} - {title}")
+            };
+            [label, ">  Paused".into()]
+        };
+        let count = m.tray.len().min(2);
+        let auto = (h - 12.).max(0.);
+        let (tile, step, icon) = b
+            .tray
+            .as_ref()
+            .map_or((auto, auto, auto), |v| v.metrics(count, w, h - 8.));
         let mut items = vec![];
         use Module::*;
         for module in &b.modules {
@@ -20,7 +49,7 @@ impl View<'_> {
                     }
                 }
                 Media => items.push((
-                    m.media[usize::from(!m.playing)].clone(),
+                    media[usize::from(!m.playing)].clone(),
                     Some(Action::Media),
                     false,
                 )),
@@ -38,6 +67,7 @@ impl View<'_> {
                         items.push((text, Some(Action::Toggle(9)), m.timer.paused))
                     }
                 }
+                Tray if count == 0 => (),
                 Tray => items.push(("•••".into(), Some(Action::Toggle(6)), m.open[6])),
                 Power => items.push(("PWR".into(), Some(Action::Power), m.open[3])),
             }
@@ -82,14 +112,14 @@ impl View<'_> {
             // Reserve both states before laying out the row, independent of hover.
             let content = match module {
                 Space => 0.,
-                Tray => (h - 12.).max(0.) * 2.,
+                Tray => tile + step * count.saturating_sub(1) as f32,
                 Timer => label_width(if m.timer.duration >= 3600 {
                     "Timer 88:88:88"
                 } else {
                     "Timer 88:88"
                 })
                 .max(label_width(&text)),
-                Media => label_width(&m.media[0]).max(label_width(&m.media[1])),
+                Media => label_width(&media[0]).max(label_width(&media[1])),
                 _ => label_width(&text),
             };
             let sizing = match b.widths.get(&module).copied().unwrap_or(0) {
@@ -109,6 +139,11 @@ impl View<'_> {
             last_workspace = workspace;
         }
         let edge = b.edge_padding as f32;
+        row.shrink_first(
+            w - 2. * edge,
+            label_width(&media[1]) + 2. * (slot + b.module_padding as f32),
+            |v| v.1 == Some(Action::Media),
+        );
         if !b.limits.is_empty() {
             s.begin_clip(Rect(edge, 0., (w - 2. * edge).max(0.), h));
         }
@@ -144,14 +179,21 @@ impl View<'_> {
                     t.foreground
                 };
                 // Keep the complete label and both brackets inside even a narrow override.
+                let content = if a == Action::Media {
+                    content.min((r.2 - 2. * (slot + b.module_padding as f32)).max(0.))
+                } else {
+                    content
+                };
                 let fit = (r.2 / (content + 2. * slot).max(1.)).min(1.);
                 let side = slot * fit;
                 let inner = Rect(r.0 + side, r.1, (r.2 - 2. * side).max(0.), r.3);
                 if a == Action::Toggle(6) {
-                    let d = (inner.2 / 2.).min((inner.3 - 4.).max(0.));
+                    let d = icon * fit;
                     for (i, name) in m.tray.iter().take(2).map(|entry| entry.1).enumerate() {
                         let tile = Rect(
-                            inner.0 + inner.2 / 2. + (i as f32 - 1.) * d,
+                            inner.0
+                                + (inner.2 - content * fit) / 2.
+                                + ((tile - icon) / 2. + i as f32 * step) * fit,
                             inner.1 + (inner.3 - d) / 2.,
                             d,
                             d,
@@ -163,6 +205,9 @@ impl View<'_> {
                             None,
                         ));
                     }
+                } else if a == Action::Media {
+                    let shown = crate::layout::ellipsize(&text, content, &mut label_width);
+                    s.label(inner, &shown, t.size as f32, color);
                 } else {
                     s.label(inner, &text, t.size as f32 * fit, color);
                 }

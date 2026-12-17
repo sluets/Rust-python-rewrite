@@ -1,6 +1,26 @@
 # Rev 0.1 | Living GUI checklist
 
-**Updated 2026-12-16 · Current build 0.1-dev12 · Visual baseline dev4c · Milestone open**
+**Updated 2026-12-16 · Current build 0.1-dev14 · Visual baseline dev4c · Milestone open**
+
+## Dev14 · 16 December 2026
+
+The bar now uses the current mock artist and title. Automatic sizing uses available space and preserves the click target across pause. The media popup wraps measured titles to a second line when possible. The bar and tray popup each have independent icon size, padding and gap controls. Dev13 themes were reported working.
+
+Locked release tests, formatting, strict Clippy, all-target checks, config validation and the offscreen Mesa GLES render passed. Live Intel and AMD testing remains open.
+
+- [ ] Run ./run.sh --demo --scenario long-text on both systems. Check the complete title, pause twice near its right edge and try a running timer.
+- [ ] Edit max_title_chars and the media width limit while playing. Check both outputs.
+- [ ] Change each tray independently and verify the menu still opens at its icon in the crowded scenario.
+
+## Dev13 · 16 December 2026
+
+Added named shared color palettes, per-app overrides, separate background opacity, gradient and bar interaction colors, and file watching for config/themes. Existing literal colors remain supported. The default remains Gruvbox.
+
+The locked release build, formatting, strict Clippy, all-target checks, 71 unit tests and separate offscreen Mesa GLES test passed. The test run captured Power, Media and the hovered bar in all four palettes. Default renders for those three views matched dev12 pixel for pixel. A temporary config passed with each shipped selector, a new custom file, a local override and the complete dev12 config. Missing files, malformed colors and missing references were rejected. Direct writes and atomic rename events passed inotify tests. Live Hyprland testing is pending.
+
+- [x] User reported positive dev12 feedback. No separate matched performance results were provided.
+- [ ] On both systems switch all four themes with multiple views open. Check both bars, gradients, brackets, hover colors, opacity, launcher text and a running timer.
+- [ ] While running, edit the selected palette, try an unknown color, repair it and confirm the last good appearance survives without losing state.
 
 ## Dev12 · 16 December 2026
 
@@ -30,7 +50,7 @@ The native renderer now supports independent corners on frames and images. Neste
 
 The locked Rust 1.90.0 release build, formatting, all-target check, strict Clippy, 58 unit tests, all eleven TOML files and one separate offscreen GLES test passed. Mesa llvmpipe rendered the samples. Pixel assertions cover asymmetric corners, gradient framing and intersecting viewports at 1.5×. The original dev4c target fixture remains unchanged. Software rendering does not establish GPU performance. This host denied Unix domain socket creation, so Wayland and Hyprland checks remain open.
 
-**Next step** — test dev12 on the Intel laptop and AMD desktop before RC1. The earlier measurements below remain historical.
+**Next step** — test dev14 on the Intel laptop and AMD desktop before RC1. The earlier measurements below remain historical.
 
 - [ ] Check Tab and Shift+Tab in Playground, Samples and Power. Confirm the disabled sample is skipped, Enter or Space activates a mock button and moving the pointer returns control.
 - [ ] Open a tray menu by keyboard. Tab through commands, Escape to the icon, then test Left and Right on volume and seek sliders.
@@ -161,7 +181,7 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 - [x] WiFi, BT and volume show transient feedback only. No device toggles, utility launches or application tracking.
 - [x] Tray icon pair opens the simulated tray menu panel.
 - [x] Desktop dev8a dual-monitor test and one-output removal showed no duplicate bars.
-- [ ] Verify reservation in both modes, reconnect, wake and zero-output recovery on dev12.
+- [ ] Verify reservation in both modes, reconnect, wake and zero-output recovery on dev14.
 - [ ] **Decision** — original demo specified no reservation. dev4c ships with reserve_space = true after reports of windows covering the bar. Keep current behavior pending a final choice. Set false when testing alongside a reserving Python bar.
 
 ### Launcher
@@ -212,6 +232,8 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 
 ## 4. Configuration
 
+- [x] Named palettes, shared and per-app references, independent background opacity and nested directory watch.
+
 - [x] Shared theme.toml and calculator, timer, bar, launcher, wallpaper, power, notifications, clock, media, tray, burst and playground TOML files.
 - [x] Live reload, debounced saves and atomic replacement. Invalid candidates retain the last good configuration.
 - [x] Colors and alpha, fonts, dimensions, gaps, padding, margins, radius, borders, gradients, visibility and bar module order.
@@ -230,7 +252,7 @@ Use this checklist for current status, REV_0.1.md for scope, FEATURES.md for evi
 
 | Scenario | Exercise | Status |
 |---|---|---|
-| Normal | Typical desktop with all mock views | Demo, live dev12 pending |
+| Normal | Typical desktop with all mock views | Demo, live dev14 pending |
 | Empty | No apps, notifications or media | empty fixture |
 | Crowded | Excess workspaces and tray icons | crowded fixture, 20 workspaces and 10 tray icons |
 | Long text | Overflow, clipping, truncation and wrapping | long-text fixture. General wrapping open |
@@ -278,6 +300,8 @@ For each run record date, build, host, compositor and driver, outputs, scale, re
 | dev10 (delivered) | Corner radii, viewport clipping, constraints, keyboard focus and disabled controls |
 | dev11 (delivered) | Launcher utilities, countdown status and completion card |
 | dev12 (delivered) | Time entry, simultaneous bar status and local one-shot alarm |
+| dev13 (delivered) | Shared named palettes and opacity |
+| dev14 (delivered) | Adaptive media labels and tray sizing |
 | RC1 | Matched hardware checks, profiling, regression review and documentation |
 | 0.1 | GUI acceptance and archived checklist |
 | 0.2 or later | After approval, start real integration with native Hyprland IPC and workspaces |
@@ -315,3 +339,5 @@ Real Hyprland IPC, workspace and window tracking, D-Bus ownership, MPRIS, notifi
 | 2026-12-16 | dev10 feedback | All-open memory approximately 88 MB. Informal observation. |
 | 2026-12-16 | 0.1-dev11 | Calculator and Timer utility views, bar integration and timer notification. Alarm preview only. |
 | 2026-12-16 | 0.1-dev12 | Local alarm, editable time fields and concurrent bar indicators. Hardware checks pending. |
+| 2026-12-16 | 0.1-dev13 | Shared color palettes, live file watch and compatibility checks. Live visual sign-off pending. |
+| 2026-12-16 | 0.1-dev14 | Measured media titles and configurable tray icons. |

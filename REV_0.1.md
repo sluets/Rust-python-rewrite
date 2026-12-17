@@ -1,5 +1,5 @@
 # Rev 0.1 — GUI proof of concept
-Status — in progress at dev12. See [the living checklist](REV_0.1_CHECKLIST.md) for current evidence and open work. Goal: render all agreed views using the final stack, not a temporary toolkit or screenshot. No real desktop actions or service ownership.
+Status — in progress at dev14. See [the living checklist](REV_0.1_CHECKLIST.md) for current evidence and open work. Goal: render all agreed views using the final stack, not a temporary toolkit or screenshot. No real desktop actions or service ownership.
 
 ## Views
 | View | Simulated content and interaction |
@@ -28,7 +28,7 @@ config/theme.toml, bar.toml, launcher.toml, wallpaper.toml, clock.toml, power.to
 Track individual checks in REV_0.1_CHECKLIST.md. Final acceptance is pending.
 - Build on Arch with locked dependencies and no GUI framework; run from extracted folder without installing shell.
 - Every listed view renders via actual GLES and Cosmic Text, interacts with mock state; verify AMD and Intel hardware paths (no silent software fallback).
-- Live colors, typography, gaps, rounding, dimensions, visibility and module arrangement; invalid file recovery.
+- Live palette selection, shared color references, typography, gaps, rounding, dimensions, visibility and module arrangement; invalid file recovery.
 - Correct alpha, clipping, text readability, input alignment, DPI and output lifecycle; one bar per output, no migration/duplicates, responsive with no outputs.
 - Shared caches, bounded image work, event-driven idle, frame callback pacing, no uncontrolled redraw; record RSS/PSS, CPU/GPU/VRAM, frame time and idle power where available. Compare desktop and laptop under matched workloads; no arbitrary memory target.
 - Preserve Python baseline and startup; demo cannot execute real system actions. Verify closing demo releases surfaces and resources.
