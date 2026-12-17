@@ -1,0 +1,42 @@
+# Self-contained Shell Lab theme. The name records the source only.
+theme = "nightfox"
+
+[colors]
+bg0 = "#192330"
+bg1 = "#212e3f"
+bg2 = "#29394f"
+fg0 = "#cdcecf"
+yellow = "#dbc074"
+blue = "#719cd6"
+aqua = "#63cdcf"
+red = "#c94f6d"
+green = "#81b29a"
+orange = "#f4a261"
+purple = "#9d79d6"
+gray = "#71839b"
+
+[style]
+# Shared frame opacity. Remove to use alpha from the background color.
+background_opacity = 0.95
+background = "$bg0"
+panel = "$bg1"
+foreground = "$fg0"
+accent = "$purple"
+secondary = "$blue"
+font = "JetBrains Mono"
+size = 17
+radius = 10
+# Optional outer frame and image overrides, 0 to 64 logical pixels.
+# radius_top_left = 0
+# radius_top_right = 24
+# radius_bottom_right = 0
+# radius_bottom_left = 24
+border = 2
+animation_ms = 180
+
+# All outer frames. 0 runs left to right, 90 top to bottom.
+[border_gradient]
+enabled = true
+start = "$purple"
+end = "$blue"
+angle = 0

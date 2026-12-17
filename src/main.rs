@@ -1,4 +1,5 @@
 mod config;
+mod editor;
 mod egl;
 mod events;
 mod images;
@@ -141,6 +142,7 @@ struct App {
     focus: Option<Id>,
     keyboard_focus: Option<Id>,
     keyboard: keyboard::Keyboard,
+    editor: Option<editor::ThemeEditor>,
     standalone: Option<usize>,
     suppress_hover: [bool; 2],
     wheel: f64,
@@ -198,7 +200,9 @@ impl App {
                     .expect("xdg-shell required")
                     .get_xdg_surface(&wl, q, id);
             let top = x.get_toplevel(q, id);
-            let (title, key, w, h) = if id == 0 {
+            let (title, key, w, h) = if self.editor.is_some() {
+                ("Theme editor", 10, 880, 668)
+            } else if id == 0 {
                 {
                     let (w, h) = self.config.views[10].0.dimensions();
                     ("Rendering playground", 10, w, h)
@@ -208,8 +212,14 @@ impl App {
                 let (w, h) = self.config.views[i].0.dimensions();
                 (NAMES[i], i, w, h)
             };
-            set_identity(&top, &self.config.views[key].0, key, title);
-            top.set_min_size(160, 80);
+            if self.editor.is_some() {
+                top.set_title(title.into());
+                top.set_app_id("hyprshell.theme".into());
+                top.set_min_size(660, 501);
+            } else {
+                set_identity(&top, &self.config.views[key].0, key, title);
+                top.set_min_size(160, 80);
+            }
             (Role::Lab(x, top), w, h)
         } else {
             let b = g.shell.as_ref().unwrap().get_layer_surface(
@@ -307,6 +317,9 @@ impl App {
             let renderer = self
                 .renderer
                 .get_or_insert_with(|| render::Renderer::new(self.software));
+            if let Some(e) = self.editor.as_mut() {
+                renderer.load_editor_fonts(e);
+            }
             let view = View {
                 config: &self.config,
                 model: self.model.snapshot(),
@@ -316,6 +329,9 @@ impl App {
             let size = (s.width as f32, s.height as f32);
             let surface = surface_kind(id);
             let mut build = |v: View<'_>| {
+                if let Some(editor) = &self.editor {
+                    return editor.scene(size, v.hover, v.pressed, surface.theme(&self.config));
+                }
                 surface.build(&v, size, |text, size, font, bold| {
                     renderer.measure(text, size, font, bold)
                 })
@@ -394,6 +410,12 @@ impl App {
         self.config.views[0].0.rows.unwrap_or(1) as usize
     }
     fn set_keyboard_focus(&mut self, id: Option<Id>) {
+        if id.is_none()
+            && let Some(e) = self.editor.as_mut()
+            && e.in_menu()
+        {
+            e.click(editor::Control::Dismiss);
+        }
         if self.keyboard_focus == Some(PREVIEW + 6)
             && id != self.keyboard_focus
             && self.model.snapshot().menu.is_some()
@@ -434,6 +456,21 @@ impl App {
         let Some(s) = self.surfaces.get_mut(&id) else {
             return;
         };
+        if let Some(editor) = self.editor.as_mut() {
+            if editor.typing() {
+                editor.key(key);
+                s.frames.dirty = true;
+                return;
+            }
+            if key == Key::Escape {
+                self.quit = editor.click(editor::Control::Close);
+                s.frames.dirty = true;
+                return;
+            }
+            if !matches!(key, Key::Tab(_) | Key::Enter | Key::Text(' ')) {
+                return;
+            }
+        }
         if id == PREVIEW + 9 && self.model.snapshot().timer.editor.is_some() {
             s.nav = None;
             self.dispatch(Action::Time(crate::tools::Tool::Type(key)));
@@ -529,6 +566,18 @@ impl App {
         if let Some(s) = self.focus.and_then(|id| self.surfaces.get_mut(&id)) {
             s.frames.dirty |= s.nav.take().is_some();
         }
+        if let Some(e) = self.editor.as_mut()
+            && e.in_menu()
+        {
+            self.wheel += value;
+            let steps = (self.wheel / 10.).trunc();
+            self.wheel -= steps * 10.;
+            e.scroll_menu(steps as isize);
+            if let Some(s) = self.surfaces.get_mut(&0) {
+                s.frames.dirty = true;
+            }
+            return;
+        }
         if self.focus == Some(0) && self.model.snapshot().page == 1 {
             self.wheel += value;
             let steps = (self.wheel / 10.).trunc();
@@ -565,6 +614,15 @@ impl App {
         }
     }
     fn dispatch(&mut self, action: Action) {
+        if let Some(editor) = self.editor.as_mut() {
+            if let Action::Theme(control) = action {
+                self.quit = editor.click(control);
+                if let Some(s) = self.surfaces.get_mut(&0) {
+                    s.frames.dirty = true;
+                }
+            }
+            return;
+        }
         if matches!(action, Action::Menu(None) | Action::Command(_))
             && let Some(icon) = self.model.snapshot().menu
             && self.keyboard_focus == Some(PREVIEW + 6)
@@ -618,6 +676,17 @@ impl App {
         }
     }
     fn reload(&mut self) {
+        // Keep the draft and its original file snapshots intact for conflict detection.
+        if self.editor.is_some() {
+            // Refresh the window frame and controls, but never replace the in-memory draft.
+            if let Ok(c) = Config::read() {
+                self.config = c;
+                if let Some(s) = self.surfaces.get_mut(&0) {
+                    s.frames.dirty = true;
+                }
+            }
+            return;
+        }
         match Config::read() {
             Err(e) => eprintln!("Reload rejected, keeping last configuration. {e}"),
             Ok(c) => {
@@ -719,6 +788,19 @@ impl App {
                 || next != s.hover
                 || (moved && matches!(next, Some(Action::Choose(1, id)) if id != previous));
             s.hover = next;
+            if let (
+                Some(Action::Theme(editor::Control::Channel(i, _))),
+                Some(Action::Theme(editor::Control::Channel(j, _))),
+            ) = (s.pressed, next)
+                && i == j
+                && s.pressed != next
+            {
+                s.pressed = next;
+                if let Some(a) = next {
+                    self.dispatch(a)
+                }
+                return;
+            }
             if matches!(
                 (s.pressed, next),
                 (Some(Action::Level(_)), Some(Action::Level(_)))
@@ -888,7 +970,11 @@ handler!(xdg_toplevel, XdgToplevel, Id, |a, o, e, id, _q| {
         }
         xdg_toplevel::Event::Close => {
             if *id == 0 {
-                a.quit = true
+                if a.editor.is_some() {
+                    a.dispatch(Action::Theme(editor::Control::Close))
+                } else {
+                    a.quit = true
+                }
             } else {
                 a.close_preview(*id)
             }
@@ -1118,6 +1204,12 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
                 if state == wl_pointer::ButtonState::Pressed {
                     s.nav = None;
                     s.hover = s.scene.hit(a.pointer_xy.0, a.pointer_xy.1);
+                    if s.hover.is_none()
+                        && let Some(e) = a.editor.as_mut()
+                        && e.typing()
+                    {
+                        e.click(editor::Control::Dismiss);
+                    }
                     if let Some(id @ (PREVIEW | WALL)) = a.focus
                         && a.suppress_hover[(id - PREVIEW) as usize]
                     {
@@ -1136,6 +1228,7 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
     }
 });
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut theme_editor = false;
     let mut standalone = None;
     let mut log_memory = false;
     let mut debug = diagnostics::DebugOptions::default();
@@ -1145,28 +1238,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--demo" => {
+                theme_editor = false;
                 standalone = None;
                 bars = true;
                 lab = true
             }
-            "--app" => match args.next().as_deref() {
-                Some(name) if FILES[..10].contains(&name) => {
-                    standalone = FILES[..10].iter().position(|v| *v == name);
-                    bars = false;
-                    lab = false;
+            "--app" => {
+                theme_editor = false;
+                match args.next().as_deref() {
+                    Some("theme") => {
+                        theme_editor = true;
+                        standalone = None;
+                        bars = false;
+                        lab = true;
+                    }
+                    Some(name) if FILES[..10].contains(&name) => {
+                        standalone = FILES[..10].iter().position(|v| *v == name);
+                        bars = false;
+                        lab = false;
+                    }
+                    Some("bar") => {
+                        standalone = None;
+                        lab = false;
+                        bars = true
+                    }
+                    Some("playground") => {
+                        standalone = None;
+                        bars = false;
+                        lab = true
+                    }
+                    _ => return Err("unknown app, see --help".into()),
                 }
-                Some("bar") => {
-                    standalone = None;
-                    lab = false;
-                    bars = true
-                }
-                Some("playground") => {
-                    standalone = None;
-                    bars = false;
-                    lab = true
-                }
-                _ => return Err("unknown app, see --help".into()),
-            },
+            }
             "--debug-layout" => debug.layout = true,
             "--debug-input" => debug.input = true,
             "--debug-render" => debug.render = true,
@@ -1180,7 +1283,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             "--help" => {
                 println!(
-                    "shell-lab [--demo | --app bar | --app launcher | --app wallpaper | --app playground | --app clock | --app media | --app tray | --app burst | --app power | --app notifications | --app calculator | --app timer] [--scenario normal|empty|crowded|long-text|burst|wallpaper|animation] [--debug-layout] [--debug-render] [--debug-memory] [--debug-input] [--allow-software] [--check-config]"
+                    "shell-lab [--demo | --app theme | --app bar | --app launcher | --app wallpaper | --app playground | --app clock | --app media | --app tray | --app burst | --app power | --app notifications | --app calculator | --app timer] [--scenario normal|empty|crowded|long-text|burst|wallpaper|animation] [--debug-layout] [--debug-render] [--debug-memory] [--debug-input] [--allow-software] [--check-config]"
                 );
                 return Ok(());
             }
@@ -1197,6 +1300,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let q = queue.handle();
     conn.display().get_registry(&q, ());
     let mut app = App {
+        editor: if theme_editor {
+            Some(editor::ThemeEditor::open(
+                std::path::Path::new("config"),
+                None,
+            )?)
+        } else {
+            None
+        },
         surfaces: HashMap::new(),
         globals: Globals::default(),
         display: egl::Display::new(Some(conn.clone())),

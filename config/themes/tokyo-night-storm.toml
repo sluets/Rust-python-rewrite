@@ -1,0 +1,42 @@
+# Self-contained Shell Lab theme. The name records the source only.
+theme = "tokyo-night-storm"
+
+[colors]
+bg0 = "#24283b"
+bg1 = "#16161e"
+bg2 = "#343a52"
+fg0 = "#a9b1d6"
+yellow = "#0db9d7"
+blue = "#2ac3de"
+aqua = "#b4f9f8"
+red = "#c0caf5"
+green = "#9ece6a"
+orange = "#a9b1d6"
+purple = "#bb9af7"
+gray = "#787c99"
+
+[style]
+# Shared frame opacity. Remove to use alpha from the background color.
+background_opacity = 0.95
+background = "$bg0"
+panel = "$bg1"
+foreground = "$fg0"
+accent = "$purple"
+secondary = "$blue"
+font = "JetBrains Mono"
+size = 17
+radius = 10
+# Optional outer frame and image overrides, 0 to 64 logical pixels.
+# radius_top_left = 0
+# radius_top_right = 24
+# radius_bottom_right = 0
+# radius_bottom_left = 24
+border = 2
+animation_ms = 180
+
+# All outer frames. 0 runs left to right, 90 top to bottom.
+[border_gradient]
+enabled = true
+start = "$purple"
+end = "$blue"
+angle = 0

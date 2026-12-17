@@ -1,0 +1,34 @@
+# Logical pixels. See README.md for placement and sizing.
+width = 356
+height = 118
+position = "top-right"
+margin = 20
+padding = 16
+gap = 10
+title = false
+show_close = false
+item_width = 208
+item_height = 70
+show_art = true
+
+[style]
+# Inherit theme.toml. Uncomment individual overrides to test.
+# font = "JetBrains Mono"
+# size = 17
+# background = "#282828ef"
+# panel = "#3c3836"
+# foreground = "#fbf1c7"
+# accent = "#fabd2f"
+# secondary = "#83a598"
+# hover = "#8ec07c"
+# selected = "#fe8019"
+# border = 2
+# radius = 10
+
+# Optional outer frame overrides. Omitted fields inherit theme.toml.
+# For compositor-only borders set border = 0 inside the existing style table.
+# [border_gradient]
+# enabled = true
+# start = "#fabd2f"
+# end = "#83a598"
+# angle = 45

@@ -22,16 +22,30 @@ impl Palette {
         base: &mut Table,
         read: &impl Fn(&str) -> Result<String, String>,
     ) -> Result<Self, String> {
-        let Some(selector) = base.remove("theme") else {
+        let selector = base.remove("theme");
+        // A complete working copy never follows its provenance label back to a preset.
+        let (path, palette) = if let Some(colors) = base.remove("colors") {
+            let colors = colors
+                .try_into()
+                .map_err(|e| format!("Invalid [colors]: {e}"))?;
+            ("theme.toml".to_owned(), Self { colors })
+        } else if let Some(selector) = selector {
+            let name = selector
+                .as_str()
+                .filter(|s| valid_name(s))
+                .ok_or("Invalid legacy palette name")?;
+            let path = format!("themes/{name}");
+            let text = read(&path)?;
+            let mut legacy: Table = toml::from_str(&text).map_err(|e| format!("{path}: {e}"))?;
+            let colors = legacy
+                .remove("colors")
+                .ok_or("Missing [colors]")?
+                .try_into()
+                .map_err(|e| format!("{path}: {e}"))?;
+            (path, Self { colors })
+        } else {
             return Ok(Self::default());
         };
-        let name = selector
-            .as_str()
-            .filter(|s| valid_name(s))
-            .ok_or("theme.toml needs a palette name using letters, numbers, - or _")?;
-        let path = format!("themes/{name}");
-        let text = read(&path).map_err(|e| format!("{path}.toml: {e}"))?;
-        let palette: Self = toml::from_str(&text).map_err(|e| format!("{path}.toml: {e}"))?;
         if palette.colors.is_empty() {
             return Err(format!("{path}.toml: empty [colors]"));
         }

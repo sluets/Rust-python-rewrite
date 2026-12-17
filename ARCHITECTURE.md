@@ -1,10 +1,10 @@
 # Active architecture — Rev 0.1
 
-## Implemented through dev15
+## Implemented through dev16b
 
 Media views share track metadata. Bar sizing measures both states and the popup wraps with the renderer’s font metrics. TrayStyle computes padded icon geometry for both views.
 
-The selector in theme.toml loads one config/themes file. src/config/palette.rs resolves references only in color fields while constructing a candidate Config. The rendering path still receives numeric colors. The same inotify descriptor watches the config and themes directories. No new dependency or rendering pass is required.
+The active theme.toml includes its own colors and style. Presets are complete documents. Only legacy configurations without embedded colors follow the old selector. src/config/palette.rs resolves references only in color fields while constructing a candidate Config. The rendering path still receives numeric colors. The same inotify descriptor watches the config and themes directories. No new dependency or rendering pass is required.
 
 | Boundary | Ownership |
 |---|---|
@@ -54,3 +54,11 @@ Use std::os::unix::net::{UnixStream, UnixListener}. Resolve $XDG_RUNTIME_DIR/hyp
 
 ## Open technical items
 See DEPENDENCIES.md for locked bindings and native linkage. Verify runtime linkage and font behavior on both Arch machines. OpenGL ES was selected based on suitability and the Noctalia architectural reference, not measured superiority over Vulkan. Noctalia's source is inspiration only; no code imported. Benchmark on AMD RX 9070 XT desktop and 10th-generation Intel i5 laptop; exact laptop GPU to verify. No promised RSS or power numbers.
+
+## Standalone theme editor
+
+The theme command uses the native xdg window slot normally used by the playground. src/editor.rs owns a transient draft. src/editor/view.rs builds scenes using the existing widgets and renderer. src/editor/storage.rs compares file snapshots, validates the proposed configuration via Config::load, preserves TOML decorations and publishes through a same-directory temporary file. New names use no-clobber hard links. Replacements use rename. The running demo handles notifications through its existing directory watch. The editor keeps its draft until an explicit reload or browse. toml_edit is now a direct dependency at the previously locked version.
+
+The optional editor target separates role selection from palette editing. src/editor/menu.rs uses the renderer’s existing Cosmic Text database. Menu highlights and search strings stay in memory. Only a confirmed choice updates the draft.
+
+The current file snapshot guards Apply. The last loaded or saved draft is the Restore baseline. The preset browser never writes. Save As checks src/editor/bundled.txt and verifies a custom target against its on-disk snapshot before confirmation and publication. Revert re-reads the current file. No editor preferences persist.

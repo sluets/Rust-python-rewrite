@@ -43,9 +43,8 @@ impl SurfaceKind {
         match action {
             Calc(_) => self == Self::Preview(8),
             Time(_) | Tick => self == Self::Preview(9),
-            LabPage(_) | ScrollSamples(_) | SampleChoice(_) | RunMotion | Round | Fade | Reset => {
-                self == Self::Lab
-            }
+            Theme(_) | LabPage(_) | ScrollSamples(_) | SampleChoice(_) | RunMotion | Round
+            | Fade | Reset => self == Self::Lab,
             Choose(0, _) => self == Self::Lab,
             Choose(i, _) => self == Self::Preview(i),
             Toggle(3) | Close(3) | Power => matches!(self, Self::Lab | Self::Bar),

@@ -1,0 +1,42 @@
+# Self-contained Shell Lab theme. The name records the source only.
+theme = "zenburn"
+
+[colors]
+bg0 = "#383838"
+bg1 = "#404040"
+bg2 = "#606060"
+fg0 = "#dcdccc"
+yellow = "#e0cf9f"
+blue = "#7cb8bb"
+aqua = "#93e0e3"
+red = "#dca3a3"
+green = "#5f7f5f"
+orange = "#dfaf8f"
+purple = "#dc8cc3"
+gray = "#808080"
+
+[style]
+# Shared frame opacity. Remove to use alpha from the background color.
+background_opacity = 0.95
+background = "$bg0"
+panel = "$bg1"
+foreground = "$fg0"
+accent = "$yellow"
+secondary = "$aqua"
+font = "JetBrains Mono"
+size = 17
+radius = 10
+# Optional outer frame and image overrides, 0 to 64 logical pixels.
+# radius_top_left = 0
+# radius_top_right = 24
+# radius_bottom_right = 0
+# radius_bottom_left = 24
+border = 2
+animation_ms = 180
+
+# All outer frames. 0 runs left to right, 90 top to bottom.
+[border_gradient]
+enabled = true
+start = "$yellow"
+end = "$aqua"
+angle = 0

@@ -153,6 +153,7 @@ impl MockProvider {
                     .saturating_add_signed(steps)
                     .min(state.wallpapers.len().saturating_sub(3))
             }
+            Theme(_) => (),
             SampleChoice(i) => state.sample_on = i == 1,
             RunMotion => state.motion_start = Some(Instant::now()),
             Track(_) | Media | Seek(_) if state.empty => return,

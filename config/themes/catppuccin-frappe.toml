@@ -1,0 +1,42 @@
+# Self-contained Shell Lab theme. The name records the source only.
+theme = "catppuccin-frappe"
+
+[colors]
+bg0 = "#303446"
+bg1 = "#292c3c"
+bg2 = "#414559"
+fg0 = "#c6d0f5"
+yellow = "#e5c890"
+blue = "#8caaee"
+aqua = "#81c8be"
+red = "#e78284"
+green = "#a6d189"
+orange = "#ef9f76"
+purple = "#ca9ee6"
+gray = "#626880"
+
+[style]
+# Shared frame opacity. Remove to use alpha from the background color.
+background_opacity = 0.95
+background = "$bg0"
+panel = "$bg1"
+foreground = "$fg0"
+accent = "$purple"
+secondary = "$blue"
+font = "JetBrains Mono"
+size = 17
+radius = 10
+# Optional outer frame and image overrides, 0 to 64 logical pixels.
+# radius_top_left = 0
+# radius_top_right = 24
+# radius_bottom_right = 0
+# radius_bottom_left = 24
+border = 2
+animation_ms = 180
+
+# All outer frames. 0 runs left to right, 90 top to bottom.
+[border_gradient]
+enabled = true
+start = "$purple"
+end = "$blue"
+angle = 0

@@ -43,6 +43,9 @@ pub struct Renderer {
     corners: [Option<f32>; 4],
 }
 impl Renderer {
+    pub fn load_editor_fonts(&self, editor: &mut crate::editor::ThemeEditor) {
+        editor.load_fonts(&self.fonts)
+    }
     pub fn new(software: bool) -> Self {
         unsafe {
             let g = gl::Context::from_loader_function(egl::load);
@@ -773,15 +776,14 @@ mod tests {
         // Opt-in comparison using the shipped config and the same model/context.
         // Ordinary regression tests remain independent of personal TOML edits.
         if let Ok(dir) = std::env::var("CAPTURE_THEMES") {
-            for palette in ["gruvbox", "nord", "catppuccin", "dracula"] {
+            for palette in include_str!("editor/bundled.txt").lines() {
                 let themed = Config::load(|file| {
-                    let text = std::fs::read_to_string(format!("config/{file}.toml"))
-                        .map_err(|e| e.to_string())?;
-                    Ok(if file == "theme" {
-                        text.replacen("theme = \"gruvbox\"", &format!("theme = \"{palette}\""), 1)
+                    let path = if file == "theme" {
+                        format!("config/themes/{palette}.toml")
                     } else {
-                        text
-                    })
+                        format!("config/{file}.toml")
+                    };
+                    std::fs::read_to_string(path).map_err(|e| e.to_string())
                 })
                 .unwrap();
                 let themed_view = View {
@@ -845,18 +847,44 @@ mod tests {
                         );
                     }
                     let row = (h / 2 * w * 4) as usize;
-                    for (byte, expected) in bytes[row..row + 3].iter().zip(theme.accent) {
-                        assert!(
-                            (*byte as f32 - expected * 255.).abs() < 2.,
-                            "{palette} {name}"
-                        );
+                    let gradient = theme.border_gradient.unwrap();
+                    for (pos, color) in [
+                        (row, gradient.start),
+                        (row + (w as usize - 1) * 4, gradient.end),
+                    ] {
+                        for (byte, expected) in bytes[pos..pos + 3].iter().zip(color) {
+                            assert!(
+                                (*byte as f32 - expected * 255.).abs() < 2.,
+                                "{palette} {name}"
+                            );
+                        }
                     }
                     std::fs::write(format!("{dir}/{palette}-{name}.rgba"), bytes).unwrap();
                 }
             }
         }
+        let mut editor =
+            crate::editor::ThemeEditor::open(std::path::Path::new("tests/theme"), None).unwrap();
+        renderer.load_editor_fonts(&mut editor);
+        editor.click(crate::editor::Control::Role(3));
+        let selected_scene = editor.scene((880., 668.), None, None, &cfg.theme);
+        editor.click(crate::editor::Control::Font);
+        let fonts_scene = editor.scene((880., 668.), None, None, &cfg.theme);
+        editor.click(crate::editor::Control::Presets);
+        let presets_scene = editor.scene((880., 668.), None, None, &cfg.theme);
         let mut baseline = vec![];
         for (name, w, h, scene) in [
+            (
+                "theme-editor",
+                880,
+                668,
+                crate::editor::ThemeEditor::open(std::path::Path::new("tests/theme"), None)
+                    .unwrap()
+                    .scene((880., 668.), None, None, &cfg.theme),
+            ),
+            ("theme-presets", 880, 668, presets_scene),
+            ("theme-selected", 880, 668, selected_scene),
+            ("theme-fonts", 880, 668, fonts_scene),
             ("lab", 780, 700, view.lab(780., 700.)),
             ("calculator", 360, 452, calc),
             ("timer", 444, 324, timer),

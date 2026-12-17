@@ -1,0 +1,42 @@
+# Self-contained Shell Lab theme. The name records the source only.
+theme = "monokai"
+
+[colors]
+bg0 = "#272822"
+bg1 = "#383830"
+bg2 = "#49483e"
+fg0 = "#f8f8f2"
+yellow = "#f4bf75"
+blue = "#66d9ef"
+aqua = "#a1efe4"
+red = "#f92672"
+green = "#a6e22e"
+orange = "#fd971f"
+purple = "#ae81ff"
+gray = "#a59f85"
+
+[style]
+# Shared frame opacity. Remove to use alpha from the background color.
+background_opacity = 0.95
+background = "$bg0"
+panel = "$bg1"
+foreground = "$fg0"
+accent = "$red"
+secondary = "$purple"
+font = "JetBrains Mono"
+size = 17
+radius = 10
+# Optional outer frame and image overrides, 0 to 64 logical pixels.
+# radius_top_left = 0
+# radius_top_right = 24
+# radius_bottom_right = 0
+# radius_bottom_left = 24
+border = 2
+animation_ms = 180
+
+# All outer frames. 0 runs left to right, 90 top to bottom.
+[border_gradient]
+enabled = true
+start = "$red"
+end = "$purple"
+angle = 0
