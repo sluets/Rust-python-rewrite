@@ -593,7 +593,10 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .snapshot()
                 .live_media
                 .as_ref()
-                .is_none_or(|previous| !previous.same_track(&reading));
+                .is_none_or(|previous| {
+                    previous.connection_generation != reading.connection_generation
+                        || !previous.same_track(&reading)
+                });
             if app.model.update_media(
                 reading,
                 app.config.bar.max_title_chars,

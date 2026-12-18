@@ -188,9 +188,10 @@ The playground is a normal xdg toplevel. Hyprland may tile it. Close it with you
 | ./test.sh --mpris | Also run the three isolated private-player control tests |
 | ./test.sh --notifications | Also exercise the private notification D-Bus protocol |
 | ./test.sh --tray | Also exercise the private StatusNotifier watcher, host and DBusMenu protocol |
+| ./test.sh --recovery | Also interrupt and restore a private session bus to verify all three native D-Bus workers |
 | ./run.sh --demo --allow-software | Explicit software diagnostic, unsuitable for performance measurements |
 
-Run `./test.sh --offscreen --mpris --notifications --tray` for the combined regression suite. The MPRIS control tests must run through tests/mpris_fixture.py, which creates a private D-Bus session and sets the required test marker. The ignored current-player media panel render and `audio::live_audio_snapshot` are separate read-only tests against the running desktop services. Avoid running all ignored tests together on the desktop session.
+Run `./test.sh --offscreen --mpris --notifications --tray --recovery` for the combined regression suite. The MPRIS control tests must run through tests/mpris_fixture.py, which creates a private D-Bus session and sets the required test marker. The recovery fixture replaces only its own private bus and verifies state removal, restored services, stale action rejection and idle behavior. The ignored current-player media panel render and `audio::live_audio_snapshot` are separate read-only tests against the running desktop services. Avoid running all ignored tests together on the desktop session.
 
 ## Bar menus
 

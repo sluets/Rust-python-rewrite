@@ -16,6 +16,7 @@ use std::{
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Reading {
+    pub connection_generation: u64,
     pub owner: String,
     pub title: String,
     pub artist: String,
@@ -33,7 +34,7 @@ pub struct Reading {
 }
 
 enum Request {
-    Control(Reading, crate::state::Action),
+    Control(Box<Reading>, crate::state::Action),
     RefreshPosition,
 }
 
@@ -43,6 +44,7 @@ pub struct Feed {
     requests: mpsc::SyncSender<Request>,
     context: Option<Arc<gio::Context>>,
     stopped: Arc<AtomicBool>,
+    worker: Option<std::thread::JoinHandle<()>>,
     disconnected: bool,
 }
 
@@ -56,65 +58,87 @@ impl Feed {
         let (requests, actions) = mpsc::sync_channel(1);
         let context = gio::Context::new().map(Arc::new);
         let stopped = Arc::new(AtomicBool::new(false));
-        if let Some(context) = context.clone() {
+        let worker = if let Some(context) = context.clone() {
             let stop = stopped.clone();
-            std::thread::Builder::new()
-                .name("mpris".into())
-                .spawn(move || {
-                    let _guard = context.enter();
-                    let Some(mut players) = gio::Players::connect() else {
-                        eprintln!("MPRIS session bus unavailable");
-                        return;
-                    };
-                    let mut current = Reading::default();
-                    let mut refresh_position = false;
-                    loop {
-                        if stop.load(Ordering::Relaxed) {
-                            break;
-                        }
-                        players.refresh_names();
-                        let reading = players.reading(&current, refresh_position);
-                        refresh_position = false;
-                        if current != reading {
-                            current = reading.clone();
-                            *pending.lock().unwrap() = Some(reading);
-                            if wake
-                                .write(&[1])
-                                .is_err_and(|e| e.kind() != std::io::ErrorKind::WouldBlock)
-                            {
-                                break;
-                            }
-                        }
-                        while let Ok(request) = actions.try_recv() {
-                            if stop.load(Ordering::Relaxed) {
-                                return;
-                            }
-                            match request {
-                                Request::Control(reading, action) => {
-                                    refresh_position |= players.control(&reading, action);
+            Some(
+                std::thread::Builder::new()
+                    .name("mpris".into())
+                    .spawn(move || {
+                        let _guard = context.enter();
+                        let mut generation = 0u64;
+                        let mut unavailable = false;
+                        while !stop.load(Ordering::Acquire) {
+                            if let Some(mut players) = gio::Players::connect() {
+                                generation = generation.wrapping_add(1).max(1);
+                                let mut current = Reading::default();
+                                let mut refresh_position = false;
+                                while !stop.load(Ordering::Acquire) && !players.closed() {
+                                    players.refresh_names();
+                                    let mut reading = players.reading(&current, refresh_position);
+                                    if !reading.owner.is_empty() {
+                                        reading.connection_generation = generation;
+                                    }
+                                    refresh_position = false;
+                                    if current != reading {
+                                        current = reading.clone();
+                                        *pending.lock().unwrap() = Some(reading);
+                                        if !wake_gui(&mut wake) {
+                                            return;
+                                        }
+                                    }
+                                    while let Ok(request) = actions.try_recv() {
+                                        if stop.load(Ordering::Acquire) || players.closed() {
+                                            break;
+                                        }
+                                        match request {
+                                            Request::Control(reading, action)
+                                                if reading.connection_generation == generation =>
+                                            {
+                                                refresh_position |=
+                                                    players.control(&reading, action);
+                                            }
+                                            Request::RefreshPosition => refresh_position = true,
+                                            Request::Control(..) => (),
+                                        }
+                                    }
+                                    // Healthy connections wait solely for events or GUI requests.
+                                    if !refresh_position
+                                        && !players.closed()
+                                        && !stop.load(Ordering::Acquire)
+                                    {
+                                        context.iterate();
+                                    }
                                 }
-                                Request::RefreshPosition => refresh_position = true,
+                                if stop.load(Ordering::Acquire) {
+                                    break;
+                                }
+                                *pending.lock().unwrap() = Some(Reading::default());
+                                if !wake_gui(&mut wake) {
+                                    return;
+                                }
+                                eprintln!("MPRIS session bus disconnected; retrying");
+                                unavailable = true;
+                            } else if !unavailable {
+                                eprintln!("MPRIS session bus unavailable; retrying");
+                                unavailable = true;
                             }
+                            // Discard queued requests from before discovery. Unique bus
+                            // names can be reused after a bus restart.
+                            for _ in actions.try_iter() {}
+                            std::thread::park_timeout(std::time::Duration::from_secs(1));
                         }
-                        if players.closed() {
-                            *pending.lock().unwrap() = Some(Reading::default());
-                            let _ = wake.write(&[1]);
-                            break;
-                        }
-                        // GLib dispatches D-Bus signals; a GUI action or shutdown
-                        // explicitly wakes the context. There is no refresh timer.
-                        if !refresh_position {
-                            context.iterate();
-                        }
-                    }
-                })?;
-        }
+                    })?,
+            )
+        } else {
+            None
+        };
         Ok(Self {
             receiver,
             latest,
             requests,
             context,
             stopped,
+            worker,
             disconnected: false,
         })
     }
@@ -146,7 +170,7 @@ impl Feed {
     pub fn request(&self, reading: &Reading, action: crate::state::Action) {
         if self
             .requests
-            .try_send(Request::Control(reading.clone(), action))
+            .try_send(Request::Control(Box::new(reading.clone()), action))
             .is_ok()
             && let Some(context) = &self.context
         {
@@ -168,6 +192,20 @@ impl Drop for Feed {
         if let Some(context) = &self.context {
             context.wake();
         }
+        if let Some(worker) = self.worker.take() {
+            worker.thread().unpark();
+            let _ = worker.join();
+        }
+    }
+}
+
+fn wake_gui(wake: &mut UnixStream) -> bool {
+    loop {
+        match wake.write(&[1]) {
+            Ok(_) => return true,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return error.kind() == std::io::ErrorKind::WouldBlock,
+        }
     }
 }
 
@@ -178,6 +216,116 @@ fn require_private_fixture() {
         Ok("1"),
         "Run this control test through tests/mpris_fixture.py, which creates its own D-Bus session"
     );
+}
+
+#[test]
+#[ignore = "requires the private bus recovery fixture"]
+fn private_session_bus_recovery() {
+    use crate::{notifications, state::Action, tray};
+    use std::time::{Duration, Instant};
+    assert_eq!(
+        std::env::var("SHELL_LAB_PRIVATE_RECOVERY").as_deref(),
+        Ok("1")
+    );
+    fn wait<T>(mut receive: impl FnMut() -> Option<T>) -> T {
+        let deadline = Instant::now() + Duration::from_secs(6);
+        loop {
+            if let Some(value) = receive() {
+                return value;
+            }
+            assert!(Instant::now() < deadline, "Recovery update timed out");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    let mut media = Feed::start().unwrap();
+    let mut tray = tray::Feed::start().unwrap();
+    let mut notices = notifications::Feed::start().unwrap();
+    // A second daemon must never take the name from the active daemon.
+    assert!(notifications::Feed::start().is_err());
+    println!("recovery ready");
+
+    let old_media = wait(|| media.take().filter(|r| r.title == "First Song"));
+    let old_tray = wait(|| tray.take().and_then(|s| s.items.first().cloned()));
+    let old_notice = wait(|| notices.take().unwrap().flatten());
+    assert_eq!(old_notice.summary, "Before reconnect");
+    tray.request(tray::Intent::Context(old_tray.id));
+    let old_menu = wait(|| tray.take().and_then(|s| s.menu));
+    println!("recovery initial state");
+
+    wait(|| media.take().filter(|r| r.owner.is_empty()));
+    wait(|| {
+        tray.take()
+            .filter(|s| s.items.is_empty() && s.menu.is_none())
+    });
+    wait(|| notices.take().unwrap().filter(Option::is_none));
+    assert!(media.fd() >= 0 && tray.fd() >= 0 && notices.fd() >= 0);
+    println!("recovery state cleared");
+
+    let new_media = wait(|| media.take().filter(|r| r.title == "First Song"));
+    let new_tray = wait(|| tray.take().and_then(|s| s.items.first().cloned()));
+    let new_notice = wait(|| notices.take().unwrap().flatten());
+    assert_eq!(
+        new_media.owner, old_media.owner,
+        "fixture must reuse the unique name"
+    );
+    assert_ne!(
+        new_media.connection_generation,
+        old_media.connection_generation
+    );
+    assert_ne!(new_tray.id, old_tray.id);
+    assert_eq!(new_notice.summary, "After reconnect");
+    assert_ne!(new_notice.id, old_notice.id);
+    assert_ne!(new_notice.generation, old_notice.generation);
+    tray.request(tray::Intent::Context(new_tray.id));
+    let new_menu = wait(|| tray.take().and_then(|s| s.menu));
+    assert_ne!(new_menu.generation, old_menu.generation);
+
+    media.request(&old_media, Action::Media);
+    tray.request(tray::Intent::Activate(old_tray.id));
+    tray.request(tray::Intent::MenuRow(old_menu.generation, 1));
+    notices.request(notifications::Intent::Dismiss(old_notice.generation));
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        media.take().is_none(),
+        "stale playback action changed the new player"
+    );
+    assert!(
+        tray.take().is_none(),
+        "stale tray action changed the new menu"
+    );
+    assert!(
+        notices.take().unwrap().is_none(),
+        "stale notice action changed the new card"
+    );
+
+    media.request(&new_media, Action::Media);
+    wait(|| media.take().filter(|r| r.playing));
+    tray.request(tray::Intent::MenuRow(new_menu.generation, 1));
+    wait(|| tray.take().filter(|s| s.menu.is_none()));
+    notices.request(notifications::Intent::Dismiss(new_notice.generation));
+    wait(|| notices.take().unwrap().filter(Option::is_none));
+    notifications::send_timer_notice("Recovery timer", "00:01").unwrap();
+    let timer = wait(|| notices.take().unwrap().flatten());
+    assert_eq!(timer.summary, "Recovery timer");
+    println!("recovery actions passed");
+    // The fixture inspects healthy idle GetAll counts before removing the bus.
+    std::thread::sleep(Duration::from_millis(1200));
+    assert!(media.take().is_none());
+    assert!(tray.take().is_none());
+    println!("recovery idle passed");
+    // Lose the bus again and stop the workers while their retry waits are active.
+    wait(|| media.take().filter(|r| r.owner.is_empty()));
+    wait(|| tray.take().filter(|s| s.items.is_empty()));
+    wait(|| notices.take().unwrap().filter(Option::is_none));
+    let closing = Instant::now();
+    drop(media);
+    drop(tray);
+    drop(notices);
+    assert!(
+        closing.elapsed() < Duration::from_secs(1),
+        "Offline worker shutdown blocked"
+    );
+    println!("recovery shutdown passed");
 }
 
 #[test]

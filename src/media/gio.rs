@@ -107,6 +107,8 @@ api! {
     context_wakeup: "g_main_context_wakeup" => unsafe extern "C" fn(Handle),
     connect: "g_dbus_connection_new_for_address_sync" => unsafe extern "C" fn(Str, c_int, Handle, Handle, *mut Handle) -> Handle,
     closed: "g_dbus_connection_is_closed" => unsafe extern "C" fn(Handle) -> c_int,
+    close: "g_dbus_connection_close_sync" => unsafe extern "C" fn(Handle, Handle, *mut Handle) -> c_int,
+    exit_on_close: "g_dbus_connection_set_exit_on_close" => unsafe extern "C" fn(Handle, c_int),
     call: "g_dbus_connection_call_sync" => unsafe extern "C" fn(Handle, Str, Str, Str, Str, Handle, Handle, c_int, c_int, Handle, *mut Handle) -> Handle,
     subscribe: "g_dbus_connection_signal_subscribe" => unsafe extern "C" fn(Handle, Str, Str, Str, Str, Str, c_int, Signal, Handle, Option<unsafe extern "C" fn(Handle)>) -> c_uint,
     unsubscribe: "g_dbus_connection_signal_unsubscribe" => unsafe extern "C" fn(Handle, c_uint),
@@ -199,6 +201,48 @@ impl Object {
 impl Drop for Object {
     fn drop(&mut self) {
         unsafe { (api().unwrap().object_unref)(self.0) }
+    }
+}
+
+/// Each worker owns a fresh, private connection. A lost session bus must not
+/// terminate the process or leave a shared, closed GIO singleton behind.
+pub(crate) struct SessionConnection(Handle);
+impl SessionConnection {
+    pub(crate) fn connect() -> Option<Self> {
+        let api = api()?;
+        let address = CString::new(std::env::var("DBUS_SESSION_BUS_ADDRESS").ok()?).ok()?;
+        // AUTHENTICATION_CLIENT | MESSAGE_BUS_CONNECTION. Never auto-start a bus.
+        let connection = unsafe {
+            (api.connect)(
+                address.as_ptr(),
+                (1 << 0) | (1 << 3),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )
+        };
+        if connection.is_null() {
+            return None;
+        }
+        unsafe { (api.exit_on_close)(connection, 0) };
+        Some(Self(connection))
+    }
+    pub(crate) fn raw(&self) -> Handle {
+        self.0
+    }
+    pub(crate) fn closed(&self) -> bool {
+        unsafe { (api().unwrap().closed)(self.0) != 0 }
+    }
+}
+impl Drop for SessionConnection {
+    fn drop(&mut self) {
+        let api = api().unwrap();
+        // The worker has removed all registrations and subscriptions. Close
+        // the private transport before releasing its owned object reference.
+        if !self.closed() {
+            unsafe { (api.close)(self.0, ptr::null_mut(), ptr::null_mut()) };
+        }
+        unsafe { (api.object_unref)(self.0) };
     }
 }
 
@@ -301,6 +345,7 @@ impl Proxy {
         let control = flag(c"CanControl");
         let metadata = self.property(c"Metadata");
         Some(Reading {
+            connection_generation: 0,
             owner: name,
             title: metadata
                 .as_ref()
@@ -403,7 +448,7 @@ unsafe extern "C" fn free_seek_signals(data: Handle) {
 }
 
 pub(super) struct Players {
-    connection: Object,
+    connection: SessionConnection,
     changed: std::sync::Arc<AtomicBool>,
     subscription: c_uint,
     seek_subscription: c_uint,
@@ -414,18 +459,7 @@ pub(super) struct Players {
 impl Players {
     pub(super) fn connect() -> Option<Self> {
         let api = api()?;
-        // Use the existing session bus address; never launch a new session bus.
-        let address = CString::new(std::env::var("DBUS_SESSION_BUS_ADDRESS").ok()?).ok()?;
-        // SAFETY: authenticated client connection to an existing message bus.
-        let connection = Object::from_owned(unsafe {
-            (api.connect)(
-                address.as_ptr(),
-                (1 << 0) | (1 << 3),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )
-        })?;
+        let connection = SessionConnection::connect()?;
         let changed = std::sync::Arc::new(AtomicBool::new(true));
         let data = std::sync::Arc::into_raw(changed.clone()).cast_mut().cast();
         // Subscribe before initial discovery. Only MPRIS name changes trigger
@@ -507,7 +541,7 @@ impl Players {
     }
 
     pub(super) fn closed(&self) -> bool {
-        unsafe { (api().unwrap().closed)(self.connection.0) != 0 }
+        self.connection.closed()
     }
 
     pub(super) fn refresh_names(&mut self) {

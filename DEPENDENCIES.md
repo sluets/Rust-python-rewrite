@@ -1,6 +1,6 @@
 # Dependency and build policy
 
-The optional private MPRIS, notification and tray tests use existing Python 3 with dbus-python and PyGObject (GLib), dbus-daemon and GNU timeout. It requires local Unix socket access. No Cargo changes.
+The optional private MPRIS, notification, tray and session-bus recovery tests use existing Python 3 with dbus-python and PyGObject (GLib), dbus-daemon and GNU timeout. They require local Unix socket access. No Cargo changes.
 
 ## Rev 0.2-dev16
 
