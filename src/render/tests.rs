@@ -536,3 +536,71 @@ fn pixels() {
     // SAFETY: the offscreen context remains current throughout the test.
     assert_eq!(unsafe { renderer.gl.get_error() }, gl::NO_ERROR);
 }
+
+#[test]
+#[ignore = "requires Mesa surfaceless EGL"]
+fn tray_icon_tint_preserves_alpha_contrast_and_texture() {
+    let display = egl::Display::new(None);
+    let mut window = display.offscreen();
+    window.current(64, 64);
+    let mut renderer = Renderer::new(true);
+    let path = "assets/icons/Chat.svg".to_owned();
+    let bounds = Rect(0., 0., 64., 64.);
+    let original_scene = [Paint::Image(bounds, path.clone(), 4., None)];
+    let pixels = |renderer: &Renderer| {
+        let mut bytes = vec![0; 64 * 64 * 4];
+        // SAFETY: the offscreen GL context is current and the slice matches
+        // the readback dimensions and RGBA8 format.
+        unsafe {
+            renderer.gl.read_pixels(
+                0,
+                0,
+                64,
+                64,
+                gl::RGBA,
+                gl::UNSIGNED_BYTE,
+                gl::PixelPackData::Slice(Some(&mut bytes)),
+            );
+        }
+        bytes
+    };
+    settle(
+        &mut renderer,
+        &original_scene,
+        64,
+        64,
+        "sans",
+        "tray original",
+    );
+    let original = pixels(&renderer);
+    let handle = renderer.textures[&path].0.unwrap().handle;
+    let tinted_scene = [Paint::TintedImage(
+        bounds,
+        path.clone(),
+        4.,
+        [1., 0., 0., 1.],
+        [0., 0., 0., 1.],
+    )];
+    renderer.draw(&tinted_scene, 64, 64, 1., "sans");
+    let tinted = pixels(&renderer);
+    assert!(!renderer.waiting);
+    assert_eq!(renderer.textures[&path].0.unwrap().handle, handle);
+    assert_ne!(original, tinted);
+    let mut red_min = 255;
+    let mut red_max = 0;
+    for (before, after) in original.chunks_exact(4).zip(tinted.chunks_exact(4)) {
+        assert_eq!(before[3], after[3]);
+        assert_eq!((after[1], after[2]), (0, 0));
+        if after[3] >= 250 {
+            red_min = red_min.min(after[0]);
+            red_max = red_max.max(after[0]);
+        }
+    }
+    assert!(
+        red_max > red_min + 20,
+        "recolored pictogram lost internal contrast"
+    );
+    renderer.draw(&original_scene, 64, 64, 1., "sans");
+    assert_eq!(original, pixels(&renderer));
+    assert_eq!(renderer.textures[&path].0.unwrap().handle, handle);
+}

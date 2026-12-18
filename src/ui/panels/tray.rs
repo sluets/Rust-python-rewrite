@@ -21,9 +21,12 @@ impl Panel<'_> {
                 "",
                 m.menu == Some(i),
             );
-            self.image(
+            self.scene.tray_icon(
                 self.rect(x - size / 2., (side - size) / 2., size, size),
                 format!("assets/icons/{icon}.svg"),
+                8. * self.canvas.scale,
+                t,
+                style,
             );
         }
         if let Some(i) = m.menu {

@@ -315,6 +315,12 @@ impl App {
         match Config::read() {
             Err(e) => eprintln!("Reload rejected, keeping last configuration. {e}"),
             Ok(c) => {
+                if c.bar.max_title_chars != self.config.bar.max_title_chars
+                    || c.theme.animation_ms == 0
+                    || !c.bar.modules.contains(&crate::config::Module::Media)
+                {
+                    self.model.settle_media_title(c.bar.max_title_chars);
+                }
                 // Role changes require a fresh wl_surface. Keep the mock model alive.
                 if self.globals.shell.is_some() {
                     for index in 0..10 {

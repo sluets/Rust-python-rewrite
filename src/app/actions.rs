@@ -55,6 +55,14 @@ impl App {
         }
     }
     pub(super) fn dispatch(&mut self, action: Action) {
+        if let Some(feed) = &self.media_feed
+            && matches!(action, Action::Media | Action::Track(_) | Action::Seek(_))
+        {
+            if let Some(reading) = &self.model.snapshot().live_media {
+                feed.request(reading, action);
+            }
+            return;
+        }
         if let Some(launcher) = &mut self.desktop_launcher {
             if self.quit {
                 return;

@@ -87,6 +87,8 @@ impl Default for Snapshot {
             volume: "64%".into(),
             workspace: 2,
             playing: true,
+            live_media: None,
+            live_title: Default::default(),
             date: true,
             tray: vec![
                 ("Chat", "Chat"),

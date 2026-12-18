@@ -76,6 +76,8 @@ pub struct Snapshot {
     pub volume: String,
     pub workspace: u8,
     pub playing: bool,
+    pub live_media: Option<crate::media::Reading>,
+    pub live_title: crate::media::TitleAnimation,
     pub date: bool,
     pub tray: Vec<(&'static str, &'static str)>,
     pub tracks: [(&'static str, &'static str, &'static str); 3],
@@ -113,6 +115,7 @@ impl Snapshot {
             .into_iter()
             .chain(self.expires)
             .chain(self.timer.tick)
+            .chain(self.live_title.deadline())
             .min()
     }
 }

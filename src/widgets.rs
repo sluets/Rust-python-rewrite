@@ -1,7 +1,7 @@
 //! Shared scene primitives. The same bounds drive paint and pointer targeting.
 #![forbid(unsafe_code)]
 use crate::{
-    config::{BorderGradient, Color, Theme},
+    config::{BorderGradient, Color, Theme, TrayIconColor, TrayStyle},
     layout::Rect,
     state::Action,
 };
@@ -12,6 +12,7 @@ pub enum Paint {
     PopClip,
     // The optional label remains visible while an image is pending or unavailable.
     Image(Rect, String, f32, Option<(String, f32, Color)>),
+    TintedImage(Rect, String, f32, Color, Color),
     Input(Rect, String, usize, f32, Color, Color, bool),
     GradientFrame(Rect, Color, f32, f32, BorderGradient),
     StyledLabel(Rect, String, f32, Color, String, bool),
@@ -56,6 +57,27 @@ impl Scene {
             .rev()
             .find(|h| h.0.contains(x, y))
             .map(|h| h.1)
+    }
+    pub fn tray_icon(
+        &mut self,
+        r: Rect,
+        path: String,
+        radius: f32,
+        theme: &Theme,
+        style: Option<&TrayStyle>,
+    ) {
+        match style.map_or(TrayIconColor::Original, |style| style.icon_color) {
+            TrayIconColor::Original => self.paint.push(Paint::Image(r, path, radius, None)),
+            mode => {
+                let color = if mode == TrayIconColor::Monochrome {
+                    theme.foreground
+                } else {
+                    theme.accent
+                };
+                self.paint
+                    .push(Paint::TintedImage(r, path, radius, color, theme.background));
+            }
+        }
     }
     pub fn paragraph(&mut self, r: Rect, text: &str, size: f32, color: Color) {
         self.paint

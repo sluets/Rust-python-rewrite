@@ -20,6 +20,7 @@ use crate::images::{Loader, MAX_TEXTURES, Pixels};
 struct Texture {
     handle: gl::Texture,
     aspect: f32,
+    tone_range: [f32; 2],
 }
 pub struct Renderer {
     glyph_texture: gl::Texture,
@@ -387,6 +388,7 @@ impl Renderer {
                     Some(Texture {
                         handle,
                         aspect: p.width as f32 / p.height as f32,
+                        tone_range: p.tone_range,
                     })
                 });
                 self.tick += 1;
@@ -396,7 +398,7 @@ impl Renderer {
                 .bind_texture(gl::TEXTURE_2D, Some(self.glyph_texture));
         }
     }
-    fn image(&mut self, path: &str, r: Rect, radius: f32) -> bool {
+    fn image(&mut self, path: &str, r: Rect, radius: f32, tint: Option<(Color, Color)>) -> bool {
         let Some((texture, age)) = self.textures.get_mut(path) else {
             let loader = self
                 .loader
@@ -426,7 +428,17 @@ impl Renderer {
         // SAFETY: both handles belong to this current context. Flush the image
         // before restoring the atlas used for subsequent glyph uploads.
         unsafe { self.gl.bind_texture(gl::TEXTURE_2D, Some(t.handle)) }
-        self.quad(r, uv, [radius, 0., 3., 0.], [[0.; 4]; 3]);
+        if let Some((color, background)) = tint {
+            let [low, high] = t.tone_range;
+            self.quad(
+                r,
+                uv,
+                [radius, 0., 4., 0.],
+                [color, background, [low, high, 0., 0.]],
+            );
+        } else {
+            self.quad(r, uv, [radius, 0., 3., 0.], [[0.; 4]; 3]);
+        }
         self.flush();
         unsafe {
             self.gl
@@ -473,11 +485,19 @@ impl Renderer {
                 }
                 Paint::PopClip => self.clip = clips.pop().expect("balanced viewport"),
                 Paint::Image(rect, path, radius, fallback) => {
-                    if !self.image(path, physical(*rect), radius * scale)
+                    if !self.image(path, physical(*rect), radius * scale, None)
                         && let Some((label, size, color)) = fallback
                     {
                         self.text(physical(*rect), label, size * scale, font, *color, false)
                     }
+                }
+                Paint::TintedImage(rect, path, radius, color, background) => {
+                    self.image(
+                        path,
+                        physical(*rect),
+                        radius * scale,
+                        Some((*color, *background)),
+                    );
                 }
                 // Negative kind selects a solid fill with two stroke colors.
                 Paint::GradientFrame(r, fill, radius, border, g) => {

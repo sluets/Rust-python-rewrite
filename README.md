@@ -1,8 +1,8 @@
-# Shell Lab · Rev 0.2-dev9
+# Shell Lab · Rev 0.2-dev14
 
-Native GUI experiment for Arch Linux and Hyprland. The opt-in live bar uses live workspaces and your local time. Its media controls still use simulated playback. The graphical demo can run alongside the Python shell. Two reserving bars can stack.
+Native GUI experiment for Arch Linux and Hyprland. The opt-in live bar uses live workspaces, local time and MPRIS media playback. The graphical demo can run alongside the Python shell. Two reserving bars can stack.
 
-WiFi, BT and volume show hover and press feedback only. Their future targets are nmtui, Blueman and pavucontrol.
+The live bar uses the Python bar's Wi-Fi, Bluetooth and volume glyphs from the installed JetBrainsMono Nerd Font. The three buttons show hover and press feedback. Their future targets are nmtui, Blueman and pavucontrol.
 
 ## Read-only Hyprland snapshots
 
@@ -19,9 +19,15 @@ Each command prints the compositor's JSON response and exits without opening a w
 ./run.sh --app live-bar
 ```
 
-The live bar lists workspaces on each output and highlights the active one. Left-click a regular workspace label to focus it through Hyprland's Lua dispatcher. The highlight updates from Hyprland events, whether you switch by clicking or using a shortcut. Special workspaces appear as indicators and still use your Hyprland shortcuts.
+Every live bar lists all regular workspaces across all outputs in the same order. All bars highlight the workspace on the globally focused monitor, matching the Python bar. Left-click a regular workspace label to focus it through Hyprland's Lua dispatcher. The highlight updates from Hyprland events, whether you switch by clicking or using a shortcut. Special workspaces appear as indicators and still use your Hyprland shortcuts.
 
 The live clock shows local time and updates at each minute boundary. Left-click it to open the calendar with today's date highlighted. Right-click toggles the date beside the time. The existing month arrows let you browse other months. Use `./run.sh --app bar` or `./run.sh --demo` for the fixed demo date and simulated workspaces. Set `reserve_space = false` in an isolated test config if you do not want the test bar to reserve space alongside an existing bar.
+
+## Live media (initial MPRIS integration)
+
+Start a player that exports MPRIS on the session bus, then run `./run.sh --app live-bar`. The bar updates playback status and track metadata on MPRIS PropertiesChanged signals and discovers players on NameOwnerChanged. Left-click the media module to open its panel and right-click for play/pause with the default button configuration. The panel offers Previous, Play/Pause and Next when the selected player supports them. A currently selected playing player stays selected. If it stops and another player is playing, the first alphabetically named playing player takes precedence. If all players are paused, keep the selected player when available. Discovery is bounded to eight names. With no player, the module displays No media.
+
+The Rust worker uses persistent native GIO D-Bus proxies and their cached properties. There is no periodic service polling. The shipped master themes use a base font size of 20 logical pixels. The live bar media title has no playback symbol prefix. Playing track changes use the Python bar's title animation: every 10 ms the next Unicode character of the new artist/title replaces the old text at that position, until the old suffix is gone. Both bars share one sampled title. An interrupted change starts from the text currently shown. Set theme animation_ms to 0 to disable it. The media panel continues to display the latest metadata immediately. It targets the unique D-Bus owner displayed by the bar and never requests service activation. Album artwork, position and seeking are pending. `--app bar`, `--app media` and `--demo` retain the simulated GUI. The private Python fixture is optional and used only for testing. A dual-output AMD live smoke test confirmed player discovery and bar frame submission using the event-driven feed. Visual appearance and live playback timing await verification.
 
 ## Installed applications
 
@@ -186,7 +192,7 @@ Run `./run.sh --demo --scenario long-text`. In config/bar.toml, keep `max_title_
 
 With `media = 0` in [widths], the button follows the wider playback state. To leave more room in the middle, uncomment [limits] and set `media = [100, 850]` for an 850 logical pixel ceiling. For an exact preferred width across tracks, set media in [widths] instead. A narrow row can still reduce it. Media text ends with an ellipsis when constrained.
 
-Edit the existing [tray] in config/bar.toml for the pair on the bar, or config/tray.toml for the popup. All values use logical pixels. icon_size (1–128) controls the artwork. icon_padding (0–64) adds space on every side of each icon. gap (0–128) adds space between padded slots. The group scales down together to fit. At bar height 38, keep icon_size plus twice icon_padding at or below 30 for exact sizing. Without [tray], older configs use automatic sizing.
+Edit the existing [tray] in config/bar.toml for the pair on the bar, or config/tray.toml for the popup. All values use logical pixels. icon_size (1–128) controls the artwork. icon_padding (0–64) adds space on every side of each icon. gap (0–128) adds space between padded slots. The group scales down together to fit. At bar height 38, keep icon_size plus twice icon_padding at or below 30 for exact sizing. Without [tray], older configs use automatic sizing. Set `icon_color = "original"` within [tray] to preserve app colors, `icon_color = "monochrome"` to use the theme foreground, or `icon_color = "accent"` to use the theme accent. For multitone icons the renderer retains light/dark details using the theme background and chosen color, while single-tone icons use the chosen color directly. The setting reloads live and defaults to original. The popup can be configured independently in config/tray.toml. Current tray items are simulated; the renderer path can be reused for actual system tray icons when the provider is integrated.
 
 ![Long title in the bar](docs/captures/gruvbox-long-bar.png)
 
@@ -238,7 +244,7 @@ Cargo.lock is authoritative. The system backend of wayland-client 0.31.15 suppli
 
 ## Try the GUI
 
-The eight switches open previews. You can also use PWR on the bar. The demo launcher opens either internal utility or logs a simulated external choice. Wallpaper thumbnails come from bundled samples and power actions are simulated. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. Click the single notification to dismiss it. The current build prints `Shell Lab 0.2.0-dev9`.
+The eight switches open previews. You can also use PWR on the bar. The demo launcher opens either internal utility or logs a simulated external choice. Wallpaper thumbnails come from bundled samples and power actions are simulated. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. Click the single notification to dismiss it. The current build prints `Shell Lab 0.2.0-dev14`.
 
 ### Preview checks
 
@@ -289,7 +295,7 @@ hover = "#8ec07c"
 selected = "#fe8019"
 ```
 
-The hover and selected colors default to secondary and accent. Global keys include font, size (10–32), border (0–6), radius (0–64), animation_ms (0–2000), background, foreground, accent, secondary and panel. Animation timing applies to the playground shape. The bar height must exceed the resolved bar font size by at least 8 pixels.
+The hover and selected colors default to secondary and accent. Global keys include font, size (10–32), border (0–6), radius (0–64), animation_ms (0–2000), background, foreground, accent, secondary and panel. Animation timing applies to the playground shape. The live media title retains the Python 10 ms character step when animation is enabled. The bar height must exceed the resolved bar font size by at least 8 pixels.
 
 | File in config/ | Main controls |
 |---|---|
@@ -319,7 +325,7 @@ When upgrading from dev4b, move your [border_gradient] table from bar.toml to th
 
 ### Bar sizing and hover
 
-The shipped config/bar.toml sets [hover] workspace_size and utility_size to 22 logical pixels (range 6–96) and bold to true. Workspace emphasis applies on hover or selection. Utility emphasis applies to WiFi, Bluetooth and volume on hover. The theme sets idle size. Auto widths follow the rendered labels immediately. Fixed widths and limits still constrain growth. To restore dev14 spacing, omit all three emphasis options and set [brackets] reserve_space to true. Old configurations keep their original behavior.
+The shipped config/bar.toml sets [hover] workspace_size to 22 and utility_size to 24 logical pixels (range 6–96), with bold enabled. The three live utility buttons use auto width with a 30-pixel minimum under [limits], matching the Python bar's minimum width. This keeps the icons spaced while letting the full-size brackets fit on hover. Workspace emphasis applies on hover or selection. Utility emphasis applies to WiFi, Bluetooth and volume on hover. The theme sets idle size. Auto widths follow the rendered labels immediately. Fixed widths and limits still constrain growth. To restore dev14 spacing, omit all three emphasis options and set [brackets] reserve_space to true. Old configurations keep their original behavior.
 
 Edit config/bar.toml and save to reload. Keep gap and padding above all tables. Existing dev3a files work. Copy the desired tables from the shipped file to expose the controls.
 

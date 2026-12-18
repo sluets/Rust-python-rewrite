@@ -29,6 +29,7 @@ impl DebugOptions {
                 let r = match &s.paint[i] {
                     Paint::Corners(_) | Paint::PushClip(_) | Paint::PopClip => continue,
                     Paint::Image(r, ..)
+                    | Paint::TintedImage(r, ..)
                     | Paint::Input(r, ..)
                     | Paint::GradientFrame(r, ..)
                     | Paint::StyledLabel(r, ..)

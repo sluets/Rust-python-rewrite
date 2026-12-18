@@ -123,6 +123,8 @@ impl WorkspaceRef {
 #[derive(Deserialize)]
 struct Monitor {
     name: String,
+    #[serde(default)]
+    focused: bool,
     #[serde(rename = "activeWorkspace")]
     active: WorkspaceRef,
     #[serde(rename = "specialWorkspace")]
@@ -133,7 +135,6 @@ struct Monitor {
 struct Workspace {
     #[serde(flatten)]
     reference: WorkspaceRef,
-    monitor: String,
 }
 
 #[derive(PartialEq, Eq)]
@@ -179,35 +180,53 @@ impl Destination {
 fn decode(monitors: &str, workspaces: &str) -> serde_json::Result<Snapshot> {
     let monitors: Vec<Monitor> = serde_json::from_str(monitors)?;
     let workspaces: Vec<Workspace> = serde_json::from_str(workspaces)?;
-    let mut outputs = BTreeMap::new();
-    for monitor in monitors {
-        let special = monitor
-            .special
-            .filter(|workspace| workspace.key().is_some());
-        let active = special.as_ref().unwrap_or(&monitor.active).key();
-        let mut entries = BTreeMap::new();
-        for workspace in workspaces
-            .iter()
-            .filter(|entry| entry.monitor == monitor.name)
+    // Build a shared list of regular workspaces and any currently visible
+    // special workspace indicators. Monitor records cover a workspace created
+    // between the two independent snapshot queries.
+    let mut entries = BTreeMap::new();
+    for workspace in &workspaces {
+        let reference = &workspace.reference;
+        if !reference.is_special()
+            && let Some(label) = reference.label(false, false)
         {
-            let reference = &workspace.reference;
-            if (!reference.is_special() || reference.key() == active)
-                && let Some(label) = reference.label(reference.key() == active, false)
-            {
-                entries.insert(ref_identity(reference), label);
-            }
+            entries.insert(ref_identity(reference), label);
         }
-        // Queries are independent. Fall back to the monitor record if the
-        // current workspace was missing from the workspace listing.
-        if let Some(label) = monitor.active.label(monitor.active.key() == active, false) {
+    }
+    for monitor in &monitors {
+        if let Some(label) = monitor.active.label(false, false) {
             entries.insert(ref_identity(&monitor.active), label);
         }
-        if let Some(workspace) = special
-            && let Some(label) = workspace.label(true, true)
+        if let Some(workspace) = &monitor.special
+            && let Some(label) = workspace.label(false, true)
         {
-            entries.insert(ref_identity(&workspace), label);
+            entries.insert(ref_identity(workspace), label);
         }
-        outputs.insert(monitor.name, entries.into_values().collect());
+    }
+    let active_key = |monitor: &Monitor| {
+        monitor
+            .special
+            .as_ref()
+            .and_then(WorkspaceRef::key)
+            .or_else(|| monitor.active.key())
+    };
+    // Match the Python bar: all outputs highlight the globally focused
+    // workspace. Older snapshots without a focused flag use the local one.
+    let focused = monitors
+        .iter()
+        .find(|monitor| monitor.focused)
+        .and_then(active_key);
+    let mut outputs = BTreeMap::new();
+    for monitor in &monitors {
+        let active = focused.or_else(|| active_key(monitor));
+        let labels = entries
+            .values()
+            .cloned()
+            .map(|mut label| {
+                label.active = Some(label.key) == active;
+                label
+            })
+            .collect();
+        outputs.insert(monitor.name.clone(), labels);
     }
     Ok(Snapshot(outputs))
 }
@@ -438,31 +457,59 @@ mod tests {
     use super::*;
 
     #[test]
-    fn workspaces_follow_output_names_and_signed_ids() {
-        let snapshot = decode(
-            r#"[{"name":"DP-1","activeWorkspace":{"id":-1337,"name":"web"},
+    fn workspaces_mirror_all_outputs_and_global_focus() {
+        let monitors = r#"[{"name":"DP-1","focused":true,"activeWorkspace":{"id":-1337,"name":"web"},
                  "specialWorkspace":{"address":"","type":"","name":""}},
-                {"name":"HDMI-A-1","activeWorkspace":{"id":2,"name":"2"},
-                 "specialWorkspace":{"id":-99,"name":"special:tools"}}]"#,
-            r#"[{"id":2,"name":"2","monitor":"HDMI-A-1"},
+                {"name":"HDMI-A-1","focused":false,"activeWorkspace":{"id":2,"name":"2"},
+                 "specialWorkspace":{"id":-99,"name":"special:tools"}}]"#;
+        let workspaces = r#"[{"id":2,"name":"2","monitor":"HDMI-A-1"},
                 {"id":3,"name":"3","monitor":"DP-1"},
-                {"id":-98,"name":"special:other","monitor":"HDMI-A-1"}]"#,
-        )
-        .unwrap();
+                {"id":-98,"name":"special:other","monitor":"HDMI-A-1"}]"#;
+        let snapshot = decode(monitors, workspaces).unwrap();
         let labels = snapshot.labels("DP-1").unwrap();
         assert_eq!(
             labels.iter().map(|v| v.name.as_str()).collect::<Vec<_>>(),
-            ["web", "3"]
+            ["web", "special:tools", "2", "3"]
         );
         assert!(labels[0].active);
-        let labels = snapshot.labels("HDMI-A-1").unwrap();
-        assert_eq!(labels.len(), 2);
-        assert_eq!(labels[0].name, "special:tools");
-        assert!(labels[0].active);
-        assert!(!labels[1].active);
+        assert!(labels[2].can_focus());
+        assert!(!labels[1].can_focus());
+        assert_eq!(snapshot.labels("HDMI-A-1"), Some(labels));
+        let moved_focus = monitors
+            .replace(r#""focused":true"#, r#""focused":temporary"#)
+            .replace(r#""focused":false"#, r#""focused":true"#)
+            .replace(r#""focused":temporary"#, r#""focused":false"#);
+        let moved = decode(&moved_focus, workspaces).unwrap();
+        let moved_labels = moved.labels("DP-1").unwrap();
+        assert!(moved_labels[1].active);
+        assert!(!moved_labels[0].active);
+        assert_eq!(moved.labels("HDMI-A-1"), Some(moved_labels));
         assert_eq!(snapshot.labels("missing"), None);
         assert_eq!(decode("[]", "[]").unwrap(), Snapshot::default());
         assert!(decode("[]", "[invalid]").is_err());
+    }
+
+    #[test]
+    fn regular_workspaces_are_shared_even_when_one_output_has_only_one() {
+        let monitors = r#"[{"name":"DP-1","focused":false,"activeWorkspace":{"id":1,"name":"1"}},
+                            {"name":"DP-2","focused":true,"activeWorkspace":{"id":2,"name":"2"}}]"#;
+        let workspaces = r#"[{"id":1,"name":"1","monitor":"DP-1"},
+                              {"id":2,"name":"2","monitor":"DP-2"},
+                              {"id":3,"name":"3","monitor":"DP-2"}]"#;
+        let snapshot = decode(monitors, workspaces).unwrap();
+        let left = snapshot.labels("DP-1").unwrap();
+        assert_eq!(
+            left.iter()
+                .map(|label| (label.name.as_str(), label.active))
+                .collect::<Vec<_>>(),
+            [("1", false), ("2", true), ("3", false)]
+        );
+        assert_eq!(snapshot.labels("DP-2"), Some(left));
+        assert!(left.iter().all(Label::can_focus));
+        assert_eq!(
+            left[2].focus_request().unwrap(),
+            r#"/dispatch hl.dsp.focus({ workspace = "\051" })"#
+        );
     }
 
     #[test]

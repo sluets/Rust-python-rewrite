@@ -1,6 +1,19 @@
 use super::*;
 use crate::hyprland::workspaces::Label;
 
+// The same private-use glyphs used in the Python bar. Shape and measure with
+// the patched font explicitly, independent of the configured text font.
+const UTILITY_ICON_FONT: &str = "JetBrainsMono Nerd Font";
+
+fn utility_icon(module: Module) -> Option<&'static str> {
+    match module {
+        Module::Network => Some("\u{f060a}"),
+        Module::Bluetooth => Some("\u{f00af}"),
+        Module::Volume => Some("\u{f057e}"),
+        _ => None,
+    }
+}
+
 enum WorkspaceDisplay<'a> {
     Demo,
     Live(Option<&'a [Label]>),
@@ -30,11 +43,18 @@ impl View<'_> {
         let t = &self.config.theme;
         let b = &self.config.bar;
         let m = self.model;
+        let live = matches!(&display, WorkspaceDisplay::Live(_));
         let mut s = Scene::frame(w, h, t);
-        let (title, artist, _) = m.tracks[m.track];
-        let media = if m.empty {
+        let media = if let Some(reading) = &m.live_media {
+            if reading.owner.is_empty() {
+                ["No media".into(), "No media".into()]
+            } else {
+                [m.live_title.text().into(), "Paused".into()]
+            }
+        } else if m.empty {
             ["No media".into(), "No media".into()]
         } else {
+            let (title, artist, _) = m.tracks[m.track];
             let title = if title.is_empty() {
                 "Unknown track"
             } else {
@@ -48,11 +68,11 @@ impl View<'_> {
                 title.into()
             };
             let label = if artist.is_empty() {
-                format!("II  {title}")
+                title
             } else {
-                format!("II  {artist} - {title}")
+                format!("{artist} - {title}")
             };
-            [label, ">  Paused".into()]
+            [format!("II  {label}"), ">  Paused".into()]
         };
         let count = m.tray.len().min(2);
         let auto = (h - 12.).max(0.);
@@ -63,7 +83,14 @@ impl View<'_> {
         let mut items = vec![];
         use Module::*;
         for &module in &b.modules {
-            let mut item = |text, action, active| items.push((module, text, action, active));
+            let mut item = |text: String, action, active| {
+                let text = if live {
+                    utility_icon(module).map_or(text, str::to_owned)
+                } else {
+                    text
+                };
+                items.push((module, text, action, active));
+            };
             match module {
                 Workspaces => match display {
                     WorkspaceDisplay::Demo => {
@@ -152,7 +179,13 @@ impl View<'_> {
             }
             .unwrap_or(t.size) as f32;
             let strong = emphasis && b.hover.bold.unwrap_or(false);
-            let mut label_width = |text: &str| measure(text, label_size, &t.font, strong);
+            let icon_font = live && utility_icon(module).is_some();
+            let label_font = if icon_font {
+                UTILITY_ICON_FONT
+            } else {
+                &t.font
+            };
+            let mut label_width = |text: &str| measure(text, label_size, label_font, strong);
             let content = match module {
                 Space => 0.,
                 Tray => tile + step * count.saturating_sub(1) as f32,
@@ -177,7 +210,9 @@ impl View<'_> {
                 b.limits
                     .get(&module)
                     .map_or([0., f32::MAX], |v| v.map(|x| x as f32)),
-                (module, text, action, on, content, slot, label_size, strong),
+                (
+                    module, text, action, on, content, slot, label_size, strong, icon_font,
+                ),
             );
             last_workspace = workspace;
         }
@@ -191,7 +226,7 @@ impl View<'_> {
         if !b.limits.is_empty() {
             s.begin_clip(Rect(edge, 0., (w - 2. * edge).max(0.), h));
         }
-        for (r, (module, text, action, on, content, slot, label_size, strong)) in
+        for (r, (module, text, action, on, content, slot, label_size, strong, icon_font)) in
             row.layout(Axis::Row, Rect(edge, 4., (w - 2. * edge).max(0.), h - 8.))
         {
             if module != Space {
@@ -242,24 +277,29 @@ impl View<'_> {
                             d,
                             d,
                         );
-                        s.paint.push(Paint::Image(
+                        s.tray_icon(
                             tile,
                             format!("assets/icons/{name}.svg"),
                             d * 0.2,
-                            None,
-                        ));
+                            t,
+                            b.tray.as_ref(),
+                        );
                     }
                 } else if module == Media {
                     let shown = crate::layout::ellipsize(&text, content, &mut label_width);
                     s.label(inner, &shown, t.size as f32, color);
-                } else if strong {
+                } else if strong || icon_font {
                     s.paint.push(Paint::StyledLabel(
                         inner,
                         text,
                         label_size * fit,
                         color,
-                        t.font.clone(),
-                        true,
+                        if icon_font {
+                            UTILITY_ICON_FONT.into()
+                        } else {
+                            t.font.clone()
+                        },
+                        strong,
                     ));
                 } else {
                     s.label(inner, &text, label_size * fit, color);
@@ -337,4 +377,109 @@ fn live_workspaces_draw_active_labels_with_distinct_hit_targets() {
             .iter()
             .any(|(_, action)| matches!(action, Action::Workspace(_)))
     );
+}
+
+#[test]
+fn live_utility_icons_use_python_glyphs_and_keep_actions() {
+    let mut config = Config::fixture();
+    config.bar.modules = vec![Module::Network, Module::Bluetooth, Module::Volume];
+    let model = crate::mock::MockProvider::default();
+    let view = View {
+        config: &config,
+        model: model.snapshot(),
+        hover: Some(Action::Bluetooth),
+        pressed: None,
+    };
+    let glyphs = [
+        ("\u{f060a}", Action::Network),
+        ("\u{f00af}", Action::Bluetooth),
+        ("\u{f057e}", Action::Volume),
+    ];
+    let measure = |text: &str, size, font: &str, _| {
+        if glyphs.iter().any(|(glyph, _)| text == *glyph) {
+            assert_eq!(font, UTILITY_ICON_FONT);
+        }
+        text.chars().count() as f32 * size * 0.5
+    };
+    let scene = view.live_bar(400., 38., Some(&[]), measure);
+    for (glyph, action) in glyphs {
+        assert!(scene.paint.iter().any(|paint| matches!(
+            paint, Paint::StyledLabel(_, text, _, _, font, _)
+                if text == glyph && font == UTILITY_ICON_FONT
+        )));
+        let bounds = scene.hits.iter().find(|(_, a)| *a == action).unwrap().0;
+        assert_eq!(
+            scene.hit(bounds.0 + bounds.2 / 2., bounds.1 + bounds.3 / 2.),
+            Some(action)
+        );
+    }
+    let demo = view.bar(400., 38., measure);
+    assert!(demo.paint.iter().any(|paint| matches!(
+        paint, Paint::Label(_, text, ..) if text == "WiFi"
+    )));
+}
+
+#[test]
+fn live_utility_minimum_width_preserves_full_hover_growth() {
+    let mut config = Config::fixture();
+    config.theme.size = 20;
+    config.bar.modules = vec![
+        Module::Space,
+        Module::Network,
+        Module::Bluetooth,
+        Module::Volume,
+        Module::Clock,
+    ];
+    config.bar.module_padding = 3;
+    config.bar.brackets.reserve_space = Some(false);
+    config.bar.brackets.size = Some(24);
+    config.bar.hover.utility_size = Some(24);
+    config.bar.hover.bold = Some(true);
+    for module in [Module::Network, Module::Bluetooth, Module::Volume] {
+        config.bar.widths.insert(module, 0);
+        config.bar.limits.insert(module, [30, 3840]);
+    }
+    let model = crate::mock::MockProvider::default();
+    let measure = |text: &str, size, _: &str, _| text.chars().count() as f32 * size * 0.5;
+    let draw = |hover| {
+        View {
+            config: &config,
+            model: model.snapshot(),
+            hover,
+            pressed: None,
+        }
+        .live_bar(1920., 38., Some(&[]), measure)
+    };
+    let idle = draw(None);
+    for (module, action) in [
+        (Module::Network, Action::Network),
+        (Module::Bluetooth, Action::Bluetooth),
+        (Module::Volume, Action::Volume),
+    ] {
+        let glyph = utility_icon(module).unwrap();
+        let before = idle.hits.iter().find(|(_, a)| *a == action).unwrap().0;
+        assert_eq!(before.2, 30.);
+        let hover = draw(Some(action));
+        let after = hover.hits.iter().find(|(_, a)| *a == action).unwrap().0;
+        assert!(after.2 > before.2);
+        assert_eq!(
+            hover.hit(before.0 + before.2 / 2., before.1 + before.3 / 2.),
+            Some(action)
+        );
+        assert!(hover.paint.iter().any(|paint| matches!(
+            paint, Paint::StyledLabel(_, text, 24., _, font, true)
+                if text == glyph && font == UTILITY_ICON_FONT
+        )));
+        assert_eq!(
+            hover
+                .paint
+                .iter()
+                .filter(|paint| matches!(
+                    paint, Paint::StyledLabel(_, text, 24., _, _, _)
+                        if text == "[" || text == "]"
+                ))
+                .count(),
+            2
+        );
+    }
 }
