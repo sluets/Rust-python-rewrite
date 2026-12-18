@@ -653,6 +653,287 @@ fn tray_color_modes_are_configurable_and_keep_hit_geometry() {
 }
 
 #[test]
+fn live_tray_uses_registered_ids_and_native_menu_rows() {
+    use crate::{
+        images::Source,
+        tray::{Item, Menu, MenuRow, Snapshot as TraySnapshot},
+    };
+    let mut config = Config::fixture();
+    config.bar.modules = vec![Module::Tray];
+    config.bar.tray = Some(toml::from_str("icon_size = 20\nicon_color = 'accent'").unwrap());
+    let mut model = MockProvider::default();
+    let item = |id, passive| Item {
+        id,
+        app_id: format!("item-{id}"),
+        title: format!("Item {id}"),
+        icon: Some(Source::File("assets/icons/Mail.svg".into())),
+        icon_revision: 1,
+        attention: false,
+        passive,
+    };
+    let items = vec![
+        item(31, false),
+        item(32, true),
+        item(33, false),
+        item(34, false),
+        item(35, false),
+    ];
+    model.update_tray(
+        TraySnapshot {
+            items: items.clone(),
+            menu: None,
+            ..Default::default()
+        },
+        &config.bar.modules,
+    );
+    let view = View {
+        config: &config,
+        model: model.snapshot(),
+        hover: Some(Action::TrayBarItem(31)),
+        pressed: None,
+    };
+    let bar = view.live_bar(500., 38., None, measure);
+    let visible: Vec<_> = bar
+        .hits
+        .iter()
+        .filter_map(|(bounds, action)| {
+            if let Action::TrayBarItem(id) = action {
+                Some((*bounds, *id))
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(
+        visible.iter().map(|(_, id)| *id).collect::<Vec<_>>(),
+        vec![31, 33, 34, 35]
+    );
+    for (bounds, id) in &visible {
+        assert_eq!(
+            bar.hit(bounds.0 + bounds.2 / 2., bounds.1 + bounds.3 / 2.),
+            Some(Action::TrayBarItem(*id))
+        );
+        assert!(crate::bar_menu::Anchor::read_tray_item(1, *id, &bar, 500, 38).is_some());
+    }
+    assert!(
+        !bar.hits
+            .iter()
+            .any(|(_, action)| *action == Action::Toggle(6))
+    );
+    assert_eq!(bar.paint.iter().filter(|paint| matches!(paint, Paint::TraySource(_, _, _, _, Some((color, _))) if *color == config.theme.accent)).count(), 4);
+    let panel = view.preview(6, 396., 296.);
+    assert!(
+        panel
+            .hits
+            .iter()
+            .any(|(_, action)| *action == Action::TrayActivate(31))
+    );
+    assert!(
+        !panel
+            .hits
+            .iter()
+            .any(|(_, action)| *action == Action::TrayActivate(32))
+    );
+    model.activate(Action::Toggle(6), 0);
+    let request = model.open_tray_item(31);
+    model.update_tray(
+        TraySnapshot {
+            items,
+            menu: Some(Menu {
+                item: 31,
+                generation: 8,
+                nested: false,
+                rows: vec![
+                    MenuRow {
+                        id: 5,
+                        label: "Open actual app".into(),
+                        enabled: true,
+                        separator: false,
+                        submenu: false,
+                        toggle: None,
+                    },
+                    MenuRow {
+                        id: 6,
+                        label: "Disabled".into(),
+                        enabled: false,
+                        separator: false,
+                        submenu: false,
+                        toggle: None,
+                    },
+                ],
+            }),
+            context_ack: Some(request),
+        },
+        &config.bar.modules,
+    );
+    assert!(model.snapshot().open[6]);
+    let panel = View {
+        config: &config,
+        model: model.snapshot(),
+        hover: None,
+        pressed: None,
+    }
+    .preview(6, 396., 296.);
+    assert!(
+        panel
+            .hits
+            .iter()
+            .any(|(_, action)| *action == Action::TrayMenuRow(8, 5))
+    );
+    assert!(
+        !panel
+            .hits
+            .iter()
+            .any(|(_, action)| *action == Action::TrayMenuRow(8, 6))
+    );
+    assert!(
+        !panel
+            .hits
+            .iter()
+            .any(|(_, action)| matches!(action, Action::Command(_)))
+    );
+    let items = model.snapshot().live_tray.as_ref().unwrap().items.clone();
+    model.update_tray(
+        TraySnapshot {
+            items,
+            context_ack: Some(request),
+            menu: None,
+        },
+        &config.bar.modules,
+    );
+    assert!(!model.snapshot().open[6]);
+}
+
+#[test]
+fn dedicated_network_and_bluetooth_items_are_routed_without_duplicates() {
+    use crate::tray::{Item, Menu, Snapshot as TraySnapshot};
+    let mut config = Config::fixture();
+    config.bar.modules = vec![
+        Module::Tray,
+        Module::Network,
+        Module::Bluetooth,
+        Module::Volume,
+    ];
+    let make = |id, app_id: &str| Item {
+        id,
+        app_id: app_id.into(),
+        title: app_id.into(),
+        icon: None,
+        icon_revision: 1,
+        attention: false,
+        passive: false,
+    };
+    let items = vec![
+        make(11, "nm-applet"),
+        make(12, "blueman"),
+        make(13, "discord"),
+    ];
+    let mut model = MockProvider::default();
+    model.update_tray(
+        TraySnapshot {
+            items: items.clone(),
+            ..Default::default()
+        },
+        &config.bar.modules,
+    );
+    let view = View {
+        config: &config,
+        model: model.snapshot(),
+        hover: None,
+        pressed: None,
+    };
+    let scene = view.live_bar(600., 38., None, measure);
+    let actions: Vec<_> = scene.hits.iter().map(|(_, action)| *action).collect();
+    assert!(
+        actions.contains(&Action::TrayDedicated(11))
+            && actions.contains(&Action::TrayDedicated(12))
+    );
+    assert!(actions.contains(&Action::TrayBarItem(13)));
+    assert!(
+        !actions.contains(&Action::TrayBarItem(11)) && !actions.contains(&Action::TrayBarItem(12))
+    );
+    assert!(actions.contains(&Action::Volume));
+    assert!(!actions.contains(&Action::Network) && !actions.contains(&Action::Bluetooth));
+    let panel = view.preview(6, 396., 296.);
+    assert!(
+        panel
+            .hits
+            .iter()
+            .any(|(_, action)| *action == Action::TrayActivate(13))
+    );
+    assert!(
+        !panel
+            .hits
+            .iter()
+            .any(|(_, action)| matches!(action, Action::TrayActivate(11 | 12)))
+    );
+
+    model.activate(Action::Toggle(6), 0);
+    let request = model.open_tray_item(11);
+    let menu = Menu {
+        item: 11,
+        generation: 4,
+        nested: false,
+        rows: vec![],
+    };
+    model.update_tray(
+        TraySnapshot {
+            items: items.clone(),
+            menu: Some(menu),
+            context_ack: Some(request),
+        },
+        &config.bar.modules,
+    );
+    assert!(model.snapshot().open[6]);
+    model.update_tray(
+        TraySnapshot {
+            items: items.clone(),
+            context_ack: Some(request),
+            ..Default::default()
+        },
+        &config.bar.modules,
+    );
+    assert!(!model.snapshot().open[6]);
+    config
+        .bar
+        .modules
+        .retain(|module| *module != Module::Bluetooth);
+    let scene = View {
+        config: &config,
+        model: model.snapshot(),
+        hover: None,
+        pressed: None,
+    }
+    .live_bar(600., 38., None, measure);
+    assert!(
+        scene
+            .hits
+            .iter()
+            .any(|(_, action)| *action == Action::TrayBarItem(12))
+    );
+    model.update_tray(
+        TraySnapshot {
+            items: vec![make(13, "discord")],
+            ..Default::default()
+        },
+        &config.bar.modules,
+    );
+    let scene = View {
+        config: &config,
+        model: model.snapshot(),
+        hover: None,
+        pressed: None,
+    }
+    .live_bar(600., 38., None, measure);
+    assert!(
+        scene
+            .hits
+            .iter()
+            .any(|(_, action)| *action == Action::Network)
+    );
+}
+
+#[test]
 fn real_media_panel_draws_cover_duration_position_and_seek_capability() {
     use crate::media::{Position, Reading};
     let config = Config::fixture();
@@ -761,4 +1042,91 @@ fn live_media_font_is_used_for_measurement_ellipsis_and_paint() {
             if text.ends_with('…') && font == "Noto Sans Mono"
     )));
     assert_eq!(scene.hits[0].1, Action::Media);
+}
+
+#[test]
+fn long_native_menu_uses_one_continuous_list() {
+    use crate::tray::{Menu, MenuRow, Snapshot as TraySnapshot};
+    let config = Config::fixture();
+    let mut model = MockProvider::default();
+    model.update_tray(
+        TraySnapshot {
+            menu: Some(Menu {
+                item: 1,
+                generation: 2,
+                nested: false,
+                rows: (0..17)
+                    .map(|id| MenuRow {
+                        id,
+                        label: format!("Item {id}"),
+                        enabled: true,
+                        separator: false,
+                        submenu: false,
+                        toggle: None,
+                    })
+                    .collect(),
+            }),
+            ..Default::default()
+        },
+        &config.bar.modules,
+    );
+    let layout = &config.views[6].0;
+    let height = crate::tray::menu_content_height(17)
+        + layout.padding * 2
+        + if layout.title || layout.show_close {
+            46
+        } else {
+            0
+        };
+    let panel = View {
+        model: model.snapshot(),
+        config: &config,
+        hover: None,
+        pressed: None,
+    }
+    .preview(6, layout.width as f32, height as f32);
+    assert_eq!(
+        panel
+            .hits
+            .iter()
+            .filter(|(_, a)| matches!(a, Action::TrayMenuRow(2, _)))
+            .count(),
+        17
+    );
+    assert!(
+        !panel
+            .hits
+            .iter()
+            .any(|(_, a)| matches!(a, Action::TrayPage(_)))
+    );
+    let capacity = crate::tray::menu_capacity(200, 17);
+    assert!(capacity < 17);
+    model.page_tray(1, &config.bar.modules, capacity);
+    assert_eq!(model.snapshot().tray_menu_scroll, 1);
+}
+
+#[test]
+fn sound_popup_survives_tray_refresh() {
+    let config = Config::fixture();
+    let mut model = MockProvider::default();
+    model.update_audio(Default::default());
+    model.open_sound();
+    model.activate(Action::Toggle(6), 0);
+    model.update_tray(Default::default(), &config.bar.modules);
+    assert!(model.snapshot().sound_open && model.snapshot().open[6]);
+    let panel = View {
+        model: model.snapshot(),
+        config: &config,
+        hover: None,
+        pressed: None,
+    }
+    .preview(6, 396., 296.);
+    assert!(
+        panel
+            .hits
+            .iter()
+            .any(|(_, action)| *action == Action::SoundMixer)
+    );
+    model.activate(Action::Close(6), 0);
+    assert!(!model.snapshot().sound_open);
 }

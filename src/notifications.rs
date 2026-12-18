@@ -15,11 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum Icon {
-    File(String),
-    Pixels(Arc<crate::images::Pixels>),
-}
+pub use crate::images::Source as Icon;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Notice {

@@ -17,6 +17,11 @@ pub const MAX_PENDING: usize = 8;
 pub const MAX_TEXTURES: usize = 64;
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 #[derive(Clone, Debug, PartialEq)]
+pub enum Source {
+    File(String),
+    Pixels(Arc<Pixels>),
+}
+#[derive(Clone, Debug, PartialEq)]
 pub struct Pixels {
     pub width: u32,
     pub height: u32,
@@ -25,6 +30,21 @@ pub struct Pixels {
 }
 
 impl Pixels {
+    /// StatusNotifierItem pixmaps arrive as network-order ARGB32 bytes.
+    pub fn from_tray_pixmap(width: i32, height: i32, data: &[u8]) -> Option<Self> {
+        if !(1..=1024).contains(&width)
+            || !(1..=1024).contains(&height)
+            || data.len() != width as usize * height as usize * 4
+        {
+            return None;
+        }
+        let mut rgba = Vec::with_capacity(data.len());
+        for pixel in data.chunks_exact(4) {
+            rgba.extend_from_slice(&[pixel[1], pixel[2], pixel[3], pixel[0]]);
+        }
+        Self::from_notification(width, height, width * 4, true, 8, 4, &rgba)
+    }
+
     pub fn from_notification(
         width: i32,
         height: i32,

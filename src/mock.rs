@@ -9,6 +9,89 @@ use std::time::Instant;
 #[derive(Default)]
 pub struct MockProvider(Snapshot);
 impl MockProvider {
+    pub fn update_audio(&mut self, snapshot: crate::audio::Snapshot) {
+        self.0.live_audio = Some(snapshot);
+    }
+    pub fn open_sound(&mut self) {
+        self.0.sound_open = true;
+        self.0.sound_scroll = 0;
+        self.0.tray_direct = None;
+    }
+    pub fn scroll_sound(&mut self, delta: isize, capacity: usize) {
+        let count = self
+            .0
+            .live_audio
+            .as_ref()
+            .map_or(0, |audio| audio.outputs.len());
+        self.0.sound_scroll = self
+            .0
+            .sound_scroll
+            .saturating_add_signed(delta)
+            .min(count.saturating_sub(capacity));
+    }
+    pub fn update_tray(
+        &mut self,
+        snapshot: crate::tray::Snapshot,
+        modules: &[crate::config::Module],
+    ) {
+        if let Some((id, request)) = self.0.tray_direct {
+            let available = modules.iter().any(|module| {
+                snapshot
+                    .dedicated(*module)
+                    .is_some_and(|item| item.id == id)
+            }) || (modules.contains(&crate::config::Module::Tray)
+                && snapshot.remaining(modules).any(|item| item.id == id));
+            let completed_without_menu = snapshot.context_ack == Some(request)
+                && snapshot.menu.as_ref().is_none_or(|menu| menu.item != id);
+            if !available || completed_without_menu {
+                self.0.open[6] = false;
+                self.0.tray_direct = None;
+            }
+        } else if !self.0.sound_open && snapshot.remaining(modules).next().is_none() {
+            self.0.open[6] = false;
+        }
+        self.0.tray_page = self
+            .0
+            .tray_page
+            .min(snapshot.remaining(modules).count().saturating_sub(1) / crate::tray::ITEM_PAGE);
+        let previous = self
+            .0
+            .live_tray
+            .as_ref()
+            .and_then(|tray| tray.menu.as_ref())
+            .map(|menu| menu.generation);
+        if snapshot.menu.as_ref().map(|menu| menu.generation) != previous {
+            self.0.tray_menu_scroll = 0;
+        }
+        self.0.live_tray = Some(snapshot);
+    }
+    pub fn open_tray_item(&mut self, id: u64) -> u64 {
+        self.0.sound_open = false;
+        self.0.tray_request = self.0.tray_request.wrapping_add(1).max(1);
+        self.0.tray_direct = Some((id, self.0.tray_request));
+        self.0.tray_menu_scroll = 0;
+        self.0.tray_request
+    }
+    pub fn page_tray(
+        &mut self,
+        delta: isize,
+        modules: &[crate::config::Module],
+        menu_capacity: usize,
+    ) {
+        let state = &mut self.0;
+        if let Some(tray) = &state.live_tray {
+            if let Some(menu) = &tray.menu {
+                state.tray_menu_scroll = state
+                    .tray_menu_scroll
+                    .saturating_add_signed(delta)
+                    .min(menu.rows.len().saturating_sub(menu_capacity));
+            } else {
+                state.tray_page = state.tray_page.saturating_add_signed(delta).min(
+                    tray.remaining(modules).count().saturating_sub(1) / crate::tray::ITEM_PAGE,
+                );
+            }
+        }
+    }
     pub fn update_notification(
         &mut self,
         notice: Option<crate::notifications::Notice>,
@@ -404,6 +487,21 @@ impl MockProvider {
             Media => state.playing ^= true,
             // External utility shortcuts have no persistent selection in the mock.
             Network | Bluetooth | Volume => {}
+            TrayActivate(_)
+            | TrayBarItem(_)
+            | TrayDedicated(_)
+            | TrayContext(_)
+            | TraySecondary(_)
+            | TrayScroll(_, _)
+            | TrayMenuRow(_, _)
+            | TrayMenuBack(_)
+            | TrayMenuClose
+            | TrayPage(_)
+            | SoundVolume(_)
+            | SoundMute
+            | SoundSelect(_)
+            | SoundMixer
+            | SoundScroll(_) => return,
             Clock => state.date ^= true,
             Power => state.open[3] ^= true,
             Toggle(i) => {
@@ -454,6 +552,10 @@ impl MockProvider {
         }
         if !state.open[2] {
             state.timer_notice = None;
+        }
+        if !state.open[6] {
+            state.tray_direct = None;
+            state.sound_open = false;
         }
         let command = if let Time(cmd) = a { Some(cmd) } else { None };
         if matches!(a, Time(_) | Tick) || state.open[9] != old_open[9] {

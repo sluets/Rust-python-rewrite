@@ -2,7 +2,68 @@
 use super::*;
 
 impl App {
+    pub(super) fn tray_popup_height(&self, config: &Config) -> u32 {
+        let layout = &config.views[6].0;
+        let model = self.model.snapshot();
+        let content = if model.sound_open {
+            crate::audio::content_height(
+                model
+                    .live_audio
+                    .as_ref()
+                    .map_or(0, |audio| audio.outputs.len()),
+            )
+        } else if let Some(menu) = model
+            .live_tray
+            .as_ref()
+            .and_then(|tray| tray.menu.as_ref())
+            .filter(|menu| model.tray_direct.is_none_or(|(id, _)| id == menu.item))
+        {
+            crate::tray::menu_content_height(menu.rows.len())
+        } else {
+            return layout.height;
+        };
+        let anchor = self.menu_anchors[6];
+        let available = anchor
+            .and_then(|anchor| self.globals.output_names.get(&anchor.output))
+            .and_then(|output| self.live_workspaces.as_ref()?.usable_height(output))
+            .unwrap_or(768);
+        let top = anchor
+            .map_or(layout.margin as i32 + layout.y_offset, |anchor| {
+                anchor.placement(&config.bar, layout).top
+            })
+            .max(0) as u32;
+        let cap = available.saturating_sub(top + 8).max(112);
+        let head = if layout.title || layout.show_close {
+            46
+        } else {
+            0
+        };
+        (content + 2 * layout.padding + head).min(cap)
+    }
+    pub(super) fn tray_menu_capacity(&self) -> usize {
+        let layout = &self.config.views[6].0;
+        let height = self
+            .surfaces
+            .get(&(PREVIEW + 6))
+            .map_or(self.tray_popup_height(&self.config), |surface| {
+                surface.height.max(1) as u32
+            });
+        let rows = self
+            .model
+            .snapshot()
+            .live_tray
+            .as_ref()
+            .and_then(|tray| tray.menu.as_ref())
+            .map_or(0, |menu| menu.rows.len());
+        let head = if layout.title || layout.show_close {
+            46
+        } else {
+            0
+        };
+        crate::tray::menu_capacity(height.saturating_sub(2 * layout.padding + head), rows)
+    }
     pub(super) fn create(&mut self, id: Id, q: &Q) {
+        let tray_height = (id == PREVIEW + 6).then(|| self.tray_popup_height(&self.config));
         let g = &self.globals;
         let wl = g.compositor.as_ref().unwrap().create_surface(q, id);
         let slot = id.saturating_sub(PREVIEW) as usize;
@@ -33,6 +94,14 @@ impl App {
                 layout,
                 anchor.map(|a| a.placement(&self.config.bar, layout)),
             );
+            if let Some(height) = tray_height {
+                b.set_size(
+                    anchor.map_or(layout.width, |anchor| {
+                        anchor.placement(&self.config.bar, layout).width
+                    }),
+                    height,
+                );
+            }
             let extra_height = if index == 2 {
                 self.model
                     .snapshot()
@@ -49,7 +118,11 @@ impl App {
                 b.set_keyboard_interactivity(layer::KeyboardInteractivity::OnDemand);
             }
             let (w, h) = layout.dimensions();
-            (Role::Overlay(b), w, h + extra_height as i32)
+            (
+                Role::Overlay(b),
+                w,
+                tray_height.map_or(h + extra_height as i32, |height| height as i32),
+            )
         } else if id == 0 || id >= PREVIEW {
             let x =
                 g.wm.as_ref()
@@ -82,7 +155,11 @@ impl App {
                 );
                 top.set_min_size(160, 80);
             }
-            (Role::Lab(x, top), w, h)
+            (
+                Role::Lab(x, top),
+                w,
+                tray_height.map_or(h, |height| height as i32),
+            )
         } else {
             let b = g.shell.as_ref().unwrap().get_layer_surface(
                 &wl,
@@ -118,6 +195,7 @@ impl App {
                 fraction,
                 width,
                 height,
+                requested_tray_height: tray_height,
                 scale: 1.,
                 managed: false,
                 ready: false,
@@ -133,6 +211,23 @@ impl App {
         );
     }
     pub(super) fn draw(&mut self, q: &Q) {
+        let tray_height = self.tray_popup_height(&self.config);
+        if let Some(surface) = self.surfaces.get_mut(&(PREVIEW + 6))
+            && surface.requested_tray_height != Some(tray_height)
+        {
+            surface.requested_tray_height = Some(tray_height);
+            if let Role::Overlay(layer) = &surface.role {
+                let layout = &self.config.views[6].0;
+                let width = self.menu_anchors[6].map_or(layout.width, |anchor| {
+                    anchor.placement(&self.config.bar, layout).width
+                });
+                layer.set_size(width, tray_height);
+                surface.wl.commit();
+            } else if !surface.managed {
+                surface.height = tray_height as i32;
+            }
+            surface.frames.dirty = true;
+        }
         for i in 0..10 {
             let id = PREVIEW + i;
             let notification_available = i != 2
@@ -244,8 +339,15 @@ impl App {
                 for (index, slot) in self.menu_anchors.iter_mut().enumerate() {
                     if let Some(old) = *slot
                         && old.output == id
-                        && let Some(anchor) =
-                            bar_menu::Anchor::read(id, index, &s.scene, s.width, s.height)
+                        && let Some(anchor) = match old.tray_item {
+                            _ if old.sound_center.is_some() => {
+                                bar_menu::Anchor::read_sound(id, &s.scene, s.width, s.height)
+                            }
+                            Some((item, _)) => bar_menu::Anchor::read_tray_item(
+                                id, item, &s.scene, s.width, s.height,
+                            ),
+                            None => bar_menu::Anchor::read(id, index, &s.scene, s.width, s.height),
+                        }
                         && old != anchor
                     {
                         let layout = &self.config.views[index].0;
@@ -319,6 +421,12 @@ impl App {
                     layout,
                     Some(anchor.placement(&self.config.bar, layout)),
                 );
+                if index == 6 {
+                    layer.set_size(
+                        anchor.placement(&self.config.bar, layout).width,
+                        tray_height,
+                    );
+                }
                 s.wl.commit();
             }
         }
@@ -338,6 +446,17 @@ impl App {
         match Config::read() {
             Err(e) => eprintln!("Reload rejected, keeping last configuration. {e}"),
             Ok(c) => {
+                if c.bar.modules != self.config.bar.modules
+                    && let Some(tray) = self.model.snapshot().live_tray.clone()
+                {
+                    self.model.update_tray(tray, &c.bar.modules);
+                    if !self.model.snapshot().open[6] {
+                        self.menu_anchors[6] = None;
+                        if let Some(feed) = &self.tray_feed {
+                            feed.request(crate::tray::Intent::MenuClose);
+                        }
+                    }
+                }
                 if c.bar.max_title_chars != self.config.bar.max_title_chars
                     || c.theme.animation_ms == 0
                     || !c.bar.modules.contains(&crate::config::Module::Media)
@@ -380,6 +499,7 @@ impl App {
                         self.focus = None;
                     }
                 }
+                let tray_height = self.tray_popup_height(&c);
                 for (&id, s) in &mut self.surfaces {
                     if let Role::Lab(_, top) = &s.role {
                         let (i, title) = if id == 0 {
@@ -403,6 +523,15 @@ impl App {
                             layout,
                             self.menu_anchors[index].map(|v| v.placement(&c.bar, layout)),
                         );
+                        if index == 6 {
+                            layer.set_size(
+                                self.menu_anchors[6].map_or(layout.width, |anchor| {
+                                    anchor.placement(&c.bar, layout).width
+                                }),
+                                tray_height,
+                            );
+                            s.requested_tray_height = Some(tray_height);
+                        }
                         if index == 2
                             && let Some(notice) = &self.model.snapshot().live_notification
                         {

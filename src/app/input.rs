@@ -84,6 +84,18 @@ impl App {
             }
             return;
         }
+        if id == PREVIEW + 6
+            && self.model.snapshot().live_tray.is_some()
+            && !(self.model.snapshot().sound_open
+                && matches!(s.nav, Some(Action::SoundVolume(_)))
+                && matches!(key, Key::Left | Key::Right))
+            && matches!(key, Key::Left | Key::Right | Key::Up | Key::Down)
+        {
+            s.nav = s.scene.traverse(s.nav, matches!(key, Key::Left | Key::Up));
+            s.frames.dirty = true;
+            s.hover = None;
+            return;
+        }
         if let Some(target) = s.nav {
             let m = self.model.snapshot();
             let delta = if key == Key::Left { -5 } else { 5 };
@@ -97,11 +109,24 @@ impl App {
                     self.dispatch(Action::Seek(value.saturating_add_signed(delta)));
                     return;
                 }
+                (Action::SoundVolume(_), Key::Left | Key::Right) => {
+                    if let Some(output) = m.live_audio.as_ref().and_then(|audio| audio.selected()) {
+                        self.dispatch(Action::SoundVolume(
+                            (output.volume.min(100) as u8)
+                                .saturating_add_signed(delta)
+                                .min(100),
+                        ));
+                    }
+                    return;
+                }
                 (Action::Level(_), Key::Left | Key::Right) => {
                     self.dispatch(Action::Level(m.level.saturating_add_signed(delta)));
                     return;
                 }
-                (Action::Seek(_) | Action::Level(_), Key::Enter | Key::Text(' ')) => return,
+                (
+                    Action::Seek(_) | Action::Level(_) | Action::SoundVolume(_),
+                    Key::Enter | Key::Text(' '),
+                ) => return,
                 (_, Key::Enter | Key::Text(' ')) => {
                     if matches!(target, Action::Menu(Some(_))) {
                         s.nav = Some(Action::Command(0));
@@ -150,7 +175,25 @@ impl App {
                 }
             }
             Some(id) if id == PREVIEW + 6 => {
-                if let Some(action) = self.model.tray_key(key) {
+                if self.model.snapshot().sound_open {
+                    match key {
+                        Key::Escape => self.dispatch(Action::Close(6)),
+                        Key::PageUp => self.dispatch(Action::SoundScroll(-1)),
+                        Key::PageDown => self.dispatch(Action::SoundScroll(1)),
+                        _ => (),
+                    }
+                } else if let Some(tray) = &self.model.snapshot().live_tray {
+                    let action = match key {
+                        Key::Escape if tray.menu.is_some() => Some(Action::TrayMenuClose),
+                        Key::Escape => Some(Action::Close(6)),
+                        Key::PageUp => Some(Action::TrayPage(-1)),
+                        Key::PageDown => Some(Action::TrayPage(1)),
+                        _ => None,
+                    };
+                    if let Some(action) = action {
+                        self.dispatch(action);
+                    }
+                } else if let Some(action) = self.model.tray_key(key) {
                     self.dispatch(action);
                 }
             }
@@ -166,6 +209,63 @@ impl App {
     pub(super) fn scroll_view(&mut self, value: f64) {
         if let Some(s) = self.focus.and_then(|id| self.surfaces.get_mut(&id)) {
             s.frames.dirty |= s.nav.take().is_some();
+        }
+        if self.model.snapshot().sound_open && self.focus == Some(PREVIEW + 6) {
+            self.wheel += value;
+            let steps = (self.wheel / 10.).trunc() as i32;
+            if steps != 0 {
+                self.wheel -= f64::from(steps) * 10.;
+                let hit = self
+                    .surfaces
+                    .get(&(PREVIEW + 6))
+                    .and_then(|s| s.scene.hit(self.pointer_xy.0, self.pointer_xy.1));
+                if matches!(hit, Some(Action::SoundVolume(_))) {
+                    if let Some(output) = self
+                        .model
+                        .snapshot()
+                        .live_audio
+                        .as_ref()
+                        .and_then(|audio| audio.selected())
+                    {
+                        self.dispatch(Action::SoundVolume(
+                            (output.volume as i32 - steps * 5).clamp(0, 100) as u8,
+                        ));
+                    }
+                } else {
+                    self.dispatch(Action::SoundScroll(steps as isize));
+                }
+            }
+            return;
+        }
+        if self.model.snapshot().live_tray.is_some()
+            && let Some(id) = self.focus
+        {
+            let action = self
+                .surfaces
+                .get(&id)
+                .and_then(|s| s.scene.hit(self.pointer_xy.0, self.pointer_xy.1));
+            if matches!(
+                action,
+                Some(Action::TrayActivate(_) | Action::TrayBarItem(_) | Action::TrayDedicated(_))
+            ) || id == PREVIEW + 6
+            {
+                self.wheel += value;
+                let steps = (self.wheel / 10.).trunc() as i32;
+                if steps != 0 {
+                    self.wheel -= f64::from(steps) * 10.;
+                    if let Some(
+                        Action::TrayActivate(item)
+                        | Action::TrayBarItem(item)
+                        | Action::TrayDedicated(item),
+                    ) = action
+                    {
+                        self.dispatch(Action::TrayScroll(item, steps.saturating_mul(-120)));
+                    } else {
+                        self.dispatch(Action::TrayPage(steps.signum() as isize));
+                    }
+                }
+                return;
+            }
         }
         if let Some(e) = self.editor.as_mut()
             && e.in_menu()
@@ -253,11 +353,13 @@ impl App {
                 (s.pressed, next),
                 (Some(Action::Level(_)), Some(Action::Level(_)))
                     | (Some(Action::Seek(_)), Some(Action::Seek(_)))
+                    | (Some(Action::SoundVolume(_)), Some(Action::SoundVolume(_)))
             ) && s.pressed != next
             {
                 s.pressed = next;
                 if let Some(a) = next
                     && !(self.media_feed.is_some() && matches!(a, Action::Seek(_)))
+                    && !matches!(a, Action::SoundVolume(_))
                 {
                     self.dispatch(a);
                 }

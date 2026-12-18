@@ -88,6 +88,19 @@ pub fn snapshot(query: Query) -> io::Result<String> {
     snapshot_at(&command_socket()?, query)
 }
 
+/// One explicit pointer action may need global coordinates for an external
+/// StatusNotifierItem menu. This query runs on the tray worker, never idle.
+pub fn cursor_position() -> io::Result<(i32, i32)> {
+    #[derive(serde::Deserialize)]
+    struct Position {
+        x: f64,
+        y: f64,
+    }
+    let response = send(&command_socket()?, b"j/cursorpos", 4096)?;
+    let position: Position = serde_json::from_str(&response).map_err(io::Error::other)?;
+    Ok((position.x.round() as i32, position.y.round() as i32))
+}
+
 fn command_socket() -> io::Result<PathBuf> {
     let runtime = env::var_os("XDG_RUNTIME_DIR")
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "XDG_RUNTIME_DIR is unset"))?;

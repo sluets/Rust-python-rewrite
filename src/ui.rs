@@ -56,6 +56,17 @@ impl SurfaceKind {
             Level(_) => matches!(self, Self::Bar | Self::Preview(6)),
             Month(_) => self == Self::Preview(4),
             Menu(_) | HighlightCommand(_) | Command(_) => self == Self::Preview(6),
+            TrayActivate(_)
+            | TrayBarItem(_)
+            | TrayDedicated(_)
+            | TrayContext(_)
+            | TraySecondary(_)
+            | TrayScroll(_, _)
+            | TrayMenuRow(_, _)
+            | TrayMenuBack(_)
+            | TrayMenuClose => matches!(self, Self::Bar | Self::Preview(6)),
+            TrayPage(_) | SoundVolume(_) | SoundMute | SoundSelect(_) | SoundMixer
+            | SoundScroll(_) => self == Self::Preview(6),
             Dismiss(_) | Replay => self == Self::Preview(7),
             NotificationDismiss(_) | NotificationInvoke(_, _) => self == Self::Preview(2),
             Toggle(6) | Close(6) => matches!(self, Self::Bar | Self::Lab),

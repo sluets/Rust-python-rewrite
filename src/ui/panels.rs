@@ -5,6 +5,7 @@ mod burst;
 mod calculator;
 mod clock;
 mod media;
+mod sound;
 mod timer;
 mod tray;
 
@@ -77,9 +78,26 @@ impl Panel<'_> {
 impl View<'_> {
     pub fn panel_view(&self, i: usize, w: f32, h: f32) -> Scene {
         let (l, t) = &self.config.views[i];
-        let (width, height) = (l.item_width as f32, l.item_height as f32);
         let head = if l.title || l.show_close { 46. } else { 0. };
-        let mut canvas = Canvas::new(l, w, h, width, height + head);
+        let dynamic_menu = i == 6
+            && (self.model.sound_open
+                || self
+                    .model
+                    .live_tray
+                    .as_ref()
+                    .and_then(|tray| tray.menu.as_ref())
+                    .is_some_and(|menu| {
+                        self.model.tray_direct.is_none_or(|(id, _)| id == menu.item)
+                    }));
+        let (width, height, mut canvas) = if dynamic_menu {
+            let pad = l.padding as f32;
+            let width = (w - 2. * pad).max(1.);
+            let height = (h - 2. * pad - head).max(1.);
+            (width, height, Canvas::unscaled(pad, pad))
+        } else {
+            let (width, height) = (l.item_width as f32, l.item_height as f32);
+            (width, height, Canvas::new(l, w, h, width, height + head))
+        };
         let mut scene = Scene::frame(w, h, t);
         if l.title {
             scene.label(
@@ -102,7 +120,8 @@ impl View<'_> {
         match i {
             4 => p.calendar(self.model),
             5 => p.media(self.model),
-            6 => p.tray(self.model, l.tray.as_ref()),
+            6 if self.model.sound_open => p.sound(self.model),
+            6 => p.tray(self.model, l.tray.as_ref(), &self.config.bar.modules),
             7 => p.burst(self.model, l.gap as f32),
             8 => p.calculator(self.model, l.gap as f32),
             9 => p.time_tools(self.model, l.gap as f32),

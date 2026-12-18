@@ -30,6 +30,10 @@ for option in "$@"; do
         --notifications)
             timeout -k 1s 15s python3 -IB tests/notifications_fixture.py cargo test --locked --release -- --ignored --exact notifications::private_notification_protocol --nocapture
             ;;
+        --tray)
+            timeout -k 1s 20s python3 -IB tests/tray_fixture.py cargo test --locked --release -- --ignored --exact tray::private_tray_round_trip --nocapture
+            timeout -k 1s 20s python3 -IB tests/tray_fixture.py --external cargo test --locked --release -- --ignored --exact tray::private_tray_round_trip --nocapture
+            ;;
         *)
             echo "Unknown test option: $option" >&2
             exit 2

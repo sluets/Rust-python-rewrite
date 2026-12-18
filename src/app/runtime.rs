@@ -153,6 +153,30 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let workspace_feed = live_workspaces
         .then(crate::hyprland::workspaces::Feed::start)
         .transpose()?;
+    let audio_feed = if live_workspaces {
+        model.update_audio(Default::default());
+        match crate::audio::Feed::start() {
+            Ok(feed) => Some(feed),
+            Err(error) => {
+                eprintln!("Audio unavailable: {error}");
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let tray_feed = if live_workspaces {
+        model.update_tray(Default::default(), &config.bar.modules);
+        match crate::tray::Feed::start() {
+            Ok(feed) => Some(feed),
+            Err(error) => {
+                eprintln!("StatusNotifier unavailable: {error}");
+                None
+            }
+        }
+    } else {
+        None
+    };
     let mut minute_timer = live_workspaces
         .then(events::MinuteTimer::start)
         .transpose()?;
@@ -186,6 +210,8 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         workspace_feed,
         media_feed,
         notification_feed: None,
+        audio_feed,
+        tray_feed,
         notification_suspended: false,
         window_switcher,
         desktop_launcher,
@@ -244,6 +270,56 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut media_progress_deadline: Option<std::time::Instant> = None;
     let application_move = loop {
         queue.dispatch_pending(&mut app)?;
+        if let Some(snapshot) = app.audio_feed.as_mut().and_then(|feed| feed.take()) {
+            if app.trace {
+                eprintln!(
+                    "Live audio refreshed: connected={} outputs={}",
+                    snapshot.connected,
+                    snapshot.outputs.len()
+                );
+            }
+            let changed = app
+                .model
+                .snapshot()
+                .live_audio
+                .as_ref()
+                .and_then(|audio| audio.default)
+                != snapshot.default;
+            app.model.update_audio(snapshot);
+            if app.model.snapshot().sound_open
+                && let Some(surface) = app.surfaces.get_mut(&(PREVIEW + 6))
+            {
+                if changed {
+                    surface.pressed = None;
+                    surface.nav = None;
+                }
+                surface.frames.dirty = true;
+            }
+        }
+        if let Some(snapshot) = app.tray_feed.as_mut().and_then(|feed| feed.take()) {
+            if app.trace {
+                eprintln!(
+                    "Live tray refreshed: {} visible of {} registered items, menu={}",
+                    snapshot.visible().count(),
+                    snapshot.items.len(),
+                    snapshot.menu.is_some()
+                );
+            }
+            app.model.update_tray(snapshot, &app.config.bar.modules);
+            if !app.model.snapshot().open[6] {
+                app.menu_anchors[6] = None;
+            }
+            for (&id, surface) in &mut app.surfaces {
+                if surface_kind(id) == SurfaceKind::Bar
+                    || (id == PREVIEW + 6 && !app.model.snapshot().sound_open)
+                {
+                    surface.pressed = None;
+                    surface.hover = None;
+                    surface.nav = None;
+                    surface.frames.dirty = true;
+                }
+            }
+        }
         if let Some(feed) = app.notification_feed.as_mut()
             && let Some(notice) = feed.take()?
         {
@@ -489,6 +565,8 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .notification_feed
                     .as_ref()
                     .map_or(-1, crate::notifications::Feed::fd),
+                audio: app.audio_feed.as_ref().map_or(-1, crate::audio::Feed::fd),
+                tray: app.tray_feed.as_ref().map_or(-1, crate::tray::Feed::fd),
             },
             app.model.snapshot().timer.alarm_at,
         )? {

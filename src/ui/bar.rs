@@ -87,7 +87,11 @@ impl View<'_> {
             };
             [format!("II  {label}"), ">  Paused".into()]
         };
-        let count = m.tray.len().min(2);
+        let live_tray = if live { m.live_tray.as_ref() } else { None };
+        let pointer = self.pointer();
+        let count = live_tray.map_or(m.tray.len().min(2), |tray| {
+            tray.remaining(&b.modules).count()
+        });
         let auto = (h - 12.).max(0.);
         let (tile, step, icon) = b
             .tray
@@ -133,6 +137,16 @@ impl View<'_> {
                     false,
                 ),
                 Space => item(String::new(), None, false),
+                Network | Bluetooth
+                    if live_tray.and_then(|tray| tray.dedicated(module)).is_some() =>
+                {
+                    let tray_item = live_tray.and_then(|tray| tray.dedicated(module)).unwrap();
+                    item(
+                        String::new(),
+                        Some(Action::TrayDedicated(tray_item.id)),
+                        m.open[6] && m.tray_direct.is_some_and(|(id, _)| id == tray_item.id),
+                    );
+                }
                 Network => item("WiFi".into(), Some(Action::Network), false),
                 Bluetooth => item("BT".into(), Some(Action::Bluetooth), false),
                 Volume => item(m.volume.clone(), Some(Action::Volume), false),
@@ -143,6 +157,7 @@ impl View<'_> {
                     }
                 }
                 Tray if count == 0 => (),
+                Tray if live_tray.is_some() => item(String::new(), None, false),
                 Tray => item("•••".into(), Some(Action::Toggle(6)), m.open[6]),
                 Power => item("PWR".into(), Some(Action::Power), m.open[3]),
             }
@@ -171,7 +186,7 @@ impl View<'_> {
             } else {
                 b.module_padding
             };
-            let highlighted = on || (action.is_some() && action == self.hover);
+            let highlighted = on || (action.is_some() && action == pointer.hover);
             let slot = if highlighted || br.reserve_space.unwrap_or(true) {
                 slot
             } else {
@@ -207,6 +222,7 @@ impl View<'_> {
             let content = match module {
                 Space => 0.,
                 Tray => tile + step * count.saturating_sub(1) as f32,
+                _ if matches!(action, Some(Action::TrayDedicated(_))) => label_size.min(h - 8.),
                 Timer => label_width(if m.timer.duration >= 3600 {
                     "Timer 88:88:88"
                 } else {
@@ -249,7 +265,7 @@ impl View<'_> {
         {
             if module != Space {
                 let x = r.0;
-                let button = action.map(|action| s.button(r, action, self.pointer(), on));
+                let button = action.map(|action| s.button(r, action, pointer, on));
                 let hot = button.as_ref().is_some_and(|button| button.hot);
                 let hover = &b.hover;
                 if hot {
@@ -284,24 +300,60 @@ impl View<'_> {
                 let fit = (r.2 / (content + 2. * slot).max(1.)).min(1.);
                 let side = slot * fit;
                 let inner = Rect(r.0 + side, r.1, (r.2 - 2. * side).max(0.), r.3);
-                if module == Tray {
-                    let d = icon * fit;
-                    for (i, name) in m.tray.iter().take(2).map(|entry| entry.1).enumerate() {
-                        let tile = Rect(
-                            inner.0
-                                + (inner.2 - content * fit) / 2.
-                                + ((tile - icon) / 2. + i as f32 * step) * fit,
+                if let Some(Action::TrayDedicated(id)) = action {
+                    if let Some(item) = live_tray
+                        .and_then(|tray| tray.dedicated(module))
+                        .filter(|item| item.id == id)
+                    {
+                        let d = (content * fit).min(inner.3).max(0.);
+                        let bounds = Rect(
+                            inner.0 + (inner.2 - d) / 2.,
                             inner.1 + (inner.3 - d) / 2.,
                             d,
                             d,
                         );
-                        s.tray_icon(
-                            tile,
-                            format!("assets/icons/{name}.svg"),
-                            d * 0.2,
-                            t,
-                            b.tray.as_ref(),
-                        );
+                        s.live_tray_icon(bounds, item, d * 0.2, t, b.tray.as_ref());
+                    }
+                } else if module == Tray {
+                    let d = icon * fit;
+                    let left = inner.0 + (inner.2 - content * fit) / 2.;
+                    for i in 0..count {
+                        let center = left + (tile / 2. + i as f32 * step) * fit;
+                        let bounds = Rect(center - d / 2., inner.1 + (inner.3 - d) / 2., d, d);
+                        if let Some(tray) = live_tray {
+                            if let Some(item) = tray.remaining(&b.modules).nth(i) {
+                                let target = Rect(center - tile * fit / 2., r.1, tile * fit, r.3);
+                                let active =
+                                    m.open[6] && m.tray_direct.is_some_and(|(id, _)| id == item.id);
+                                let button =
+                                    s.button(target, Action::TrayBarItem(item.id), pointer, active);
+                                if button.hot || active {
+                                    let bg = hover.background.unwrap_or(t.panel);
+                                    let top = if button.pressed {
+                                        hover.pressed.unwrap_or(t.secondary)
+                                    } else {
+                                        bg
+                                    };
+                                    s.paint.push(Paint::Box(
+                                        target,
+                                        top,
+                                        bg,
+                                        t.radius as f32,
+                                        if hover.border.is_some() { 1. } else { 0. },
+                                        hover.border.unwrap_or(bg),
+                                    ));
+                                }
+                                s.live_tray_icon(bounds, item, d * 0.2, t, b.tray.as_ref());
+                            }
+                        } else {
+                            s.tray_icon(
+                                bounds,
+                                format!("assets/icons/{}.svg", m.tray[i].1),
+                                d * 0.2,
+                                t,
+                                b.tray.as_ref(),
+                            );
+                        }
                     }
                 } else if module == Media {
                     let shown = crate::layout::ellipsize(&text, content, &mut label_width);

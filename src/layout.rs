@@ -212,6 +212,13 @@ pub struct Canvas {
     pub scale: f32,
 }
 impl Canvas {
+    pub fn unscaled(left: f32, top: f32) -> Self {
+        Self {
+            left,
+            top,
+            scale: 1.,
+        }
+    }
     pub fn offset_y(&mut self, delta: f32) {
         self.top += delta * self.scale;
     }

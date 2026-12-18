@@ -541,6 +541,20 @@ impl Renderer {
                     };
                     self.image(key, path, physical(*rect), radius * scale, None);
                 }
+                Paint::TraySource(rect, key, icon, radius, tint) => {
+                    let path = match icon {
+                        crate::images::Source::File(path) => path,
+                        crate::images::Source::Pixels(pixels) => {
+                            if !self.textures.contains_key(key) {
+                                self.flush();
+                                self.ready.push((key.clone(), Some((**pixels).clone())));
+                                self.upload();
+                            }
+                            key
+                        }
+                    };
+                    self.image(key, path, physical(*rect), radius * scale, *tint);
+                }
                 Paint::Artwork {
                     bounds,
                     path,

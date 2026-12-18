@@ -13,6 +13,8 @@ pub struct Anchor {
     pub bar_width: i32,
     pub bar_height: i32,
     from_right: bool,
+    pub sound_center: Option<f32>,
+    pub tray_item: Option<(u64, f32)>,
 }
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Placement {
@@ -53,6 +55,42 @@ impl Anchor {
             bar_width,
             bar_height,
             from_right: target != Action::Media,
+            sound_center: None,
+            tray_item: None,
+        })
+    }
+    pub fn read_tray_item(
+        output: Id,
+        item: u64,
+        scene: &Scene,
+        bar_width: i32,
+        bar_height: i32,
+    ) -> Option<Self> {
+        let (bounds, _) = scene.hits.iter().find(|(bounds, action)| {
+            matches!(action, Action::TrayDedicated(id) | Action::TrayBarItem(id) if *id == item)
+                && bounds.2 > 0.
+        })?;
+        Some(Self {
+            output,
+            bar_width,
+            bar_height,
+            from_right: true,
+            sound_center: None,
+            tray_item: Some((item, bounds.0 + bounds.2 / 2.)),
+        })
+    }
+    pub fn read_sound(output: Id, scene: &Scene, bar_width: i32, bar_height: i32) -> Option<Self> {
+        let (bounds, _) = scene
+            .hits
+            .iter()
+            .find(|(bounds, action)| *action == Action::Volume && bounds.2 > 0.)?;
+        Some(Self {
+            output,
+            bar_width,
+            bar_height,
+            from_right: true,
+            tray_item: None,
+            sound_center: Some(bounds.0 + bounds.2 / 2.),
         })
     }
     pub fn placement(self, bar: &Bar, menu: &Layout) -> Placement {
@@ -60,7 +98,13 @@ impl Anchor {
         let room = (self.bar_width - width as i32).max(0);
         // Use the hit only to confirm the module exists. Text changes must never move a menu.
         let natural = if self.from_right { room } else { 0 };
-        let left = bar.margin + (natural + menu.x_offset).clamp(0, room);
+        let position = self
+            .sound_center
+            .or(self.tray_item.map(|(_, center)| center))
+            .map_or(natural + menu.x_offset, |center| {
+                (center - width as f32 / 2.).round() as i32
+            });
+        let left = bar.margin + position.clamp(0, room);
         // A zero-exclusive-zone overlay already starts below reserved surfaces.
         let top = menu.y_offset
             + if bar.reserve_space {
@@ -136,6 +180,8 @@ mod tests {
             bar_width: 1000,
             bar_height: 38,
             from_right: true,
+            sound_center: None,
+            tray_item: None,
         };
         assert_eq!(a.placement(&c.bar, l).left, 604);
         l.x_offset = 40;
@@ -146,6 +192,24 @@ mod tests {
         };
         assert_eq!(small.placement(&c.bar, l).width, 350);
         assert_eq!(small.placement(&c.bar, l).left, 8);
+    }
+    #[test]
+    fn direct_menu_centers_below_its_icon_and_clamps_to_output() {
+        let mut config = Config::fixture();
+        config.bar.margin = 8;
+        let layout = &mut config.views[6].0;
+        layout.width = 396;
+        layout.x_offset = -150;
+        let mut scene = Scene::default();
+        scene
+            .hits
+            .push((Rect(500., 4., 32., 30.), Action::TrayDedicated(9)));
+        let anchor = Anchor::read_tray_item(1, 9, &scene, 1000, 38).unwrap();
+        assert_eq!(anchor.placement(&config.bar, layout).left, 326);
+        scene.hits[0].1 = Action::TrayBarItem(9);
+        scene.hits[0].0.0 = 970.;
+        let anchor = Anchor::read_tray_item(1, 9, &scene, 1000, 38).unwrap();
+        assert_eq!(anchor.placement(&config.bar, layout).left, 612);
     }
     #[test]
     fn menu_anchors_ignore_module_position_and_width_on_each_output() {

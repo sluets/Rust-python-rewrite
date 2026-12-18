@@ -47,6 +47,8 @@ pub struct SourceFds {
     pub clock: i32,
     pub media: i32,
     pub notifications: i32,
+    pub tray: i32,
+    pub audio: i32,
 }
 
 pub struct Watch {
@@ -178,6 +180,16 @@ impl Watch {
             },
             libc::pollfd {
                 fd: sources.notifications,
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: sources.audio,
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: sources.tray,
                 events: libc::POLLIN,
                 revents: 0,
             },

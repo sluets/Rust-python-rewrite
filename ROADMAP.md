@@ -46,8 +46,12 @@
 - [ ] Verify interactive live media panel control and seeking in Tauon, cross-output workspace clicks and other player behavior. Consider remote artwork separately.
 - [x] Implement the opt-in event-driven notification daemon with single-card replacement, timeouts, image hints and actions. Preserve the existing service until cutover testing succeeds.
 - [x] Animate replacements on an already-visible notification using the shared media text animation. Scene and private-bus Intel frame tests passed.
-- [ ] Integrate actual system tray items. Preserve the existing service until opt-in integration and rollback validation succeed.
-- [x] Wire Wi-Fi, Bluetooth and volume utility shortcuts to Kitty/nmtui, Blueman and pavucontrol. Live click verification pending.
+- [x] Implement native StatusNotifier watcher/host registration, event-driven item icons and status, activation and DBusMenu actions in the live bar. Private service verification and desktop testing documented in the ledger.
+- [x] Route NetworkManager and Blueman StatusNotifier items to their existing utility positions with direct native menus and fallback shortcuts.
+- [x] Display every visible general tray icon on the bar with its own direct native menu.
+- [ ] Complete live tray compatibility checks with installed applications, overlay icons, tooltips and broader hardware/placement coverage.
+- [x] Wire Wi-Fi, Bluetooth and volume utility shortcuts to Kitty/nmtui, Blueman and pavucontrol.
+- [x] Direct native network and Bluetooth menus, continuous height with scroll overflow, and event-driven native volume/mute/output dropdown. Live audio discovery verified; interactive retest pending.
 - [ ] Wire wallpaper, power actions and remaining confirmed launcher parity. Retain mock mode.
 - [ ] Before production cutover — matched benchmarks, regression ledger, overnight zero-output and stress tests, rollback rehearsal and optional startup integration.
 

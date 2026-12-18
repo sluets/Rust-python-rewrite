@@ -1,5 +1,21 @@
 # Changelog
 
+## Direct live tray menus · 18 December 2026
+
+Show every visible tray item individually on the bar and open its native menu from either mouse button. Reuse direct popup placement and dismissal for general tray items and the dedicated network and Bluetooth modules. Locked build, strict Clippy and all 157 executed regression checks passed. Live pointer retest pending.
+
+## Persistent tray menus and sound dropdown · 18 December 2026
+
+Keep native menus open across focus changes and size them to their content, with scrolling when the monitor is too short. Add a native volume, mute and output selection menu driven by libpulse subscription events, with pavucontrol available for advanced controls. Locked release build, strict Clippy, configuration validation, 149 ordinary tests, two offscreen checks and six private service checks passed. Live read-only audio discovery passed. Interactive controls await live retest.
+
+## Dedicated network and Bluetooth tray menus · 18 December 2026
+
+Route registered NetworkManager and Blueman icons to their existing bar positions, opening their native menus under the clicked icons and filtering duplicates from the generic tray. Retain the existing fallback shortcuts and volume mixer. The locked release build, strict Clippy, 147 ordinary tests, two offscreen tests and six private service checks passed. An isolated Intel bar rendered the dedicated NetworkManager fixture. Live application click verification is pending.
+
+## Native StatusNotifier tray · 18 December 2026
+
+Replace the live bar's sample tray with a native GDBus StatusNotifier watcher/host, event-driven named icons and ARGB pixmaps, attention/passive status, paged tray panel, direct item actions and native DBusMenu rows. Reuse theme tinting and shared GLES textures. The locked release build, strict Clippy, configuration check, 145 ordinary tests, two offscreen tests and six isolated service checks passed. An isolated Intel live bar rendered registration, icon changes, passive state and removal. Actual installed-client compatibility testing remains open. No dependency changes.
+
 ## Live notification text animation · 18 December 2026
 
 Share the media character-replacement engine with notification text. Animate incoming notices on an existing card in 10 ms Unicode-character steps, retarget interrupted transitions and clear deadlines when the card closes. Existing notification generation, actions and expiration remain event-driven. Locked build, strict Clippy, 144 ordinary tests, two offscreen tests and four private service tests passed. The private-bus Intel live test confirmed interrupted replacement frames on one retained layer.
