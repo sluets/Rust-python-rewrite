@@ -237,6 +237,7 @@ impl App {
                 managed: false,
                 ready: false,
                 frames: pacing::Frames::default(),
+                graphics_retry: None,
                 stats: diagnostics::Stats::default(),
                 waiting_images: false,
                 window: None,
@@ -247,7 +248,83 @@ impl App {
             },
         );
     }
-    pub(super) fn draw(&mut self, q: &Q) {
+    pub(super) fn graphics_deadline(&self) -> Option<std::time::Instant> {
+        self.surfaces
+            .values()
+            .filter(|s| s.ready && s.frames.drawable() && s.width > 0 && s.height > 0)
+            .filter_map(|s| s.graphics_retry.map(|retry| retry.at))
+            .min()
+    }
+
+    fn recover_surface(&mut self, id: Id, q: &Q, error: egl::Error) -> Result<(), egl::Error> {
+        let retry = GraphicsRetry::next(
+            self.surfaces.get(&id).and_then(|s| s.graphics_retry),
+            std::time::Instant::now(),
+        );
+        // A permanently broken standalone window should exit instead of
+        // leaving an invisible application retrying forever.
+        if !self.bars
+            && (id == 0 || self.standalone.is_some_and(|i| id == PREVIEW + i as u32))
+            && retry.failures >= 3
+        {
+            return Err(error);
+        }
+        eprintln!(
+            "EGL surface recovery for {} id={id}, attempt {}: {error}",
+            surface_name(id),
+            retry.failures
+        );
+        if self.keyboard_focus == Some(id) {
+            self.set_keyboard_focus(None);
+        }
+        if self.focus == Some(id) {
+            self.leave();
+        }
+        // Discard the failed role and its uncommitted damage/frame callback.
+        // Other surfaces keep their existing context and GPU resources.
+        self.surfaces.remove(&id);
+        self.create(id, q);
+        if let Some(surface) = self.surfaces.get_mut(&id) {
+            surface.graphics_retry = Some(retry);
+        }
+        Ok(())
+    }
+
+    fn recover_context(&mut self, conn: &Connection, error: egl::Error) -> Result<(), egl::Error> {
+        let now = std::time::Instant::now();
+        // Repeated resets in rapid succession indicate an unusable graphics
+        // device. Report the error and exit cleanly instead of spinning.
+        if self
+            .last_graphics_reset
+            .is_some_and(|previous| now.duration_since(previous).as_secs() < 5)
+        {
+            return Err(error);
+        }
+        self.last_graphics_reset = Some(now);
+        eprintln!("EGL shared context recovery: {error}");
+        self.renderer.take();
+        // Release every EGL window before terminating the old display. Keep
+        // compositor roles, geometry and the application model intact.
+        for surface in self.surfaces.values_mut() {
+            surface.window.take();
+            surface.frames.invalidate();
+            surface.waiting_images = false;
+            surface.scene = Scene::default();
+            surface.pressed = None;
+            surface.hover = None;
+            surface.nav = None;
+        }
+        self.display.take();
+        self.display = Some(egl::Display::new(Some(conn.clone()))?);
+        eprintln!("EGL shared context rebuilt");
+        Ok(())
+    }
+
+    pub(super) fn draw(
+        &mut self,
+        q: &Q,
+        conn: &Connection,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
         let tray_height = self.tray_popup_height(&self.config);
         if let Some(surface) = self.surfaces.get_mut(&(PREVIEW + 6))
             && surface.requested_tray_height != Some(tray_height)
@@ -299,8 +376,16 @@ impl App {
             }
         }
         let mut moved = [false; 10];
+        let mut failures = Vec::new();
+        let display = self.display.as_ref().ok_or("EGL display missing")?;
         for (&id, s) in &mut self.surfaces {
-            if !s.ready || !s.frames.drawable() || s.width <= 0 || s.height <= 0 {
+            if !s.ready
+                || !s.frames.drawable()
+                || s.width <= 0
+                || s.height <= 0
+                || s.graphics_retry
+                    .is_some_and(|retry| std::time::Instant::now() < retry.at)
+            {
                 continue;
             }
             let name = if id == 0 && self.music_player.is_some() {
@@ -321,13 +406,32 @@ impl App {
             } else {
                 s.wl.set_buffer_scale(s.scale as i32)
             }
-            let window = s
-                .window
-                .get_or_insert_with(|| self.display.window(&s.wl, w, h));
-            window.current(w, h);
-            let renderer = self
-                .renderer
-                .get_or_insert_with(|| render::Renderer::new(self.software));
+            let window = if let Some(window) = s.window.as_mut() {
+                Ok(window)
+            } else {
+                display
+                    .window(&s.wl, w, h)
+                    .map(|window| s.window.insert(window))
+            };
+            let window = match window.and_then(|window| {
+                window.current(w, h)?;
+                Ok(window)
+            }) {
+                Ok(window) => window,
+                Err(error) => {
+                    let shared_failure = error.recovery() != egl::Recovery::Surface;
+                    failures.push((id, error));
+                    if shared_failure {
+                        break;
+                    }
+                    continue;
+                }
+            };
+            let renderer = if let Some(renderer) = self.renderer.as_mut() {
+                renderer
+            } else {
+                self.renderer.insert(render::Renderer::new(self.software)?)
+            };
             if let Some(e) = self.editor.as_mut() {
                 renderer.load_editor_fonts(e);
             }
@@ -444,9 +548,19 @@ impl App {
             // eglSwapBuffers performs the commit. Request the callback first.
             self.frame_token = self.frame_token.wrapping_add(1);
             s.wl.frame(q, (id, self.frame_token));
-            s.frames.submitted(self.frame_token);
             let swap_start = std::time::Instant::now();
-            window.swap();
+            if let Err(error) = window.swap() {
+                let shared_failure = error.recovery() != egl::Recovery::Surface;
+                failures.push((id, error));
+                if shared_failure {
+                    break;
+                }
+                continue;
+            }
+            s.frames.submitted(self.frame_token);
+            if s.graphics_retry.take().is_some() {
+                eprintln!("EGL surface recovered: {name} id={id}");
+            }
             let elapsed = started.elapsed();
             if self.debug.render {
                 s.stats.frames += 1;
@@ -474,6 +588,16 @@ impl App {
                 );
             }
         }
+        for (id, error) in failures {
+            match error.recovery() {
+                egl::Recovery::Surface => self.recover_surface(id, q, error)?,
+                egl::Recovery::Context => {
+                    self.recover_context(conn, error)?;
+                    return Ok(true);
+                }
+                egl::Recovery::Fatal => return Err(error.into()),
+            }
+        }
         // Only commit new margins when the measured position changes.
         for (index, changed) in moved.into_iter().enumerate() {
             if changed
@@ -496,6 +620,7 @@ impl App {
                 s.wl.commit();
             }
         }
+        Ok(false)
     }
     pub(super) fn reload(&mut self) {
         // Keep the draft and its original file snapshots intact for conflict detection.

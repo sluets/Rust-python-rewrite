@@ -37,6 +37,9 @@ for option in "$@"; do
         --recovery)
             timeout -k 1s 30s python3 -IB tests/recovery_fixture.py cargo test --locked --release -- --ignored --exact media::private_session_bus_recovery --nocapture
             ;;
+        --egl-recovery)
+            timeout -k 2s 120s python3 -IB tests/egl_recovery_fixture.py
+            ;;
         *)
             echo "Unknown test option: $option" >&2
             exit 2

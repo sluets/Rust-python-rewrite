@@ -111,7 +111,7 @@ The unchanged production source subsequently passed all 179 checks in the combin
 ### Reliability fix checkpoints
 
 - [x] Round 1 — D-Bus recovery. Private bus connections disable exit-on-close, clear obsolete snapshots, retry after failure and resubscribe/reclaim names on a replacement bus. Preserve generation-bound actions and interrupt retry waits on shutdown. All 180 regression checks passed, including an isolated bus restart with multiple retries, reused unique owner name, fresh tray/notification identities, stale intent rejection, normal controls, no healthy-service polling and shutdown during a second outage. See FEATURES.md for evidence. Live desktop use of the rebuilt services remains to be checked.
-- [ ] Round 2 — EGL failure handling. Distinguish recoverable surface failures from display/context failures, establish safe cleanup and validate injected errors on isolated surfaces.
+- [x] Round 2 — EGL failure handling. Return structured errors, clean up partial resources, retry affected surfaces independently, rebuild shared display/context and renderer while preserving Wayland roles, and exit cleanly on persistent standalone or rapid repeated context failures. All 181 combined regression checks and nine visible Intel fault-injection scenarios passed, including successful frames on all three mock surfaces after shared-context recovery. Physical GPU reset and AMD coverage remain open. See FEATURES.md.
 - [ ] Round 3 — wallpaper helper timeout/cancellation, image worker recovery, conditional snapshot mutex recovery and FFI contract documentation. Validate and test each confirmed issue before consolidation.
 
 ## Native music player · GUI and library phase · 18 December 2026

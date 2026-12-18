@@ -100,18 +100,20 @@ handler!(wl_output, WlOutput, Id, |a, _o, e, id, _q| {
         _ => {}
     }
 });
-handler!(wl_surface, WlSurface, Id, |a, _o, e, id, _q| {
+handler!(wl_surface, WlSurface, Id, |a, o, e, id, _q| {
     if let wl_surface::Event::PreferredBufferScale { factor } = e
         && let Some(s) = a.surfaces.get_mut(id)
+        && s.wl == *o
         && s.viewport.is_none()
     {
         s.scale = factor as f32;
         s.frames.dirty = true;
     }
 });
-handler!(fraction, WpFractionalScaleV1, Id, |a, _o, e, id, _q| {
+handler!(fraction, WpFractionalScaleV1, Id, |a, o, e, id, _q| {
     if let fraction::Event::PreferredScale { scale } = e
         && let Some(s) = a.surfaces.get_mut(id)
+        && s.fraction.as_ref() == Some(o)
     {
         s.scale = scale as f32 / 120.;
         s.frames.dirty = true;
@@ -368,8 +370,15 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
             surface_x,
             surface_y,
         } => {
+            let id = surface
+                .data::<Id>()
+                .copied()
+                .filter(|id| a.surfaces.get(id).is_some_and(|s| s.wl == surface));
+            if id.is_none() {
+                return;
+            }
             a.leave();
-            a.focus = surface.data::<Id>().copied();
+            a.focus = id;
             if let Some(c) = &a.globals.cursor {
                 c.set_shape(serial, cursor::Shape::Default)
             }
@@ -385,7 +394,14 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
             value,
             ..
         } => a.scroll_view(value),
-        wl_pointer::Event::Leave { .. } => a.leave(),
+        wl_pointer::Event::Leave { surface, .. } => {
+            if a.focus
+                .and_then(|id| a.surfaces.get(&id))
+                .is_some_and(|s| s.wl == surface)
+            {
+                a.leave();
+            }
+        }
         wl_pointer::Event::Button {
             button: 0x111,
             state: WEnum::Value(wl_pointer::ButtonState::Pressed),

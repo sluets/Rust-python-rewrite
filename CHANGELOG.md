@@ -1,5 +1,9 @@
 # Changelog
 
+## Reliability round 2 — EGL failure handling · 18 December 2026
+
+Propagate EGL and renderer initialization failures as diagnostics, clean up partial resources, recreate failed surfaces with bounded backoff, rebuild the shared context after context loss, and invalidate stale frame/surface events. Persistent standalone and shared-context failures exit cleanly. All 181 combined regression checks and nine isolated live EGL fault scenarios passed.
+
 ## Reliability round 1 — session-bus recovery · 18 December 2026
 
 Replace shared bus connections with private connections for native tray, notifications and timer delivery. Retry interrupted MPRIS, tray and notification connections, reset stale snapshots and preserve action identity across bus restarts. Add the combined private recovery fixture and interruptible worker shutdown. All 180 executed regression checks passed.

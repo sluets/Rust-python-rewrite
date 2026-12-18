@@ -27,6 +27,10 @@ impl Frames {
             self.dirty |= animating;
         }
     }
+    pub fn invalidate(&mut self) {
+        self.pending = None;
+        self.dirty = true;
+    }
 }
 
 #[cfg(test)]
@@ -72,6 +76,14 @@ mod tests {
         assert!(!frames.drawable());
         frames.completed(42, false);
         assert!(frames.drawable());
+        frames.submitted(43);
+        frames.invalidate();
+        assert!(frames.drawable());
+        frames.submitted(44);
+        frames.completed(43, true);
+        assert!(!frames.drawable());
+        frames.completed(44, false);
+        assert!(!frames.drawable());
     }
 
     #[test]

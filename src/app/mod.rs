@@ -67,12 +67,28 @@ struct Surface {
     managed: bool,
     ready: bool,
     frames: pacing::Frames,
+    graphics_retry: Option<GraphicsRetry>,
     stats: diagnostics::Stats,
     waiting_images: bool,
     scene: Scene,
     nav: Option<Action>,
     hover: Option<Action>,
     pressed: Option<Action>,
+}
+#[derive(Clone, Copy)]
+struct GraphicsRetry {
+    failures: u8,
+    at: std::time::Instant,
+}
+impl GraphicsRetry {
+    fn next(previous: Option<Self>, now: std::time::Instant) -> Self {
+        let failures = previous.map_or(1, |retry| retry.failures.saturating_add(1));
+        let delay_ms = (250u64 << (failures - 1).min(5)).min(5000);
+        Self {
+            failures,
+            at: now + std::time::Duration::from_millis(delay_ms),
+        }
+    }
 }
 impl Drop for Surface {
     fn drop(&mut self) {
@@ -148,8 +164,9 @@ struct Globals {
 struct App {
     surfaces: HashMap<Id, Surface>,
     globals: Globals,
-    display: Rc<egl::Display>,
+    display: Option<Rc<egl::Display>>,
     renderer: Option<render::Renderer>,
+    last_graphics_reset: Option<std::time::Instant>,
     config: Config,
     model: MockProvider,
     live_workspaces: Option<crate::hyprland::workspaces::Snapshot>,
@@ -248,5 +265,17 @@ fn compositor_sizing_states() {
     assert!(!managed(&4u32.to_ne_bytes()));
     for state in [1u32, 2, 3, 5, 6, 7, 8] {
         assert!(managed(&state.to_ne_bytes()));
+    }
+}
+
+#[test]
+fn graphics_retry_backoff_is_bounded() {
+    use std::time::{Duration, Instant};
+    let now = Instant::now();
+    let mut retry = None;
+    for milliseconds in [250, 500, 1000, 2000, 4000, 5000, 5000] {
+        let next = GraphicsRetry::next(retry, now);
+        assert_eq!(next.at, now + Duration::from_millis(milliseconds));
+        retry = Some(next);
     }
 }
