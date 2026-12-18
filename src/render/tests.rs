@@ -604,3 +604,82 @@ fn tray_icon_tint_preserves_alpha_contrast_and_texture() {
     assert_eq!(original, pixels(&renderer));
     assert_eq!(renderer.textures[&path].0.unwrap().handle, handle);
 }
+
+#[test]
+#[ignore = "requires a player with local artwork, position and Mesa surfaceless EGL"]
+fn current_player_media_panel_pixels() {
+    use crate::media::Feed;
+    let mut feed = Feed::start().unwrap();
+    let mut event = libc::pollfd {
+        fd: feed.fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: the descriptor is borrowed and lives throughout the bounded wait.
+    assert_eq!(unsafe { libc::poll(&mut event, 1, 2000) }, 1);
+    let reading = feed.take().expect("player reading");
+    assert!(reading.artwork.is_some(), "Player has no local album art");
+    assert!(
+        reading.position.is_some() && reading.length_us.is_some(),
+        "Player has no seek timeline"
+    );
+    assert!(reading.seekable(), "Player does not permit seeking");
+    let mut model = MockProvider::default();
+    let config = Config::read().unwrap();
+    model.update_media(reading, config.bar.max_title_chars, false);
+    let (width, height) = config.views[5].0.dimensions();
+    let scene = View {
+        config: &config,
+        model: model.snapshot(),
+        hover: None,
+        pressed: None,
+    }
+    .preview(5, width as f32, height as f32);
+    let art_key = scene
+        .paint
+        .iter()
+        .find_map(|paint| match paint {
+            Paint::Artwork { key, .. } => Some(key),
+            _ => None,
+        })
+        .expect("art scene command");
+    assert_eq!(scene.sliders.len(), 1);
+    let display = egl::Display::new(None);
+    let mut window = display.offscreen();
+    window.current(width, height);
+    let mut renderer = Renderer::new(true);
+    settle(
+        &mut renderer,
+        &scene.paint,
+        width,
+        height,
+        &config.views[5].1.font,
+        "live media",
+    );
+    assert!(
+        renderer
+            .textures
+            .get(art_key)
+            .is_some_and(|(texture, _)| texture.is_some())
+    );
+    if let Ok(path) = std::env::var("CAPTURE_MEDIA_PANEL") {
+        let mut bytes = vec![0; (width * height * 4) as usize];
+        // SAFETY: the offscreen GL context and matching RGBA8 allocation are live.
+        unsafe {
+            renderer.gl.read_pixels(
+                0,
+                0,
+                width,
+                height,
+                gl::RGBA,
+                gl::UNSIGNED_BYTE,
+                gl::PixelPackData::Slice(Some(&mut bytes)),
+            );
+        }
+        let mut image = image::RgbaImage::from_raw(width as u32, height as u32, bytes).unwrap();
+        image::imageops::flip_vertical_in_place(&mut image);
+        image.save(path).unwrap();
+    }
+    eprintln!("Verified media artwork texture, elapsed/duration labels and seek slider");
+    // This is a read-only test; it never sends a control to the player.
+}

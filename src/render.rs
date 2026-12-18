@@ -398,12 +398,23 @@ impl Renderer {
                 .bind_texture(gl::TEXTURE_2D, Some(self.glyph_texture));
         }
     }
-    fn image(&mut self, path: &str, r: Rect, radius: f32, tint: Option<(Color, Color)>) -> bool {
-        let Some((texture, age)) = self.textures.get_mut(path) else {
+    fn image(
+        &mut self,
+        key: &str,
+        path: &str,
+        r: Rect,
+        radius: f32,
+        tint: Option<(Color, Color)>,
+    ) -> bool {
+        let Some((texture, age)) = self.textures.get_mut(key) else {
             let loader = self
                 .loader
                 .get_or_insert_with(|| Loader::new().expect("image worker"));
-            loader.request(path);
+            if key == path {
+                loader.request(path);
+            } else {
+                loader.request_key(key, path);
+            }
             self.waiting = true;
             return false;
         };
@@ -485,7 +496,7 @@ impl Renderer {
                 }
                 Paint::PopClip => self.clip = clips.pop().expect("balanced viewport"),
                 Paint::Image(rect, path, radius, fallback) => {
-                    if !self.image(path, physical(*rect), radius * scale, None)
+                    if !self.image(path, path, physical(*rect), radius * scale, None)
                         && let Some((label, size, color)) = fallback
                     {
                         self.text(physical(*rect), label, size * scale, font, *color, false)
@@ -494,10 +505,30 @@ impl Renderer {
                 Paint::TintedImage(rect, path, radius, color, background) => {
                     self.image(
                         path,
+                        path,
                         physical(*rect),
                         radius * scale,
                         Some((*color, *background)),
                     );
+                }
+                Paint::Artwork {
+                    bounds,
+                    path,
+                    key,
+                    radius,
+                    fallback_size,
+                    fallback_color,
+                } => {
+                    if !self.image(key, path, physical(*bounds), radius * scale, None) {
+                        self.text(
+                            physical(*bounds),
+                            "♪",
+                            fallback_size * scale,
+                            font,
+                            *fallback_color,
+                            false,
+                        );
+                    }
                 }
                 // Negative kind selects a solid fill with two stroke colors.
                 Paint::GradientFrame(r, fill, radius, border, g) => {

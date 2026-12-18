@@ -220,6 +220,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         app.create(0, &q)
     }
     let mut memory = log_memory.then(diagnostics::MemoryLog::new);
+    let mut media_progress_deadline: Option<std::time::Instant> = None;
     let application_move = loop {
         queue.dispatch_pending(&mut app)?;
         if !app.quit
@@ -263,8 +264,14 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                     matches!(surface_kind(id), SurfaceKind::Bar | SurfaceKind::Preview(4));
             }
         }
-        if let Some(reading) = app.media_feed.as_mut().and_then(|feed| feed.take())
-            && app.model.update_media(
+        if let Some(reading) = app.media_feed.as_mut().and_then(|feed| feed.take()) {
+            let track_changed = app
+                .model
+                .snapshot()
+                .live_media
+                .as_ref()
+                .is_none_or(|previous| !previous.same_track(&reading));
+            if app.model.update_media(
                 reading,
                 app.config.bar.max_title_chars,
                 app.config.theme.animation_ms != 0
@@ -273,20 +280,29 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                         .bar
                         .modules
                         .contains(&crate::config::Module::Media),
-            )
-        {
-            if app.trace
-                && let Some(reading) = &app.model.snapshot().live_media
-            {
-                eprintln!(
-                    "Live media refreshed: player={}, playing={}",
-                    !reading.owner.is_empty(),
-                    reading.playing
-                );
-            }
-            for (&id, surface) in &mut app.surfaces {
-                surface.frames.dirty |=
-                    matches!(surface_kind(id), SurfaceKind::Bar | SurfaceKind::Preview(5));
+            ) {
+                if app.trace
+                    && let Some(reading) = &app.model.snapshot().live_media
+                {
+                    eprintln!(
+                        "Live media refreshed: player={}, playing={}, art={}, position={}, seek={}",
+                        !reading.owner.is_empty(),
+                        reading.playing,
+                        reading.artwork.is_some(),
+                        reading.position.is_some(),
+                        reading.seekable()
+                    );
+                }
+                for (&id, surface) in &mut app.surfaces {
+                    let kind = surface_kind(id);
+                    surface.frames.dirty |=
+                        matches!(kind, SurfaceKind::Bar | SurfaceKind::Preview(5));
+                    if track_changed && kind == SurfaceKind::Preview(5) {
+                        surface.pressed = None;
+                        surface.hover = None;
+                        surface.nav = None;
+                    }
+                }
             }
         }
         if app.model.advance_media_title(std::time::Instant::now()) {
@@ -348,6 +364,33 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 s.frames.dirty |= s.waiting_images;
             }
         }
+        // Local time only: no service reads for progress. Wake once per
+        // second while a playing track's media panel is visible.
+        let now = std::time::Instant::now();
+        let panel_open = app.model.snapshot().open[5];
+        if media_progress_deadline.is_some_and(|deadline| now >= deadline) {
+            media_progress_deadline = None;
+            if panel_open && let Some(surface) = app.surfaces.get_mut(&(PREVIEW + 5)) {
+                surface.frames.dirty = true;
+            }
+        }
+        let moving = panel_open
+            && app
+                .model
+                .snapshot()
+                .live_media
+                .as_ref()
+                .is_some_and(|reading| {
+                    reading.playing
+                        && reading
+                            .position_at(now)
+                            .is_some_and(|pos| reading.length_us.is_none_or(|length| pos < length))
+                });
+        if moving {
+            media_progress_deadline.get_or_insert(now + std::time::Duration::from_secs(1));
+        } else {
+            media_progress_deadline = None;
+        }
         app.draw(&q);
         // EGL uses the same connection. Dispatch events it may have read
         // into the client queue before going back to sleep.
@@ -360,6 +403,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .deadline()
                 .into_iter()
                 .chain(app.model.snapshot().deadline())
+                .chain(media_progress_deadline)
                 .chain(memory.as_ref().map(|log| log.next))
                 .min(),
             events::SourceFds {

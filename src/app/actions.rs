@@ -166,6 +166,12 @@ impl App {
                 self.menu_anchors[index] = None;
             }
         }
+        if action == Action::Toggle(5)
+            && now.open[5]
+            && let Some(feed) = &self.media_feed
+        {
+            feed.refresh_position();
+        }
         let timer_changed = old_timer != now.timer.bar_state();
         let notice_changed = old_notice != now.timer_notice;
         for (&id, s) in &mut self.surfaces {

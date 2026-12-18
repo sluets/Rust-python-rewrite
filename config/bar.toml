@@ -14,6 +14,9 @@ reserve_space = true
 left_click_menus = true
 # Title only, excluding artist. 0 uses all available space.
 max_title_chars = 0
+# Live media text font/size; omit these to inherit the theme.
+media_font = "Noto Sans Mono"
+media_font_size = 18
 
 [tray]
 # Icon colors: "original", "monochrome" (theme foreground), or "accent".

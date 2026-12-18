@@ -2,12 +2,34 @@
 set -eu
 cd "$(dirname "$0")"
 export CARGO_TARGET_DIR="$PWD/target"
+export CARGO_HOME="$PWD/target/local-cargo"
+export TMPDIR="$PWD/target/local-tmp"
+export XDG_CACHE_HOME="$PWD/target/test-cache"
+mkdir -p "$CARGO_HOME" "$TMPDIR" "$XDG_CACHE_HOME"
+
 cargo fmt --all -- --check
 cargo check --locked --all-targets
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked --release
 ./build.sh
 ./run.sh --check-config
-if [ "${1:-}" = "--offscreen" ]; then
-    EGL_PLATFORM=surfaceless cargo test --locked --release -- --ignored --nocapture
-fi
+
+for option in "$@"; do
+    case "$option" in
+        --offscreen)
+            # Select only rendering tests. Other ignored tests need a private
+            # player or an explicitly chosen live read-only test session.
+            EGL_PLATFORM=surfaceless MESA_SHADER_CACHE_DISABLE=true cargo test --locked --release -- --ignored --exact render::tests::pixels --nocapture
+            EGL_PLATFORM=surfaceless MESA_SHADER_CACHE_DISABLE=true cargo test --locked --release -- --ignored --exact render::tests::tray_icon_tint_preserves_alpha_contrast_and_texture --nocapture
+            ;;
+        --mpris)
+            SHELL_LAB_EXPECT_GETALL=1 SHELL_LAB_EXPECT_POSITION_GET=7 timeout -k 1s 8s python3 -IB tests/mpris_fixture.py cargo test --locked --release -- --ignored --exact media::private_player_round_trip --nocapture
+            timeout -k 1s 8s python3 -IB tests/mpris_fixture.py cargo test --locked --release -- --ignored --exact media::private_player_lifecycle --nocapture
+            SHELL_LAB_EXPECT_GETALL=1 SHELL_LAB_EXPECT_POSITION_GET=5 SHELL_LAB_EXPECT_POSITION_SET=1 timeout -k 1s 8s python3 -IB tests/mpris_fixture.py cargo test --locked --release -- --ignored --exact media::private_player_position_artwork_and_seek --nocapture
+            ;;
+        *)
+            echo "Unknown test option: $option" >&2
+            exit 2
+            ;;
+    esac
+done

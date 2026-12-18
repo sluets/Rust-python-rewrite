@@ -1,5 +1,21 @@
 # Changelog
 
+## End-of-day checkpoint · 17 December 2026
+
+User approved the Rev 0.2-dev16 live bar's visual parity with the Python bar and chose to retain Tauon while other shell functions are integrated. Updated the roadmap and handoff. Separated the offscreen and private-MPRIS test script paths and required a private fixture marker for MPRIS control tests. Final combined regression run passed (140 ordinary tests, two offscreen and three private MPRIS tests).
+
+## Rev 0.2-dev16 · Media label font and spacing · 17 December 2026
+
+Added reloadable media_font and media_font_size overrides to the live bar, defaulting in the shipping config to Noto Sans Mono at 18 logical pixels to match the Python label spacing. All measurement and rendering use the chosen font.
+
+140 ordinary tests, three private MPRIS tests and AMD dual-output visual captures passed.
+
+## Rev 0.2-dev15 · Live media dropdown · 17 December 2026
+
+Added read-only local album artwork, track duration, event-anchored playback position, and capability-gated seeking in the live media panel. The timeline advances locally only while visible and playing, with no periodic MPRIS queries. Seek requests target the displayed track and are committed when dragging ends. The simulated GUI remains available.
+
+139 ordinary tests, three private MPRIS tests, existing offscreen pixel regressions and real-data Tauon offscreen panel render passed. Actual desktop seek interaction remains pending.
+
 ## Rev 0.2-dev14 · Tray icon color modes · 17 December 2026
 
 Added a reloadable [tray] icon_color setting for original, monochrome and accent. Tinting retains transparency and contrast using cached image textures. Existing configurations retain original colors. The current sample tray is still simulated.

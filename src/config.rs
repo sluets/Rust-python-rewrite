@@ -103,6 +103,8 @@ pub struct Bar {
     pub widths: std::collections::HashMap<Module, u32>,
     #[serde(default)]
     pub max_title_chars: u32,
+    pub media_font: Option<String>,
+    pub media_font_size: Option<u32>,
     pub tray: Option<TrayStyle>,
     #[serde(default)]
     pub brackets: Brackets,
@@ -440,6 +442,13 @@ impl Config {
             views.push((layout, style));
         }
         if bar.max_title_chars > 4096
+            || bar
+                .media_font
+                .as_ref()
+                .is_some_and(|font| font.trim().is_empty())
+            || bar
+                .media_font_size
+                .is_some_and(|size| !(10..=32).contains(&size) || bar.height < size + 8)
             || bar.tray.as_ref().is_some_and(TrayStyle::invalid)
             || !identifier(&bar.namespace)
             || !(theme.size + 8..=100).contains(&bar.height)

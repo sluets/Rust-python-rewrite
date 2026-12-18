@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import sys
 from threading import Thread
+from pathlib import Path
 
 import dbus.service
 from dbus.mainloop.glib import DBusGMainLoop
@@ -21,6 +22,9 @@ class Player(dbus.service.Object):
     index = 0
     status = "Paused"
     get_all_calls = 0
+    get_position_calls = 0
+    set_position_calls = 0
+    position_us = 12_000_000
     custom_title = ""
 
     @dbus.service.method(PROPS, in_signature="s", out_signature="a{sv}")
@@ -33,8 +37,14 @@ class Player(dbus.service.Object):
             raise dbus.exceptions.DBusException("Unknown interface")
         return {
             "PlaybackStatus": self.status,
+            "Position": dbus.Int64(self.position_us),
+            "Rate": dbus.Double(1.0),
+            "CanSeek": True,
             "Metadata": dbus.Dictionary({
                 "mpris:trackid": dbus.ObjectPath(f"/track/{self.index}"),
+                "mpris:length": dbus.Int64((180_000_000, 120_000_000)[self.index]),
+                "mpris:artUrl": (Path(__file__).resolve().parent.parent / "assets" / "wallpapers" /
+                                 ("02.jpg", "03.webp")[self.index]).as_uri(),
                 "xesam:title": self.custom_title or ("First Song", "Café 月")[self.index],
                 "xesam:artist": dbus.Array(["Test Artist"], signature="s"),
             }, signature="sv"),
@@ -44,6 +54,8 @@ class Player(dbus.service.Object):
 
     @dbus.service.method(PROPS, in_signature="ss", out_signature="v")
     def Get(self, interface, key):
+        if key == "Position":
+            self.get_position_calls += 1
         return self.properties(interface)[key]
 
     @dbus.service.signal(PROPS, signature="sa{sv}as")
@@ -61,7 +73,24 @@ class Player(dbus.service.Object):
     @dbus.service.method(PLAYER)
     def Next(self):
         self.index = (self.index + 1) % 2
+        self.position_us = 0
         self.publish("Metadata")
+
+    @dbus.service.signal(PLAYER, signature="x")
+    def Seeked(self, position):
+        pass
+
+    @dbus.service.method(PLAYER, in_signature="ox", out_signature="")
+    def SetPosition(self, track, position):
+        self.set_position_calls += 1
+        if str(track) == f"/track/{self.index}" and 0 <= position <= (180_000_000, 120_000_000)[self.index]:
+            self.position_us = int(position)
+            self.Seeked(dbus.Int64(self.position_us))
+
+    @dbus.service.method("org.shelllab.Fixture")
+    def JumpExternal(self):
+        self.position_us = 42_000_000
+        self.Seeked(dbus.Int64(self.position_us))
 
     @dbus.service.method("org.shelllab.Fixture", in_signature="s", out_signature="")
     def SetTitle(self, title):
@@ -79,6 +108,7 @@ class Player(dbus.service.Object):
     @dbus.service.method(PLAYER)
     def Previous(self):
         self.index = (self.index - 1) % 2
+        self.position_us = 0
         self.publish("Metadata")
 
 
@@ -94,13 +124,22 @@ def exercise(address):
     worker.start()
     try:
         if len(sys.argv) > 1:
-            environment = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=address)
+            environment = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=address, SHELL_LAB_PRIVATE_MPRIS="1")
             subprocess.run(sys.argv[1:], env=environment, check=True, timeout=5)
             expected = os.environ.get("SHELL_LAB_EXPECT_GETALL")
             if expected is not None:
                 if player.get_all_calls != int(expected):
                     raise RuntimeError(f"Expected {expected} GetAll, got {player.get_all_calls}")
                 print(f"Verified {player.get_all_calls} initial GetAll calls across external changes and idle wait")
+            for name, actual in [
+                ("SHELL_LAB_EXPECT_POSITION_GET", player.get_position_calls),
+                ("SHELL_LAB_EXPECT_POSITION_SET", player.set_position_calls),
+            ]:
+                expected = os.environ.get(name)
+                if expected is not None and actual != int(expected):
+                    raise RuntimeError(f"{name}: expected {expected}, got {actual}")
+                if expected is not None:
+                    print(f"{name}: {actual} verified")
         if NAME not in client.list_names():
             raise RuntimeError("Player discovery failed")
         proxy = client.get_object(NAME, PATH, introspect=False)

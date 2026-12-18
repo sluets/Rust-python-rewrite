@@ -44,6 +44,17 @@ impl View<'_> {
         let b = &self.config.bar;
         let m = self.model;
         let live = matches!(&display, WorkspaceDisplay::Live(_));
+        let media_font = if live {
+            b.media_font.as_deref().unwrap_or(&t.font)
+        } else {
+            &t.font
+        };
+        let media_size = if live {
+            b.media_font_size.unwrap_or(t.size)
+        } else {
+            t.size
+        } as f32;
+        let media_override = live && (b.media_font.is_some() || b.media_font_size.is_some());
         let mut s = Scene::frame(w, h, t);
         let media = if let Some(reading) = &m.live_media {
             if reading.owner.is_empty() {
@@ -168,7 +179,9 @@ impl View<'_> {
             }
             let emphasis =
                 highlighted && matches!(module, Workspaces | Network | Bluetooth | Volume);
-            let label_size = if emphasis {
+            let label_size = if module == Media {
+                Some(media_size as u32)
+            } else if emphasis {
                 if workspace {
                     b.hover.workspace_size
                 } else {
@@ -182,6 +195,8 @@ impl View<'_> {
             let icon_font = live && utility_icon(module).is_some();
             let label_font = if icon_font {
                 UTILITY_ICON_FONT
+            } else if module == Media {
+                media_font
             } else {
                 &t.font
             };
@@ -216,7 +231,7 @@ impl View<'_> {
             );
             last_workspace = workspace;
         }
-        let mut label_width = |text: &str| measure(text, t.size as f32, &t.font, false);
+        let mut label_width = |text: &str| measure(text, media_size, media_font, false);
         let edge = b.edge_padding as f32;
         row.shrink_first(
             w - 2. * edge,
@@ -287,7 +302,18 @@ impl View<'_> {
                     }
                 } else if module == Media {
                     let shown = crate::layout::ellipsize(&text, content, &mut label_width);
-                    s.label(inner, &shown, t.size as f32, color);
+                    if media_override {
+                        s.paint.push(Paint::StyledLabel(
+                            inner,
+                            shown,
+                            media_size,
+                            color,
+                            media_font.into(),
+                            false,
+                        ));
+                    } else {
+                        s.label(inner, &shown, media_size, color);
+                    }
                 } else if strong || icon_font {
                     s.paint.push(Paint::StyledLabel(
                         inner,

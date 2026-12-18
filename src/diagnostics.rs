@@ -28,6 +28,7 @@ impl DebugOptions {
             for i in 1..n {
                 let r = match &s.paint[i] {
                     Paint::Corners(_) | Paint::PushClip(_) | Paint::PopClip => continue,
+                    Paint::Artwork { bounds, .. } => *bounds,
                     Paint::Image(r, ..)
                     | Paint::TintedImage(r, ..)
                     | Paint::Input(r, ..)

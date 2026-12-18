@@ -89,7 +89,12 @@ impl App {
             let delta = if key == Key::Left { -5 } else { 5 };
             match (target, key) {
                 (Action::Seek(_), Key::Left | Key::Right) => {
-                    self.dispatch(Action::Seek(m.seconds.saturating_add_signed(delta)));
+                    let value = m
+                        .live_media
+                        .as_ref()
+                        .and_then(|reading| reading.seek_value(std::time::Instant::now()))
+                        .unwrap_or(m.seconds);
+                    self.dispatch(Action::Seek(value.saturating_add_signed(delta)));
                     return;
                 }
                 (Action::Level(_), Key::Left | Key::Right) => {
@@ -251,7 +256,9 @@ impl App {
             ) && s.pressed != next
             {
                 s.pressed = next;
-                if let Some(a) = next {
+                if let Some(a) = next
+                    && !(self.media_feed.is_some() && matches!(a, Action::Seek(_)))
+                {
                     self.dispatch(a);
                 }
             }
