@@ -597,6 +597,7 @@ fn notification_replacement_animates_visible_text_and_updates_actions_immediatel
     let notice = |generation, body: &str, summary: &str| Notice {
         id: generation as u32,
         generation,
+        app_name: "Fixture".into(),
         summary: summary.into(),
         body: body.into(),
         icon: None,
@@ -656,6 +657,41 @@ fn notification_replacement_animates_visible_text_and_updates_actions_immediatel
     model.update_notification(Some(notice(6, "Fresh", "Card")), true, step);
     check(&model, 6, &["Fresh", "Card"]);
     assert!(model.snapshot().deadline().is_none());
+
+    let mut music = notice(7, "Song title", "Artist name");
+    music.app_name = "Shell Lab Music".into();
+    music.icon = Some(crate::notifications::Icon::File(
+        "assets/wallpapers/02.jpg".into(),
+    ));
+    model.update_notification(Some(music), false, step);
+    let scene = View {
+        config: &config,
+        model: model.snapshot(),
+        hover: None,
+        pressed: None,
+    }
+    .preview(2, 356., 118.);
+    let rows: Vec<_> = scene
+        .paint
+        .iter()
+        .filter_map(|paint| match paint {
+            Paint::Flow(bounds, text, size, color, wrap) => {
+                Some((*bounds, text.as_str(), *size, *color, *wrap))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rows.len(), 2);
+    assert_eq!((rows[0].1, rows[1].1), ("Song title", "Artist name"));
+    assert_eq!(
+        (rows[0].2, rows[0].3, rows[0].4),
+        (rows[1].2, rows[1].3, rows[1].4)
+    );
+    assert!(!rows[0].4 && rows[0].0.1 < rows[1].0.1);
+    assert!(scene.paint.iter().any(|paint| matches!(
+        paint, Paint::NotificationIcon(_, _, crate::notifications::Icon::File(path), _)
+            if path == "assets/wallpapers/02.jpg"
+    )));
 }
 
 #[test]
@@ -1236,6 +1272,28 @@ fn real_media_panel_draws_cover_duration_position_and_seek_capability() {
     assert!(panel.paint.iter().any(
         |paint| matches!(paint, Paint::Artwork { path, .. } if path == "assets/wallpapers/02.jpg")
     ));
+    let metadata: Vec<_> = panel
+        .paint
+        .iter()
+        .filter_map(|paint| match paint {
+            Paint::Flow(bounds, text, size, color, wrap)
+                if text == "Local song" || text == "Actual artist" =>
+            {
+                Some((*bounds, text.as_str(), *size, *color, *wrap))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(metadata.len(), 2);
+    assert_eq!(
+        (metadata[0].1, metadata[1].1),
+        ("Local song", "Actual artist")
+    );
+    assert_eq!(
+        (metadata[0].2, metadata[0].3, metadata[0].4),
+        (metadata[1].2, metadata[1].3, metadata[1].4)
+    );
+    assert!(!metadata[0].4 && metadata[0].0.1 < metadata[1].0.1);
     for text in ["1:30", "3:00"] {
         assert!(
             panel

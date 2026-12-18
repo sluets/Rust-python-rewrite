@@ -42,20 +42,16 @@ impl Panel<'_> {
         } else {
             self.label(art_bounds, "♪", 1.5, t.secondary);
         }
-        self.scene.paint.push(Paint::Flow(
-            self.rect(d + 8., 0., w - d - 8., d * 0.56),
-            title.into(),
-            t.size as f32 * self.canvas.scale * 1.08,
-            t.foreground,
-            true,
-        ));
-        self.scene.paint.push(Paint::Flow(
-            self.rect(d + 8., d * 0.56, w - d - 8., d * 0.38),
-            artist.into(),
-            t.size as f32 * self.canvas.scale,
-            t.secondary,
-            false,
-        ));
+        let size = t.size as f32 * self.canvas.scale * 1.08;
+        for (index, text) in [title, artist].into_iter().enumerate() {
+            self.scene.paint.push(Paint::Flow(
+                self.rect(d + 8., index as f32 * d * 0.5, w - d - 8., d * 0.5),
+                text.into(),
+                size,
+                t.foreground,
+                false,
+            ));
+        }
         let now = std::time::Instant::now();
         let y = h * if volume_row { 0.41 } else { 0.51 };
         let time_height = h * if volume_row { 0.18 } else { 0.20 };
