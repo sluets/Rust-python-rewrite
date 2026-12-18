@@ -1,4 +1,5 @@
 mod app;
+mod audio;
 mod bar_menu;
 mod clock;
 mod config;
@@ -20,6 +21,7 @@ mod pacing;
 mod render;
 mod state;
 mod tools;
+mod tray;
 mod ui;
 mod widgets;
 

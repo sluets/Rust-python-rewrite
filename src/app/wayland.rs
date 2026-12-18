@@ -196,7 +196,9 @@ handler!(layer, ZwlrLayerSurfaceV1, Id, |a, o, e, id, _q| {
                     width as i32
                 };
                 s.height = if height == 0 {
-                    a.config.views[(*id - PREVIEW) as usize].0.height as i32
+                    s.requested_tray_height
+                        .unwrap_or(a.config.views[(*id - PREVIEW) as usize].0.height)
+                        as i32
                 } else {
                     height as i32
                 };
@@ -391,10 +393,27 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
         } if a.focus == Some(PREVIEW + 6) => {
             if let Some(surface) = a.surfaces.get(&(PREVIEW + 6)) {
                 let action = match surface.scene.hit(a.pointer_xy.0, a.pointer_xy.1) {
+                    Some(Action::TrayActivate(id)) => Action::TrayContext(id),
+                    _ if a.model.snapshot().live_tray.is_some() => Action::TrayMenuClose,
                     Some(Action::Menu(i)) => Action::Menu(i),
                     _ => Action::Menu(None),
                 };
                 a.dispatch(action);
+            }
+        }
+        wl_pointer::Event::Button {
+            button: 0x112,
+            state: WEnum::Value(wl_pointer::ButtonState::Pressed),
+            ..
+        } => {
+            if let Some(
+                Action::TrayActivate(id) | Action::TrayBarItem(id) | Action::TrayDedicated(id),
+            ) = a
+                .focus
+                .and_then(|id| a.surfaces.get(&id))
+                .and_then(|surface| surface.scene.hit(a.pointer_xy.0, a.pointer_xy.1))
+            {
+                a.dispatch(Action::TraySecondary(id));
             }
         }
         wl_pointer::Event::Button {

@@ -26,6 +26,8 @@ The Rust archive contains the authoritative Cargo.lock and rust-toolchain.toml. 
 | Live bar typography and utility icons | Existing Noto Sans Mono (live media label) and JetBrainsMono Nerd Font (three private-use utility glyphs). Verified on the AMD desktop. |
 | Live utility shortcuts | Optional installed `kitty` and `nmtui`, `blueman-manager`, and `pavucontrol`. Standard Rust process launch and wait on an on-demand worker. No new Cargo dependencies. |
 | Native notification daemon | Existing runtime libgio-2.0.so.0 and locked libloading. GDBus object registration and method/signal handling. Existing Rust image decoder and GLES rendering. The optional private test uses the same Python D-Bus/GLib dependencies as the MPRIS fixture. |
+| Live sound dropdown | Optional installed runtime libpulse.so.0 and an existing PulseAudio-compatible server (including PipeWire-Pulse). Uses the locked libloading dependency and native subscription callbacks; pavucontrol remains optional for the full mixer. |
+| Live StatusNotifier tray | Existing runtime libgio-2.0.so.0 and locked libloading. GDBus watcher registration, event subscriptions and item/DBusMenu calls. Named icons and ARGB pixmaps reuse existing image and GLES resources. Private fixture uses existing Python D-Bus and GLib. |
 | Future integrations | Prefer native event subscriptions and cached state |
 | Unix sockets | Rust std, no Hyprland wrapper, no socket2 direct requirement |
 | GTK/Qt/Quickshell/Vulkan | Excluded |

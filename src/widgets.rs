@@ -14,6 +14,13 @@ pub enum Paint {
     Image(Rect, String, f32, Option<(String, f32, Color)>),
     TintedImage(Rect, String, f32, Color, Color),
     NotificationIcon(Rect, String, crate::notifications::Icon, f32),
+    TraySource(
+        Rect,
+        String,
+        crate::images::Source,
+        f32,
+        Option<(Color, Color)>,
+    ),
     Artwork {
         bounds: Rect,
         path: String,
@@ -86,6 +93,32 @@ impl Scene {
                 self.paint
                     .push(Paint::TintedImage(r, path, radius, color, theme.background));
             }
+        }
+    }
+    pub fn live_tray_icon(
+        &mut self,
+        bounds: Rect,
+        item: &crate::tray::Item,
+        radius: f32,
+        theme: &Theme,
+        style: Option<&TrayStyle>,
+    ) {
+        if let Some(source) = &item.icon {
+            let tint = match style.map_or(TrayIconColor::Original, |style| style.icon_color) {
+                TrayIconColor::Original => None,
+                TrayIconColor::Monochrome => Some((theme.foreground, theme.background)),
+                TrayIconColor::Accent => Some((theme.accent, theme.background)),
+            };
+            self.paint.push(Paint::TraySource(
+                bounds,
+                format!("tray:{}:{}", item.id, item.icon_revision),
+                source.clone(),
+                radius,
+                tint,
+            ));
+        } else {
+            let initial = item.title.chars().next().unwrap_or('?').to_string();
+            self.label(bounds, &initial, bounds.3 * 0.75, theme.foreground);
         }
     }
     pub fn paragraph(&mut self, r: Rect, text: &str, size: f32, color: Color) {

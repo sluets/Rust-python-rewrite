@@ -98,6 +98,14 @@ impl Default for Snapshot {
                 ("Music", "Music"),
                 ("Files", "Files"),
             ],
+            live_tray: None,
+            tray_page: 0,
+            tray_menu_scroll: 0,
+            tray_direct: None,
+            live_audio: None,
+            sound_open: false,
+            sound_scroll: 0,
+            tray_request: 0,
             tracks: [
                 ("Rags", "NoMeansNo", "assets/record.svg"),
                 (

@@ -603,6 +603,32 @@ fn tray_icon_tint_preserves_alpha_contrast_and_texture() {
     renderer.draw(&original_scene, 64, 64, 1., "sans");
     assert_eq!(original, pixels(&renderer));
     assert_eq!(renderer.textures[&path].0.unwrap().handle, handle);
+    let raw = crate::images::Source::Pixels(std::sync::Arc::new(
+        Pixels::from_tray_pixmap(1, 1, &[128, 200, 100, 50]).unwrap(),
+    ));
+    let raw_scene = [Paint::TraySource(
+        bounds,
+        "tray:1:1".into(),
+        raw.clone(),
+        0.,
+        None,
+    )];
+    renderer.draw(&raw_scene, 64, 64, 1., "sans");
+    let original = pixels(&renderer);
+    let center = (32 * 64 + 32) * 4;
+    assert_eq!(&original[center..center + 4], &[100, 50, 25, 128]);
+    let handle = renderer.textures["tray:1:1"].0.unwrap().handle;
+    let tinted = [Paint::TraySource(
+        bounds,
+        "tray:1:1".into(),
+        raw,
+        0.,
+        Some(([0., 1., 0., 1.], [0., 0., 0., 1.])),
+    )];
+    renderer.draw(&tinted, 64, 64, 1., "sans");
+    let image = pixels(&renderer);
+    assert_eq!(&image[center..center + 4], &[0, 128, 0, 128]);
+    assert_eq!(renderer.textures["tray:1:1"].0.unwrap().handle, handle);
 }
 
 #[test]

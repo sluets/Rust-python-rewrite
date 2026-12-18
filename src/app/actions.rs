@@ -3,6 +3,23 @@ use super::*;
 
 impl App {
     pub(super) fn bar_click(&mut self, button: Action, right: bool) {
+        if button == Action::Volume && self.model.snapshot().live_audio.is_some() {
+            if right {
+                self.dispatch(Action::SoundMixer);
+            } else {
+                self.open_sound();
+            }
+            return;
+        }
+        if let Action::TrayDedicated(id) | Action::TrayBarItem(id) = button {
+            self.open_tray_menu(id);
+            return;
+        }
+        if button == Action::Toggle(6)
+            && (self.model.snapshot().tray_direct.is_some() || self.model.snapshot().sound_open)
+        {
+            self.close_preview(PREVIEW + 6);
+        }
         let Some(action) = bar_menu::click(button, right, self.config.bar.left_click_menus) else {
             return;
         };
@@ -40,6 +57,97 @@ impl App {
         }
         self.dispatch(action);
     }
+    fn open_sound(&mut self) {
+        let anchor = if self.config.views[6].0.position == Position::Bar {
+            let Some(output) = self.focus else {
+                return;
+            };
+            let Some(bar) = self.surfaces.get(&output) else {
+                return;
+            };
+            let Some(anchor) =
+                bar_menu::Anchor::read_sound(output, &bar.scene, bar.width, bar.height)
+            else {
+                return;
+            };
+            Some(anchor)
+        } else {
+            None
+        };
+        let toggle = self.model.snapshot().sound_open
+            && self.model.snapshot().open[6]
+            && self.menu_anchors[6].map(|a| a.output) == anchor.map(|a| a.output);
+        if self.model.snapshot().open[6] {
+            self.close_preview(PREVIEW + 6);
+        }
+        if toggle {
+            return;
+        }
+        self.menu_anchors[6] = anchor;
+        self.model.open_sound();
+        self.dispatch(Action::Toggle(6));
+    }
+    fn open_tray_menu(&mut self, id: u64) {
+        let anchor = if self.config.views[6].0.position == Position::Bar {
+            let Some(output) = self.focus else {
+                return;
+            };
+            let Some(bar) = self.surfaces.get(&output) else {
+                return;
+            };
+            let Some(anchor) =
+                bar_menu::Anchor::read_tray_item(output, id, &bar.scene, bar.width, bar.height)
+            else {
+                return;
+            };
+            Some(anchor)
+        } else {
+            None
+        };
+        let open = self.model.snapshot().open[6];
+        let same_output =
+            self.menu_anchors[6].map(|anchor| anchor.output) == anchor.map(|anchor| anchor.output);
+        if open
+            && same_output
+            && self
+                .model
+                .snapshot()
+                .tray_direct
+                .is_some_and(|(item, _)| item == id)
+        {
+            self.close_preview(PREVIEW + 6);
+            return;
+        }
+        if open && (!same_output || self.model.snapshot().sound_open) {
+            self.close_preview(PREVIEW + 6);
+        }
+        self.menu_anchors[6] = anchor;
+        let request = self.model.open_tray_item(id);
+        if !self.model.snapshot().open[6] {
+            self.dispatch(Action::Toggle(6));
+        }
+        if let Some(surface) = self.surfaces.get_mut(&(PREVIEW + 6)) {
+            surface.pressed = None;
+            surface.hover = None;
+            surface.nav = None;
+            surface.frames.dirty = true;
+            if let Some(anchor) = anchor
+                && let Role::Overlay(layer) = &surface.role
+            {
+                let layout = &self.config.views[6].0;
+                overlay_geometry(
+                    layer,
+                    layout,
+                    Some(anchor.placement(&self.config.bar, layout)),
+                );
+                surface.requested_tray_height = None;
+                surface.wl.commit();
+            }
+        }
+        if let Some(feed) = &self.tray_feed {
+            feed.request(crate::tray::Intent::DirectContext(id, request));
+        }
+    }
     pub(super) fn close_output_menus(&mut self, output: Id) {
         for index in 4..=6 {
             if self.menu_anchors[index].is_some_and(|a| a.output == output) {
@@ -55,6 +163,96 @@ impl App {
         }
     }
     pub(super) fn dispatch(&mut self, action: Action) {
+        if action == Action::SoundMixer {
+            if self.model.snapshot().sound_open {
+                self.close_preview(PREVIEW + 6);
+            }
+            crate::desktop::launch_bar_utility(Action::Volume);
+            return;
+        }
+        if let Action::SoundScroll(delta) = action {
+            let layout = &self.config.views[6].0;
+            let height = self
+                .surfaces
+                .get(&(PREVIEW + 6))
+                .map_or(self.tray_popup_height(&self.config), |s| {
+                    s.height.max(1) as u32
+                });
+            let head = if layout.title || layout.show_close {
+                46
+            } else {
+                0
+            };
+            self.model.scroll_sound(
+                delta,
+                crate::audio::output_capacity(height.saturating_sub(2 * layout.padding + head)),
+            );
+            if let Some(surface) = self.surfaces.get_mut(&(PREVIEW + 6)) {
+                surface.frames.dirty = true;
+            }
+            return;
+        }
+        if matches!(
+            action,
+            Action::SoundVolume(_) | Action::SoundMute | Action::SoundSelect(_)
+        ) {
+            if let Some(feed) = &self.audio_feed {
+                use crate::audio::Intent;
+                let selected = self
+                    .model
+                    .snapshot()
+                    .live_audio
+                    .as_ref()
+                    .and_then(|audio| audio.selected());
+                let intent = match action {
+                    Action::SoundSelect(index) => Some(Intent::Select(index)),
+                    Action::SoundVolume(value) => {
+                        selected.map(|out| Intent::Volume(out.index, value))
+                    }
+                    Action::SoundMute => selected.map(|out| Intent::Mute(out.index, !out.muted)),
+                    _ => None,
+                };
+                if let Some(intent) = intent {
+                    feed.request(intent);
+                }
+            }
+            return;
+        }
+        if action == Action::TrayMenuClose && self.model.snapshot().tray_direct.is_some() {
+            self.close_preview(PREVIEW + 6);
+            return;
+        }
+        if let Action::TrayPage(delta) = action {
+            let capacity = self.tray_menu_capacity();
+            self.model
+                .page_tray(delta, &self.config.bar.modules, capacity);
+            if let Some(surface) = self.surfaces.get_mut(&(PREVIEW + 6)) {
+                surface.frames.dirty = true;
+            }
+            return;
+        }
+        if let Some(feed) = &self.tray_feed {
+            use crate::tray::Intent;
+            let intent = match action {
+                Action::TrayActivate(id) => Some(Intent::Activate(id)),
+                Action::TrayContext(id) => Some(Intent::Context(id)),
+                Action::TraySecondary(id) => Some(Intent::Secondary(id)),
+                Action::TrayScroll(id, delta) => Some(Intent::Scroll(id, delta)),
+                Action::TrayMenuRow(generation, id) => Some(Intent::MenuRow(generation, id)),
+                Action::TrayMenuBack(generation) => Some(Intent::MenuBack(generation)),
+                Action::TrayMenuClose => Some(Intent::MenuClose),
+                _ => None,
+            };
+            if let Some(intent) = intent {
+                feed.request(intent);
+                return;
+            }
+            if matches!(action, Action::Close(6))
+                || action == Action::Toggle(6) && self.model.snapshot().open[6]
+            {
+                feed.request(Intent::MenuClose);
+            }
+        }
         if let Some(feed) = &self.notification_feed {
             use crate::notifications::Intent;
             let intent = match action {

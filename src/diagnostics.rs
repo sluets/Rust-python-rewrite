@@ -32,6 +32,7 @@ impl DebugOptions {
                     Paint::Image(r, ..)
                     | Paint::TintedImage(r, ..)
                     | Paint::NotificationIcon(r, ..)
+                    | Paint::TraySource(r, ..)
                     | Paint::Input(r, ..)
                     | Paint::GradientFrame(r, ..)
                     | Paint::StyledLabel(r, ..)

@@ -53,11 +53,14 @@ fn is_special(name: &str) -> bool {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Snapshot(BTreeMap<String, Vec<Label>>);
+pub struct Snapshot(BTreeMap<String, Vec<Label>>, BTreeMap<String, u32>);
 
 impl Snapshot {
     pub fn labels(&self, output: &str) -> Option<&[Label]> {
         self.0.get(output).map(Vec::as_slice)
+    }
+    pub fn usable_height(&self, output: &str) -> Option<u32> {
+        self.1.get(output).copied()
     }
 }
 
@@ -124,11 +127,24 @@ impl WorkspaceRef {
 struct Monitor {
     name: String,
     #[serde(default)]
+    width: u32,
+    #[serde(default)]
+    height: u32,
+    #[serde(default = "normal_scale")]
+    scale: f64,
+    #[serde(default)]
+    transform: u32,
+    #[serde(default)]
+    reserved: [u32; 4],
+    #[serde(default)]
     focused: bool,
     #[serde(rename = "activeWorkspace")]
     active: WorkspaceRef,
     #[serde(rename = "specialWorkspace")]
     special: Option<WorkspaceRef>,
+}
+fn normal_scale() -> f64 {
+    1.
 }
 
 #[derive(Deserialize)]
@@ -228,7 +244,25 @@ fn decode(monitors: &str, workspaces: &str) -> serde_json::Result<Snapshot> {
             .collect();
         outputs.insert(monitor.name.clone(), labels);
     }
-    Ok(Snapshot(outputs))
+    let heights = monitors
+        .iter()
+        .filter_map(|monitor| {
+            let physical = if monitor.transform % 2 == 1 {
+                monitor.width
+            } else {
+                monitor.height
+            };
+            if physical == 0 || !monitor.scale.is_finite() || monitor.scale <= 0. {
+                return None;
+            }
+            let logical = (f64::from(physical) / monitor.scale).floor() as u32;
+            Some((
+                monitor.name.clone(),
+                logical.saturating_sub(monitor.reserved[1].saturating_add(monitor.reserved[3])),
+            ))
+        })
+        .collect();
+    Ok(Snapshot(outputs, heights))
 }
 
 fn ref_identity(reference: &WorkspaceRef) -> (i64, String) {
