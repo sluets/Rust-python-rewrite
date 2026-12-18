@@ -42,6 +42,7 @@
 - [x] Rev 0.2-dev14 — configurable original, monochrome and accent tray icon modes. Verified live config reload with simulated tray items.
 - [x] Rev 0.2-dev15 — live media dropdown with local album artwork, elapsed time, duration and capability-gated seeking. Private fixture controls and read-only Tauon offscreen render passed.
 - [x] Rev 0.2-dev16 — monospaced MPRIS font and size overrides. User confirmed the Python and Rust bars are almost exact visual matches on the AMD desktop.
+- [ ] Show a blank live media label when no player remains, as requested by the user. Keep existing dropdown behavior available.
 - [ ] Verify interactive live media panel control and seeking in Tauon, cross-output workspace clicks and other player behavior. Consider remote artwork separately.
 - [ ] Integrate notifications and actual system tray items. Preserve the Python service until opt-in integration and rollback validation succeed.
 - [ ] Wire utility shortcuts, wallpaper, power actions and remaining confirmed launcher parity. Retain mock mode.

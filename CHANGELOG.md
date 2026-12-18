@@ -1,5 +1,9 @@
 # Changelog
 
+## End-of-day memory observation · 17 December 2026
+
+Read-only AMD live-bar memory sample at 171.93 MiB RSS, 45.25 MiB PSS and 31.41 MiB private resident memory remained stable across 20 seconds. Most RSS is shared graphics-driver mappings. Record matched workload and longer soak separately. Defer the user's requested blank media label on player exit to tomorrow.
+
 ## End-of-day checkpoint · 17 December 2026
 
 User approved the Rev 0.2-dev16 live bar's visual parity with the Python bar and chose to retain Tauon while other shell functions are integrated. Updated the roadmap and handoff. Separated the offscreen and private-MPRIS test script paths and required a private fixture marker for MPRIS control tests. Final combined regression run passed (140 ordinary tests, two offscreen and three private MPRIS tests).
