@@ -1,5 +1,11 @@
 # Verification ledger
 
+## End-of-day memory spot check · Rev 0.2-dev16 · 17 December 2026
+
+The user reported approximately 170 MB for the running live bar. Read-only /proc inspection of PID 72645 on the AMD dual-output desktop found 175,976 KiB RSS (171.85 MiB), 46,262 KiB PSS (45.18 MiB), 32,084 KiB private resident memory (31.33 MiB), and zero swap. The largest resident mappings were libLLVM.so.23.1 (96,168 KiB RSS) and libgallium-26.3.2-arch1.1.so (36,064 KiB RSS). Most of their pages were shared. Anonymous memory was 24,084 KiB, including 12,000 KiB heap. A subsequent three-sample, 20-second observation remained at 171.93 MiB RSS, 45.25 MiB PSS and 31.41 MiB private resident memory. This is a short process-memory spot check, not a matched benchmark or proof of leak absence. GPU allocations are outside this measurement.
+
+The user asked to leave the media label blank when Tauon is closed. Defer to tomorrow as requested; no runtime change was made.
+
 ## End-of-day checkpoint · Rev 0.2-dev16 · 17 December 2026
 
 The user supplied a screenshot of the Python and Rust bars stacked on the AMD desktop and confirmed the bars are now almost exact visual clones. Earlier user tests confirmed MPRIS song-change animation matches the Python bar, external track updates are faster, utility hover spacing looks good and tray color controls are accepted. The user chose to retain Tauon and complete the other desktop services before considering a native music player. The deferred design remains documented separately in ROADMAP.md.

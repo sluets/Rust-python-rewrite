@@ -4,9 +4,11 @@ Working source: Rev 0.2-dev16. The built target/release/shell-lab matches the cu
 
 The user decided to continue using Tauon and finish the other shell services first. Defer building a native music player. The real media dropdown already displays cover art, elapsed time, duration and capability-gated seeking. Actual Tauon cover/position was verified read-only via an offscreen render. Interactive live seek and position drift still need confirmation.
 
-Next: finish outstanding live verification where applicable and continue functional shell integration (suggested next service: notifications, then actual tray and utility controls; preserve Python production startup). Other pending work includes wallpaper, power, remaining launcher parity, hotplug/zero-output recovery, matched benchmarks, soak and rollback. No periodic service polling.
+Next: make the live bar's media label blank when no MPRIS player remains, as requested by the user, then finish outstanding live verification where applicable and continue functional shell integration (suggested next service: notifications, then actual tray and utility controls; preserve Python production startup). Other pending work includes wallpaper, power, remaining launcher parity, hotplug/zero-output recovery, matched benchmarks, soak and rollback. No periodic service polling.
 
 Final combined ./test.sh --offscreen --mpris passed with pinned Rust 1.90.0: formatting, locked all-target check, strict Clippy, release build, config validation, 140 ordinary tests, two offscreen renderer checks and three bounded private MPRIS tests. Use project-local target/local-cargo and target/local-tmp. The test script isolates the private bus and avoids running every ignored test together. No dependency upgrade or system installation. Check git status before further work; tonight's source/docs are in the working tree.
+
+Memory spot check at the end of the night: AMD live bar PID 72645 had 171.93 MiB RSS, 45.25 MiB PSS and 31.41 MiB private resident memory, unchanged across 20 seconds. LLVM and Gallium dominate shared RSS. This is not a long soak or GPU-memory measurement. No runtime fix was attempted tonight.
 
 Historical handoff and revision notes below (earlier next-step lines are superseded).
 
