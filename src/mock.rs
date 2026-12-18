@@ -92,6 +92,43 @@ impl MockProvider {
             .refresh_rows(&next, previous_indices, rows, SearchMode::NameAndDetail);
         state.apps = next;
     }
+    pub fn update_media(
+        &mut self,
+        reading: crate::media::Reading,
+        max_title_chars: u32,
+        animate: bool,
+    ) -> bool {
+        self.0.beat = None;
+        if self.0.live_media.as_ref() == Some(&reading) {
+            return false;
+        }
+        // Animate only a visible track-to-track change. Startup, no-player,
+        // paused and resume states retain the existing immediate behavior.
+        let animate = animate
+            && reading.playing
+            && !reading.owner.is_empty()
+            && self
+                .0
+                .live_media
+                .as_ref()
+                .is_some_and(|old| old.playing && !old.owner.is_empty());
+        self.0
+            .live_title
+            .retarget(reading.bar_title(max_title_chars), animate, Instant::now());
+        self.0.playing = reading.playing;
+        self.0.live_media = Some(reading);
+        true
+    }
+    pub fn advance_media_title(&mut self, now: Instant) -> bool {
+        self.0.live_title.advance(now)
+    }
+    pub fn settle_media_title(&mut self, max_title_chars: u32) {
+        if let Some(reading) = &self.0.live_media {
+            self.0
+                .live_title
+                .retarget(reading.bar_title(max_title_chars), false, Instant::now());
+        }
+    }
     pub fn update_clock(&mut self, clock: crate::clock::Reading) -> bool {
         let state = &mut self.0;
         if clock == state.clock {
@@ -441,7 +478,7 @@ impl MockProvider {
         } else if matches!(a, Replay | Toggle(7)) {
             state.expires = Some(Instant::now() + std::time::Duration::from_secs(6));
         }
-        if !state.open[5] || !state.playing {
+        if state.live_media.is_some() || !state.open[5] || !state.playing {
             state.beat = None;
         } else if matches!(a, Toggle(5) | Media | Seek(_) | Track(_)) {
             state.beat = Some(Instant::now() + std::time::Duration::from_secs(1));

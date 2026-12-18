@@ -1,0 +1,157 @@
+"""Short private MPRIS exercise. Run with python3 -IB under timeout."""
+import os
+import subprocess
+import tempfile
+import sys
+from threading import Thread
+
+import dbus.service
+from dbus.mainloop.glib import DBusGMainLoop
+from gi.repository import GLib
+
+NAME = "org.mpris.MediaPlayer2.ShellLabFixture"
+PATH = "/org/mpris/MediaPlayer2"
+PLAYER = "org.mpris.MediaPlayer2.Player"
+PROPS = dbus.PROPERTIES_IFACE
+# No service directories or activation helpers.
+CONFIG = os.path.splitext(__file__)[0] + ".conf"
+
+
+class Player(dbus.service.Object):
+    index = 0
+    status = "Paused"
+    get_all_calls = 0
+    custom_title = ""
+
+    @dbus.service.method(PROPS, in_signature="s", out_signature="a{sv}")
+    def GetAll(self, interface):
+        self.get_all_calls += 1
+        return self.properties(interface)
+
+    def properties(self, interface):
+        if interface != PLAYER:
+            raise dbus.exceptions.DBusException("Unknown interface")
+        return {
+            "PlaybackStatus": self.status,
+            "Metadata": dbus.Dictionary({
+                "mpris:trackid": dbus.ObjectPath(f"/track/{self.index}"),
+                "xesam:title": self.custom_title or ("First Song", "Café 月")[self.index],
+                "xesam:artist": dbus.Array(["Test Artist"], signature="s"),
+            }, signature="sv"),
+            "CanControl": True, "CanPlay": True, "CanPause": True,
+            "CanGoNext": True, "CanGoPrevious": True,
+        }
+
+    @dbus.service.method(PROPS, in_signature="ss", out_signature="v")
+    def Get(self, interface, key):
+        return self.properties(interface)[key]
+
+    @dbus.service.signal(PROPS, signature="sa{sv}as")
+    def PropertiesChanged(self, interface, changed, invalidated):
+        pass
+
+    def publish(self, key):
+        self.PropertiesChanged(PLAYER, {key: self.Get(PLAYER, key)}, [])
+
+    @dbus.service.method(PLAYER)
+    def PlayPause(self):
+        self.status = "Playing" if self.status == "Paused" else "Paused"
+        self.publish("PlaybackStatus")
+
+    @dbus.service.method(PLAYER)
+    def Next(self):
+        self.index = (self.index + 1) % 2
+        self.publish("Metadata")
+
+    @dbus.service.method("org.shelllab.Fixture", in_signature="s", out_signature="")
+    def SetTitle(self, title):
+        self.custom_title = title
+        self.publish("Metadata")
+
+    @dbus.service.method("org.shelllab.Fixture")
+    def RemovePlayer(self):
+        self.connection.release_name(NAME)
+
+    @dbus.service.method("org.shelllab.Fixture")
+    def RestorePlayer(self):
+        self.connection.request_name(NAME, dbus.bus.NAME_FLAG_DO_NOT_QUEUE)
+
+    @dbus.service.method(PLAYER)
+    def Previous(self):
+        self.index = (self.index - 1) % 2
+        self.publish("Metadata")
+
+
+def exercise(address):
+    DBusGMainLoop(set_as_default=True)
+    server = dbus.bus.BusConnection(address)
+    client = dbus.bus.BusConnection(address)
+    if server.request_name(NAME, dbus.bus.NAME_FLAG_DO_NOT_QUEUE) != dbus.bus.REQUEST_NAME_REPLY_PRIMARY_OWNER:
+        raise RuntimeError("Could not register fixture")
+    player = Player(server, PATH)
+    loop = GLib.MainLoop()
+    worker = Thread(target=loop.run, daemon=True)
+    worker.start()
+    try:
+        if len(sys.argv) > 1:
+            environment = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=address)
+            subprocess.run(sys.argv[1:], env=environment, check=True, timeout=5)
+            expected = os.environ.get("SHELL_LAB_EXPECT_GETALL")
+            if expected is not None:
+                if player.get_all_calls != int(expected):
+                    raise RuntimeError(f"Expected {expected} GetAll, got {player.get_all_calls}")
+                print(f"Verified {player.get_all_calls} initial GetAll calls across external changes and idle wait")
+        if NAME not in client.list_names():
+            raise RuntimeError("Player discovery failed")
+        proxy = client.get_object(NAME, PATH, introspect=False)
+        controls = dbus.Interface(proxy, PLAYER)
+        props = dbus.Interface(proxy, PROPS)
+        for action, status, title in [
+            (None, "Paused", "First Song"),
+            ("PlayPause", "Playing", "First Song"),
+            ("Next", "Playing", "Café 月"),
+            ("Previous", "Playing", "First Song"),
+            ("PlayPause", "Paused", "First Song"),
+        ]:
+            if action:
+                getattr(controls, action)(timeout=1)
+            state = props.GetAll(PLAYER, timeout=1)
+            metadata = state["Metadata"]
+            actual = state["PlaybackStatus"], metadata["xesam:title"], list(metadata["xesam:artist"])
+            if actual != (status, title, ["Test Artist"]):
+                raise RuntimeError(f"Unexpected player state {actual!r}")
+            print(action or "Discovered", status, title)
+        player.remove_from_connection()
+        server.release_name(NAME)
+        if NAME in client.list_names():
+            raise RuntimeError("Player still registered")
+        print("Player disconnected")
+    finally:
+        loop.quit()
+        worker.join(timeout=1)
+        client.close()
+        server.close()
+
+
+def main(directory):
+    address = "unix:path=" + directory + "/bus"
+    with subprocess.Popen(
+        ["dbus-daemon", "--nofork", "--config-file=" + CONFIG,
+         "--address=" + address, "--print-address=1"],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+    ) as daemon:
+        try:
+            if daemon.stdout.readline().decode().split(",")[0].strip() != address:
+                raise RuntimeError("Private bus failed to start")
+            exercise(address)
+        finally:
+            daemon.terminate()
+            try:
+                daemon.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                daemon.kill()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(__file__)) as directory:
+        main(directory)

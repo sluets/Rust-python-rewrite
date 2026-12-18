@@ -12,6 +12,7 @@ mod images;
 mod input;
 mod keyboard;
 mod layout;
+mod media;
 mod mock;
 mod motion;
 mod pacing;

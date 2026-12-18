@@ -134,6 +134,12 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             config.views[0].0.rows.unwrap_or(1) as usize,
         );
     }
+    let media_feed = live_workspaces
+        .then(crate::media::Feed::start)
+        .transpose()?;
+    if media_feed.is_some() {
+        model.update_media(Default::default(), config.bar.max_title_chars, false);
+    }
     let workspace_feed = live_workspaces
         .then(crate::hyprland::workspaces::Feed::start)
         .transpose()?;
@@ -168,6 +174,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         model,
         live_workspaces: live_workspaces.then(Default::default),
         workspace_feed,
+        media_feed,
         window_switcher,
         desktop_launcher,
         debug,
@@ -256,6 +263,43 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                     matches!(surface_kind(id), SurfaceKind::Bar | SurfaceKind::Preview(4));
             }
         }
+        if let Some(reading) = app.media_feed.as_mut().and_then(|feed| feed.take())
+            && app.model.update_media(
+                reading,
+                app.config.bar.max_title_chars,
+                app.config.theme.animation_ms != 0
+                    && app
+                        .config
+                        .bar
+                        .modules
+                        .contains(&crate::config::Module::Media),
+            )
+        {
+            if app.trace
+                && let Some(reading) = &app.model.snapshot().live_media
+            {
+                eprintln!(
+                    "Live media refreshed: player={}, playing={}",
+                    !reading.owner.is_empty(),
+                    reading.playing
+                );
+            }
+            for (&id, surface) in &mut app.surfaces {
+                surface.frames.dirty |=
+                    matches!(surface_kind(id), SurfaceKind::Bar | SurfaceKind::Preview(5));
+            }
+        }
+        if app.model.advance_media_title(std::time::Instant::now()) {
+            if app.trace {
+                eprintln!(
+                    "Live media title step: active={}",
+                    app.model.snapshot().live_title.deadline().is_some()
+                );
+            }
+            for (&id, surface) in &mut app.surfaces {
+                surface.frames.dirty |= surface_kind(id) == SurfaceKind::Bar;
+            }
+        }
         if let Some(snapshot) = app.workspace_feed.as_mut().and_then(|feed| feed.take())
             && app.live_workspaces.as_ref() != Some(&snapshot)
         {
@@ -318,13 +362,17 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .chain(app.model.snapshot().deadline())
                 .chain(memory.as_ref().map(|log| log.next))
                 .min(),
-            app.renderer.as_ref().map_or(-1, render::Renderer::image_fd),
-            app.workspace_feed
-                .as_ref()
-                .map(|feed| feed.fd())
-                .or_else(|| app.window_switcher.as_ref().map(|picker| picker.fd()))
-                .unwrap_or(-1),
-            minute_timer.as_ref().map_or(-1, events::MinuteTimer::fd),
+            events::SourceFds {
+                images: app.renderer.as_ref().map_or(-1, render::Renderer::image_fd),
+                desktop: app
+                    .workspace_feed
+                    .as_ref()
+                    .map(|feed| feed.fd())
+                    .or_else(|| app.window_switcher.as_ref().map(|picker| picker.fd()))
+                    .unwrap_or(-1),
+                clock: minute_timer.as_ref().map_or(-1, events::MinuteTimer::fd),
+                media: app.media_feed.as_ref().map_or(-1, crate::media::Feed::fd),
+            },
             app.model.snapshot().timer.alarm_at,
         )? {
             app.reload()

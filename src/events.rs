@@ -41,6 +41,13 @@ pub fn wait_ipc_event(
     Ok(fds[1].revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) == 0)
 }
 
+pub struct SourceFds {
+    pub images: i32,
+    pub desktop: i32,
+    pub clock: i32,
+    pub media: i32,
+}
+
 pub struct Watch {
     palettes: std::ffi::CString,
     alarm: Option<(i64, File)>,
@@ -110,9 +117,7 @@ impl Watch {
         &mut self,
         conn: &Connection,
         repeat: Option<Instant>,
-        image_fd: i32,
-        ipc_fd: i32,
-        clock_fd: i32,
+        sources: SourceFds,
         alarm: Option<i64>,
     ) -> Result<bool, Box<dyn std::error::Error>> {
         let Some(guard) = conn.prepare_read() else {
@@ -151,17 +156,22 @@ impl Watch {
                 revents: 0,
             },
             libc::pollfd {
-                fd: image_fd,
+                fd: sources.images,
                 events: libc::POLLIN,
                 revents: 0,
             },
             libc::pollfd {
-                fd: ipc_fd,
+                fd: sources.desktop,
                 events: libc::POLLIN,
                 revents: 0,
             },
             libc::pollfd {
-                fd: clock_fd,
+                fd: sources.clock,
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: sources.media,
                 events: libc::POLLIN,
                 revents: 0,
             },

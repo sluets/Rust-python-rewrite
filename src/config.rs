@@ -178,9 +178,20 @@ pub enum Position {
     BottomLeft,
     BottomRight,
 }
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum TrayIconColor {
+    #[default]
+    Original,
+    Monochrome,
+    Accent,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TrayStyle {
+    #[serde(default)]
+    pub icon_color: TrayIconColor,
     pub icon_size: u32,
     #[serde(default)]
     pub icon_padding: u32,

@@ -1,5 +1,59 @@
 # Verification ledger
 
+## Rev 0.2-dev14 · Tray icon color modes · 17 December 2026
+
+Added [tray] icon_color in config/bar.toml with original (default), monochrome (theme foreground) and accent (theme accent). The optional popup [tray] section may specify its own mode. Single-tone icons use the chosen color directly; multitone icons retain their light/dark detail against the theme background. The original image and alpha mask are preserved, and theme/config reloads reuse the cached texture. Actual system tray provider integration is still pending; the supplied icons are simulated.
+
+**Build and simulated checks** — Rust 1.90.0 locked all-target check, strict Clippy, formatting, locked release build and config validation passed. 136 ordinary tests passed, including mode parsing, theme colors and unchanged hit geometry. Both private MPRIS tests and both Mesa surfaceless pixel tests passed. The tint pixel test verified alpha preservation, color and contrast, restoration of original pixels and texture reuse.
+
+**Live AMD evidence** — isolated non-reserving dev14 bars on DP-1 and DP-2 reloaded original, monochrome, accent and original sequentially. Cropped compositor captures verified the Mail icon's three appearances, preserving the envelope pictogram. The test config was restored to original after the run and the shipped setting defaults to original. The user can choose their preferred mode during ordinary live reload.
+
+## Rev 0.2-dev13 · Python song-title animation · 17 December 2026
+
+Ported the active animation_step and update_mpris_labels behavior from ~/.config/hyprbar-building/mpris.py. The Python algorithm uses a 10 ms GLib timeout and replaces the old title with the growing prefix of the new title until the longer string is exhausted. Rust reproduces that character sequence using finite monotonic deadlines in the existing event loop. All output bars use one sampled title. An interrupted track change starts from the mixed string currently displayed. Startup, paused/resumed and absent-player states retain their immediate behavior, and the media panel reflects current metadata without the bar's transition. Theme animation_ms = 0 disables the animation. No periodic D-Bus reads are introduced.
+
+**Build and simulated evidence** — Rust 1.90.0 locked all-target check, strict Clippy, formatting, locked release build and configuration validation passed. All 135 ordinary tests passed, including exact shorter/longer replacement sequences, Unicode, interruption, duplicate updates, common-prefix timing, title length limits, shared bar title and immediate panel metadata. Both private MPRIS regression tests passed. Mesa surfaceless EGL software-rendered pixel regression passed with llvmpipe. No new dependency versions.
+
+**Live AMD evidence with private data** — the private test player exported a long original title, changed it to Café 月 - New song, then interrupted a later change with Final rapid-change title. Non-reserving dev13 bars rendered on DP-1 and DP-2. Cropped compositor captures on both outputs show the original title, identical mixed old/new text during the transition, the settled Unicode title and the settled interrupted change. Trace reported active=false at completion, with no further animated frame submissions during the final idle observation. The private fixture counted exactly one initial GetAll across the entire live GUI test. The user's real player was not controlled. Captures and the bounded visual-test script are inside the ignored target/dev13-animation-test directory. The user still needs to compare the visual timing with the Python bar during normal playback.
+
+## Rev 0.2-dev12 · Utility hover spacing follow-up · 17 December 2026
+
+The user confirmed visual parity with the Python bar and faster MPRIS updates than Python. They reported cramped utility icons and smaller hover brackets after experimenting with 25-pixel fixed widths. The fixed overrides compressed the 24-pixel hover glyph and brackets into the same width. Changed the three widths to auto and set their minimum to 30 logical pixels, matching the Python CSS. The existing hover growth and bracket size now have room to expand.
+
+Configuration validation, strict Clippy and a focused scene test passed. The test confirms 30-pixel idle targets, larger hover targets, the configured 24-pixel glyph and brackets, and stable pointer hit testing. The user can confirm the appearance through live config reload.
+
+## Rev 0.2-dev12 · Mirrored workspaces and utility icons · 17 December 2026
+
+The user requested all live workspaces on both bars and the Python bar's Wi-Fi, Bluetooth and volume icons. The Python reference highlights the focused monitor's workspace on every bar. Dev12 mirrors the ordered regular workspace list, includes visible special indicators, and highlights the globally focused workspace. Cross-output labels use the existing validated workspace focus action. Live utility buttons use the same three private-use glyphs (U+F060A, U+F00AF and U+F057E) from the installed JetBrainsMono Nerd Font. Their measured bounds, hover styling and existing actions are preserved. The permanent demo retains its historical labels and target geometry.
+
+**Build and simulated evidence** — formatting, strict Clippy, locked release build and configuration validation passed on Rust 1.90.0. 129 ordinary tests passed, including two-output workspace list, global focus, signed workspace IDs, special indicators, icon font measurement and hit targets. Both separate private MPRIS regression tests passed, including the single initial GetAll check. Offscreen test was not run.
+
+**Live AMD evidence** — a 12-second non-reserving smoke test on the Radeon RX 9070 XT with DP-1 and DP-2 confirmed identical workspace snapshots containing 1, 2 and 3, with 2 active. Cropped compositor captures of each actual 2544×38 bar show 1 [2] 3 and all three intended utility glyphs beside the clock. The test used an isolated config and exited at the expected timeout. The captures are retained in ignored project-local test output. Cross-output click dispatch and changing the focused monitor during the new build remain unverified live. The utility icons are visual controls; system integration remains pending.
+
+**Next requested work** — review the previous Python MPRIS title animation with the user.
+
+## Rev 0.2-dev11 · Event-driven media and theme tuning · 17 December 2026
+
+User observed the dev10 Rust bar lagged Tauon and Python-initiated track changes by about one second, while Rust-initiated changes were faster. The delay persisted with the Python bar closed. Review of the installed Python reference at ~/.config/hyprbar-building/mpris.py confirmed persistent GIO proxies, cached metadata, PropertiesChanged and NameOwnerChanged. Dev11 adopts those native event mechanisms in Rust, removing the two-second timer and subprocess calls. Hyprland workspace and window feeds already listen to the compositor event socket, with initial and event-triggered snapshots. Failure retries do not represent ordinary periodic service queries.
+
+The user requested a 20 logical pixel base font size across shipped master themes and removal of the live media label's II prefix. Existing user bar configuration edits were preserved, and historical demo targets still pass.
+
+**Simulated checks** — 127 ordinary tests passed. Two separate private MPRIS tests passed, including independently initiated track changes and player name disappearance/reappearance. The fixture counted exactly one initial GetAll through all track/control changes and 2.2 seconds idle. The other ignored test (offscreen rendering) was not run. Formatting, locked all-target check, strict Clippy, locked release build and configuration validation passed. No dependency changes. A ten-second AMD desktop smoke test with non-reserving test config discovered a playing player, submitted frames on DP-1 and DP-2, and ended at the expected timeout (124). Live Tauon latency and visual confirmation remain pending.
+
+## Rev 0.2-dev10 · Initial live MPRIS controls · 17 December 2026
+
+The opt-in live bar and its media panel now consume a Rust background feed for track title, artist, playback status and supported play/pause, next and previous actions. The worker uses bounded busctl calls and a two-second refresh interval, with a single queued action and a wake socket for the GUI loop. No new Cargo dependencies. Artwork, position, seek and live player testing remain open. Demo mode retains its existing behavior.
+
+**Build evidence** — Rust 1.90.0, formatting, locked release compilation, strict Clippy across all targets and configuration validation passed. The three previously missing locked sources (serde_json, itoa, ryu) were fetched into an approved project-local Cargo cache. No package install or dependency upgrade was performed.
+
+**Simulated evidence** — 127 ordinary unit tests passed, including the new live media scene test for real metadata, no-player display and capability-gated controls. Two existing IPC tests failed under the sandbox and passed with approved socket access. Two tests were ignored by the ordinary run. The separate ignored Rust media test passed against the private Python fixture, including the worker feed, play/pause, next/previous, artist and Unicode title. The fixture also verified player name removal and clean shutdown. The other ignored test (offscreen rendering) was not run.
+
+**Live desktop evidence** — 12-second non-reserving live-bar smoke test on the AMD Radeon RX 9070 XT (OpenGL ES 3.2 Mesa 26.3.2) discovered an active playing MPRIS player and submitted frames for both DP-1 and DP-2. The timeout ended the run with status 124 as intended. The production config was preserved. The trace verifies discovery and frame submission. Visual appearance, live quick actions and panel buttons, player disappearance, multiple-player selection and monitor cycling remain open.
+
+## Rev 0.2-dev9 · Private MPRIS fixture · 17 December 2026
+
+Simulated check passed with `timeout -k 1s 8s python3 -IB tests/mpris_fixture.py`. Two connections on a private bus verified player discovery, paused and playing states, next and previous, Unicode titles, artist and name removal. The sandbox denied socket binding, so the successful run used approved execution outside it. Exit status was zero with clean shutdown. Signal delivery, Rust integration and desktop players remain untested. No Rust build was run.
+
 ## Monitor power-cycle observation
 
 The user reported that the bar disappeared when the monitor was turned off and returned when the monitor came back. This covers the visible bar behavior during one monitor off/on test. The build, hardware and Wayland output events were unconfirmed. The all-outputs-off recovery check is still open.

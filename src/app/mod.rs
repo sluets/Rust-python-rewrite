@@ -149,6 +149,7 @@ struct App {
     config: Config,
     model: MockProvider,
     live_workspaces: Option<crate::hyprland::workspaces::Snapshot>,
+    media_feed: Option<crate::media::Feed>,
     workspace_feed: Option<crate::hyprland::workspaces::Feed>,
     window_switcher: Option<crate::hyprland::windows::Switcher>,
     desktop_launcher: Option<crate::desktop::Catalog>,

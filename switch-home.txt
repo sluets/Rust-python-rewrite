@@ -1,1 +1,17 @@
 ﻿Continue Shell Lab from a609829. The launcher workspace-move test passed. MPRIS integration was paused before any Rust changes. Build a fresh, bounded fixture for media testing. The laptop fixture’s inspect.py shadowed Python’s standard module and recursively spawned processes.
+
+
+17 December 2026 · Home update
+The replacement private fixture passed with timeout -k 1s 8s python3 -IB tests/mpris_fixture.py. It starts one daemon with a temporary socket under tests and uses isolated Python imports. Keep the old laptop fixture out of use. Next, exercise Rust player discovery and metadata against this fixture before connecting live controls. Demo and live playback remain simulated.
+
+Rev 0.2-dev10 · Rust MPRIS feed integrated in the opt-in live bar. Rust 1.90.0 locked release build, strict Clippy, config validation, 127 ordinary tests and separate private playback round-trip passed. AMD live smoke test discovered a playing MPRIS player and submitted frames on both outputs; next verify live controls and visuals, then implement artwork, position and seeking. The worker uses existing busctl and timeout. Cargo cache for this PC is target/local-cargo and temporary builds use target/local-tmp. No dependency versions changed.
+
+Rev 0.2-dev11 · User observed ~1s lag in dev10 external track changes. Replaced periodic queries with native GIO proxies and signals (same pattern as Python ~/.config/hyprbar-building/mpris.py). Fixture proved one initial GetAll across external changes and 2.2 seconds idle; lifecycle test and 127 ordinary tests passed. Base font 20 across shipped master themes, II removed in live bar. Future services must listen for changes, no periodic queries. AMD dual-output smoke test confirmed playing-player discovery and frame submission. Next user verifies Tauon latency and live appearance.
+
+Rev 0.2-dev12 · Mirrored all regular workspaces and globally focused highlight across live bars, replaced Wi-Fi, Bluetooth and volume labels with exact Python bar Nerd Font glyphs. 129 ordinary tests plus both MPRIS fixture tests passed. AMD dual-output cropped captures verify 1 [2] 3 and all three icons. Next discuss Python MPRIS title change animation.
+
+Dev12 follow-up · User confirms MPRIS is faster than Python; changed the three utility widths to auto with a 30px minimum to retain spacing and full-size hover brackets. Focused hover layout test and config validation passed.
+
+Rev 0.2-dev13 · Ported the active Python mpris.py 10ms character-replacement song title animation. Shared Unicode transition across both live bars; cancel/restart from visible text; finite deadlines. 135 ordinary tests, both MPRIS private tests, surfaceless pixel test, strict Clippy and locked release build passed. AMD live private fixture captures verify starting/mixed/final/rapid-final titles on both outputs and one initial GetAll. User can restart live bar for normal Tauon comparison.
+
+Rev 0.2-dev14 · [tray] icon_color original/monochrome/accent added to bar.toml. Keeps source icon alpha and contrast, cached texture reused. 136 ordinary tests, both MPRIS tests, both Mesa pixel tests and AMD live mode reload/captures passed. Default original. Real tray provider still pending.

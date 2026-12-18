@@ -1,6 +1,8 @@
 # Dependency and build policy
 
-## Rev 0.2-dev9
+The optional private MPRIS test uses existing Python 3 with dbus-python and PyGObject (GLib), dbus-daemon and GNU timeout. It requires local Unix socket access. No Cargo changes.
+
+## Rev 0.2-dev14
 
 The Rust archive contains the authoritative Cargo.lock and rust-toolchain.toml. Direct versions below come from that lockfile.
 
@@ -20,7 +22,9 @@ The Rust archive contains the authoritative Cargo.lock and rust-toolchain.toml. 
 | Installed application launcher | Optional runtime libgio-2.0.so.0. Uses libloading 0.8.9, which was already in Cargo.lock. |
 | Launcher preferences, website history and Firefox bookmarks | Optional system sqlite3 command for project-local state and explicit read-only bookmark import. No new crate. |
 | Terminal desktop entries | Optional existing Kitty executable. Required only to open a terminal entry. |
-| Future decisions | Evaluate zbus for D-Bus integrations |
+| Live MPRIS playback | Existing system libgio-2.0.so.0 with locked libloading. Persistent proxies, cached properties and D-Bus notifications. No new Cargo dependency. |
+| Live bar utility icons | Existing JetBrainsMono Nerd Font supplies the three private-use glyphs from the Python bar. Verified on the AMD desktop. |
+| Future integrations | Prefer native event subscriptions and cached state |
 | Unix sockets | Rust std, no Hyprland wrapper, no socket2 direct requirement |
 | GTK/Qt/Quickshell/Vulkan | Excluded |
 

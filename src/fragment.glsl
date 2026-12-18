@@ -25,7 +25,19 @@ void main(){
  float outer=clamp(.5-d,0.,1.);
  if(params.z>2.5){
    // Raster and vector uploads are both premultiplied before mip generation.
-   pixel=texture(atlas,uv)*outer;
+   vec4 sample_color=texture(atlas,uv);
+   if(params.z>3.5){
+     // A symbolic one-tone source maps directly to the chosen theme color.
+     // Preserve internal contrast in multitone icons using the source's
+     // normalized luminance, without replacing its original alpha mask.
+     float range=edge.y-edge.x;
+     float luminance=dot(sample_color.rgb,vec3(.2126,.7152,.0722))/max(sample_color.a,.0001);
+     float shade=range>.08 ? .35+.65*clamp((luminance-edge.x)/range,0.,1.) : 1.;
+     float alpha=sample_color.a*a.a;
+     pixel=vec4(mix(b.rgb,a.rgb,shade)*alpha,alpha)*outer;
+   }else{
+     pixel=sample_color*outer;
+   }
    return;
  }
  float inner=clamp(.5-d-params.y,0.,1.);

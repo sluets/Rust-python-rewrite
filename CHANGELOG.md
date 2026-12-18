@@ -1,5 +1,43 @@
 # Changelog
 
+## Rev 0.2-dev14 · Tray icon color modes · 17 December 2026
+
+Added a reloadable [tray] icon_color setting for original, monochrome and accent. Tinting retains transparency and contrast using cached image textures. Existing configurations retain original colors. The current sample tray is still simulated.
+
+136 ordinary tests, both private MPRIS tests, both offscreen pixel tests and AMD dual-output live mode reloads passed.
+
+## Rev 0.2-dev13 · Python song-title animation · 17 December 2026
+
+Ported the Python bar's 10 ms character-replacement title animation into Rust. One shared transition drives both bars and restarts from the visible mixed title on rapid changes. The media panel gets the latest metadata immediately. The animation schedules finite GUI deadlines and does not query the media service.
+
+135 ordinary tests, both private MPRIS tests, Mesa surfaceless pixel test and locked release build passed. AMD dual-output compositor captures verified the starting, mixed, settled Unicode and interrupted title states. The visual fixture recorded one initial property load.
+
+## Rev 0.2-dev12 · Utility hover spacing follow-up · 17 December 2026
+
+Changed fixed 25-pixel utility widths to auto with a 30-pixel minimum, matching Python. The full-size hover glyphs and brackets can expand without sacrificing idle spacing. Configuration validation, strict Clippy and the focused hover layout test passed.
+
+## Rev 0.2-dev12 · Mirrored workspaces and utility icons · 17 December 2026
+
+All live output bars show the same regular workspace list and global active highlight. Reused the Wi-Fi, Bluetooth and volume glyphs from the Python bar, using the installed Nerd Font with matching text measurement and hit targets. Preserved demo geometry.
+
+129 ordinary tests and both private MPRIS regression tests passed. AMD dual-output traces and cropped compositor captures confirm mirrored workspace labels and rendered icons.
+
+## Rev 0.2-dev11 · Signal-driven media · 17 December 2026
+
+Replaced periodic MPRIS busctl calls with persistent native GIO proxies. Track and playback status changes arrive through D-Bus notifications, with player discovery on name changes. Live media has no II prefix, and shipped master themes use a 20 logical pixel base size. Historical demo fixture geometry is preserved.
+
+Private playback, independent external changes, idle property-count and player lifecycle checks passed. All 127 ordinary tests passed. An AMD dual-output smoke test confirmed live GIO discovery and frame submission.
+
+## Rev 0.2-dev10 · Initial live MPRIS controls · 17 December 2026
+
+Added opt-in Rust media discovery, title and artist updates, and capability-gated play/pause and track navigation through the session bus. The background feed wakes the event loop when a reading is ready. Demo playback is preserved. Artwork, timeline and seeking remain open.
+
+Locked release build, strict Clippy, configuration validation, 127 ordinary unit tests and the separate private player round-trip passed. An AMD dual-output live smoke test discovered a playing player and submitted bar frames. Visual and live control verification remain pending. See [verification](FEATURES.md).
+
+## 17 December 2026 · MPRIS test preparation
+
+Added a bounded private player and client exercise under tests. See [verification](FEATURES.md). No change to live or demo playback.
+
 The user confirmed that the bar disappeared when the monitor was turned off and returned when it came back. See the [verification ledger](FEATURES.md#monitor-power-cycle-observation).
 
 ## Rev 0.2-dev9 application launcher window moves · 17 December 2026

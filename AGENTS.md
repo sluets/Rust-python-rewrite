@@ -3,13 +3,13 @@
 ## Rules for this PC
 
 - Never install anything.
-- Never delete anything, including files created during the session.
-- Write only inside `/home/arch/Rust_rewrite/`. Treat every other path as read-only, including `/tmp` and user-wide configuration and caches. This applies to commands, tools, and their side effects, including temporary files and build output. Check where a tool writes before running it.
+- Delete only inside the repository directory. Never delete anything outside it.
+- Write only inside the current repository directory (`~/Rust-python-rewrite/` on the home PC and `~/Rust_rewrite/` on the laptop). Treat every other path as read-only, including `/tmp` and user-wide configuration and caches. This applies to commands, tools, and their side effects, including temporary files and build output. Check where a tool writes before running it.
 - Keep work visible to the user. Leave any terminal windows opened for the task visible. Show the commands and their output in the session when a visible terminal is unavailable, and share progress during long runs. Surface errors as they happen.
 
 ## Development guidelines
 
-Read README.md, Hyprland-Shell-Plan.md, ARCHITECTURE.md, REV_0.1.md and DEPENDENCIES.md before implementation. Active docs supersede historical GTK proposals. Do not use GTK, Qt, Quickshell or Vulkan. No real desktop services in Rev 0.1. Implement the GUI itself, not a mock screenshot. Use safe Rust except isolated audited platform/graphics boundaries. Keep Cargo.lock and a pinned toolchain; never silently upgrade dependencies. Preserve the Python baseline and production startup; use isolated test surfaces and local configuration. No installation required. Update FEATURES.md and CHANGELOG.md with evidence; separate compile checks, simulated tests and live desktop observations. Do not claim unperformed tests. Exclude secrets, browser profiles, databases, caches, build output and raw logs. Use descriptive names and comments. Historical documents are reference only.
+Read README.md, Hyprland-Shell-Plan.md, ARCHITECTURE.md, REV_0.1.md and DEPENDENCIES.md before implementation. Active docs supersede historical GTK proposals. Do not use GTK, Qt, Quickshell or Vulkan. No real desktop services in Rev 0.1. For functional integrations, subscribe to compositor and service events before initial discovery. Cache state and refresh on relevant events. Do not periodically poll services. Time-based utilities may use deadlines, and failed connections may be retried. Implement the GUI itself, not a mock screenshot. Use safe Rust except isolated audited platform/graphics boundaries. Keep Cargo.lock and a pinned toolchain; never silently upgrade dependencies. Preserve the Python baseline and production startup; use isolated test surfaces and local configuration. No installation required. Update FEATURES.md and CHANGELOG.md with evidence; separate compile checks, simulated tests and live desktop observations. Do not claim unperformed tests. Exclude secrets, browser profiles, databases, caches, build output and raw logs. Use descriptive names and comments. Historical documents are reference only.
 
 ## Rev 0.1 continuity
 

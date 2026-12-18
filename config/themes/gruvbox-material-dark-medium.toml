@@ -24,7 +24,7 @@ foreground = "$fg0"
 accent = "$green"
 secondary = "$aqua"
 font = "JetBrains Mono"
-size = 17
+size = 20
 radius = 10
 # Optional outer frame and image overrides, 0 to 64 logical pixels.
 # radius_top_left = 0

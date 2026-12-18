@@ -1,12 +1,12 @@
 # Omit a group to hide it. "space" absorbs remaining width.
-modules = ["workspaces", "media", "space", "tray", "network", "bluetooth", "volume", "timer", "clock", "power"]
+modules = ["workspaces", "media", "space", "tray", "network", "bluetooth", "volume", "timer", "clock"]
 height = 38
-margin = 8
-gap = 2
+margin = 10
+gap = 4
 # Gaps between workspace buttons and extra padding on each side of labels
-workspace_gap = 1
-workspace_padding = 0
-module_padding = 0
+workspace_gap = 0
+workspace_padding = 5
+module_padding = 3
 edge_padding = 10
 # Set false to preserve dev1's overlay behavior.
 reserve_space = true
@@ -16,8 +16,10 @@ left_click_menus = true
 max_title_chars = 0
 
 [tray]
-icon_size = 24
-icon_padding = 1 # each side of each icon
+# Icon colors: "original", "monochrome" (theme foreground), or "accent".
+icon_color = "monochrome"
+icon_size = 20
+icon_padding = 4 # each side of each icon
 gap = 2 # extra space between padded icons
 
 [style]
@@ -28,8 +30,11 @@ gap = 2 # extra space between padded icons
 # Total clickable width in logical pixels. 0 measures the label and brackets.
 # Fixed widths include padding. Try network = 46 for a tighter WiFi button.
 # Optional [minimum, maximum] widths in logical pixels.
-# [limits]
-# network = [48, 72]
+[limits]
+# Keep compact idle buttons, but let hover brackets and icons grow.
+network = [30, 3840]
+bluetooth = [30, 3840]
+volume = [30, 3840]
 # media = [100, 850]
 
 [widths]
@@ -44,15 +49,15 @@ power = 0
 [brackets]
 reserve_space = false # true keeps bracket slots when idle
 enabled = true
-font = "DejaVu Sans" # omit to inherit the bar font
-size = 19            # omit for bar size + 2
-bold = true
+#font = "DejaVu Sans" # omit to inherit the bar font
+size = 24            # omit for bar size + 2
+bold = false
 # color = "$yellow"  # active state, defaults to selected
 
 # All buttons, including workspaces. Colors allow an optional alpha byte.
 [hover]
 workspace_size = 22 # also applies to selected workspace
-utility_size = 22 # WiFi, BT and volume
+utility_size = 24 # WiFi, BT and volume
 bold = true
 background = "$bg1"
 text = "$aqua"

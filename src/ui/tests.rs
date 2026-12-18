@@ -115,6 +115,7 @@ fn long_track_and_tray_controls() {
     assert_eq!(size, c.theme.size as f32);
     c.bar.modules = vec![Module::Tray];
     c.bar.tray = Some(TrayStyle {
+        icon_color: Default::default(),
         icon_size: 16,
         icon_padding: 3,
         gap: 5,
@@ -377,4 +378,190 @@ fn interaction() {
     assert!(m.snapshot().round);
     m.activate(Action::Reset, c.theme.animation_ms);
     assert!(!m.snapshot().round)
+}
+
+#[test]
+fn live_media_uses_real_metadata_and_capabilities() {
+    let config = Config::fixture();
+    let mut model = MockProvider::default();
+    model.update_media(crate::media::Reading::default(), 0, true);
+    fn view<'a>(config: &'a Config, snapshot: &'a Snapshot) -> View<'a> {
+        View {
+            config,
+            model: snapshot,
+            hover: None,
+            pressed: None,
+        }
+    }
+    let empty = view(&config, model.snapshot()).preview(5, 460., 224.);
+    assert!(empty.hits.is_empty());
+    assert!(empty.paint.iter().any(|paint| matches!(
+        paint, Paint::Label(_, text, _, _) if text == "No media player"
+    )));
+    model.update_media(
+        crate::media::Reading {
+            owner: ":1.42".into(),
+            artist: "Real Artist".into(),
+            title: "Actual Song".into(),
+            playing: true,
+            toggle: true,
+            next: true,
+            previous: false,
+        },
+        0,
+        true,
+    );
+    let bar = view(&config, model.snapshot()).live_bar(1920., 38., None, measure);
+    assert!(bar.paint.iter().any(|paint| matches!(
+        paint, Paint::Label(_, text, _, _) if text == "Real Artist - Actual Song"
+    )));
+    let panel = view(&config, model.snapshot()).preview(5, 460., 224.);
+    assert!(panel.paint.iter().any(|paint| matches!(
+        paint, Paint::Flow(_, text, ..) if text == "Actual Song"
+    )));
+    assert!(
+        panel
+            .hits
+            .iter()
+            .any(|(_, action)| *action == Action::Media)
+    );
+    assert!(
+        panel
+            .hits
+            .iter()
+            .any(|(_, action)| *action == Action::Track(1))
+    );
+    assert!(
+        !panel
+            .hits
+            .iter()
+            .any(|(_, action)| matches!(action, Action::Track(-1) | Action::Seek(_)))
+    );
+}
+
+#[test]
+fn live_title_animation_is_shared_and_panel_receives_new_track_immediately() {
+    let config = Config::fixture();
+    let mut model = MockProvider::default();
+    let mut reading = crate::media::Reading {
+        owner: ":1.42".into(),
+        title: "abcdef".into(),
+        playing: true,
+        toggle: true,
+        ..Default::default()
+    };
+    assert!(model.update_media(reading.clone(), 0, true));
+    assert!(model.snapshot().deadline().is_none());
+    reading.title = "XYZ".into();
+    assert!(model.update_media(reading.clone(), 0, true));
+    let render_bars = |model: &MockProvider, expected: &str| {
+        for width in [1440., 2560.] {
+            let bar = View {
+                config: &config,
+                model: model.snapshot(),
+                hover: None,
+                pressed: None,
+            }
+            .live_bar(width, 38., Some(&[]), measure);
+            assert!(bar.paint.iter().any(|paint| matches!(
+                paint, Paint::Label(_, text, ..) if text == expected
+            )));
+        }
+    };
+    render_bars(&model, "abcdef");
+    let panel = View {
+        config: &config,
+        model: model.snapshot(),
+        hover: None,
+        pressed: None,
+    }
+    .preview(5, 460., 224.);
+    assert!(panel.paint.iter().any(|paint| matches!(
+        paint, Paint::Flow(_, text, ..) if text == "XYZ"
+    )));
+    let first = model.snapshot().deadline().unwrap();
+    assert!(model.advance_media_title(first));
+    render_bars(&model, "Xbcdef");
+    assert!(!model.update_media(reading.clone(), 0, true));
+    assert!(model.advance_media_title(first + std::time::Duration::from_millis(50)));
+    render_bars(&model, "XYZ");
+    assert!(model.snapshot().deadline().is_none());
+    reading.title = "Another song".into();
+    assert!(model.update_media(reading.clone(), 0, true));
+    assert!(model.snapshot().deadline().is_some());
+    reading.playing = false;
+    assert!(model.update_media(reading, 0, true));
+    render_bars(&model, "Paused");
+    assert!(model.snapshot().deadline().is_none());
+    assert!(model.update_media(crate::media::Reading::default(), 0, true));
+    render_bars(&model, "No media");
+    assert!(model.snapshot().deadline().is_none());
+}
+
+#[test]
+fn tray_color_modes_are_configurable_and_keep_hit_geometry() {
+    use crate::config::TrayIconColor;
+    let mut config = Config::fixture();
+    config.bar.modules = vec![Module::Tray];
+    let model = MockProvider::default();
+    let draw = |config: &Config| {
+        View {
+            config,
+            model: model.snapshot(),
+            hover: None,
+            pressed: None,
+        }
+        .bar(400., 38., measure)
+    };
+    let mut style: TrayStyle = toml::from_str("icon_size = 20\nicon_padding = 4\ngap = 2").unwrap();
+    assert_eq!(style.icon_color, TrayIconColor::Original);
+    config.bar.tray = Some(style);
+    let baseline = draw(&config);
+    assert_eq!(
+        baseline
+            .paint
+            .iter()
+            .filter(|p| matches!(p, Paint::Image(..)))
+            .count(),
+        2
+    );
+    let geometry: Vec<_> = baseline
+        .paint
+        .iter()
+        .filter_map(|p| match p {
+            Paint::Image(r, path, radius, _) => Some((*r, path.clone(), *radius)),
+            _ => None,
+        })
+        .collect();
+    for (name, mode, color) in [
+        (
+            "monochrome",
+            TrayIconColor::Monochrome,
+            config.theme.foreground,
+        ),
+        ("accent", TrayIconColor::Accent, config.theme.accent),
+    ] {
+        style = toml::from_str(&format!(
+            "icon_size = 20\nicon_padding = 4\ngap = 2\nicon_color = \"{name}\""
+        ))
+        .unwrap();
+        assert_eq!(style.icon_color, mode);
+        config.bar.tray = Some(style);
+        let scene = draw(&config);
+        assert_eq!(scene.hits, baseline.hits);
+        let tinted: Vec<_> = scene
+            .paint
+            .iter()
+            .filter_map(|p| match p {
+                Paint::TintedImage(r, path, radius, tint, bg) => {
+                    assert_eq!(*tint, color);
+                    assert_eq!(*bg, config.theme.background);
+                    Some((*r, path.clone(), *radius))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(tinted, geometry);
+    }
+    assert!(toml::from_str::<TrayStyle>("icon_size = 20\nicon_color = \"invalid\"").is_err());
 }

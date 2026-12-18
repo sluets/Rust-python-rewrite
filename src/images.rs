@@ -17,7 +17,32 @@ pub struct Pixels {
     pub width: u32,
     pub height: u32,
     pub bytes: Vec<u8>,
+    pub tone_range: [f32; 2],
 }
+
+impl Pixels {
+    fn new(width: u32, height: u32, bytes: Vec<u8>) -> Self {
+        // Source pixels are premultiplied. Ignore translucent edge pixels
+        // when measuring the range so single-tone symbols remain solid.
+        let [mut low, mut high] = [1.0_f32, 0.0_f32];
+        for pixel in bytes.chunks_exact(4).filter(|pixel| pixel[3] >= 128) {
+            let luminance = (0.2126 * f32::from(pixel[0])
+                + 0.7152 * f32::from(pixel[1])
+                + 0.0722 * f32::from(pixel[2]))
+                / f32::from(pixel[3]);
+            low = low.min(luminance);
+            high = high.max(luminance);
+        }
+        let tone_range = if high >= low { [low, high] } else { [0., 0.] };
+        Self {
+            width,
+            height,
+            bytes,
+            tone_range,
+        }
+    }
+}
+
 fn decode(path: &str) -> Option<Pixels> {
     let mut bytes = Vec::new();
     let file = File::open(path).ok()?;
@@ -51,11 +76,7 @@ fn decode(path: &str) -> Option<Pixels> {
             tiny_skia::Transform::from_scale(scale, scale),
             &mut pix.as_mut(),
         );
-        return Some(Pixels {
-            width,
-            height,
-            bytes: pix.take(),
-        });
+        return Some(Pixels::new(width, height, pix.take()));
     }
     let mut reader = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
@@ -82,11 +103,7 @@ fn decode(path: &str) -> Option<Pixels> {
     } else {
         rgba
     };
-    Some(Pixels {
-        width: thumb.width(),
-        height: thumb.height(),
-        bytes: thumb.into_raw(),
-    })
+    Some(Pixels::new(thumb.width(), thumb.height(), thumb.into_raw()))
 }
 
 type Reply = (String, Option<Pixels>);

@@ -1,9 +1,73 @@
 use super::*;
 
 impl Panel<'_> {
+    fn live_media(&mut self, reading: &crate::media::Reading) {
+        let (w, h) = (self.width, self.height);
+        let t = self.theme;
+        if reading.owner.is_empty() {
+            self.label(self.rect(0., 0., w, h), "No media player", 1., t.secondary);
+            return;
+        }
+        let title = if reading.title.is_empty() {
+            "Unknown track"
+        } else {
+            &reading.title
+        };
+        let artist = if reading.artist.is_empty() {
+            "Unknown artist"
+        } else {
+            &reading.artist
+        };
+        let d = h.min(w * 0.42) * 0.50;
+        self.label(self.rect(0., 0., d, d), "♪", 1.5, t.secondary);
+        self.scene.paint.push(Paint::Flow(
+            self.rect(d + 8., 0., w - d - 8., d * 0.56),
+            title.into(),
+            t.size as f32 * self.canvas.scale * 1.08,
+            t.foreground,
+            true,
+        ));
+        self.scene.paint.push(Paint::Flow(
+            self.rect(d + 8., d * 0.56, w - d - 8., d * 0.38),
+            artist.into(),
+            t.size as f32 * self.canvas.scale,
+            t.secondary,
+            false,
+        ));
+        self.label(
+            self.rect(0., h * 0.51, w, h * 0.20),
+            "Position unavailable",
+            0.82,
+            t.secondary,
+        );
+        for (j, (text, action, enabled)) in [
+            ("Previous", Action::Track(-1), reading.previous),
+            (
+                if reading.playing { "Pause" } else { "Play" },
+                Action::Media,
+                reading.toggle,
+            ),
+            ("Next", Action::Track(1), reading.next),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let cw = (w + 8.) / 3.;
+            let rect = self.rect(j as f32 * cw, h * 0.75, cw - 8., h * 0.25);
+            if enabled {
+                self.button(rect, action, text, j == 1 && reading.playing);
+            } else {
+                self.label(rect, text, 0.94, t.secondary);
+            }
+        }
+    }
     pub(super) fn media(&mut self, m: &Snapshot) {
         let (w, h) = (self.width, self.height);
         let t = self.theme;
+        if let Some(reading) = &m.live_media {
+            self.live_media(reading);
+            return;
+        }
         if m.empty {
             self.label(self.rect(0., 0., w, h), "No media playing", 1., t.secondary);
             return;

@@ -34,7 +34,13 @@
 - [x] Rev 0.2-dev8 — add slash shortcuts, recent websites, and built-in Shell Lab apps.
 - [x] Rev 0.2-dev9 — Ctrl+Enter and Ctrl+click in the application launcher move the matching window to the launcher's current workspace.
 - Special-workspace controls and music-player placement are deferred until the user chooses how to set them up.
-- [ ] Integrate MPRIS track information and playback controls in the opt-in live bar. Work is paused until the home desktop is available. The first private D-Bus fixture is the likely source of the runaway subprocesses. Its `inspect.py` shadowed Python's standard library module. Use a fresh, bounded fixture when resuming.
+- [x] Verify a bounded private MPRIS fixture with simulated playback.
+- [x] Rev 0.2-dev10 — integrate MPRIS track information and playback controls in the opt-in live bar. Private fixture and UI scene tests passed. AMD dual-output smoke test confirmed player discovery and bar frame submission.
+- [x] Rev 0.2-dev11 — replace periodic MPRIS queries with GIO cached properties and signals. Private external-change, idle and player lifecycle tests passed.
+- [x] Rev 0.2-dev12 — mirror all live workspace labels and globally focused highlight on every bar, use the Python bar's Wi-Fi, Bluetooth and volume glyphs. Verified on AMD dual-output captures.
+- [x] Rev 0.2-dev13 — reproduce the active Python MPRIS song-title character-replacement animation and test Unicode, interrupted changes and both output bars. Private fixture and AMD compositor capture passed.
+- [ ] Verify desktop MPRIS behavior across players and finish artwork, position and seeking.
+- [x] Rev 0.2-dev14 — configurable original, monochrome and accent tray icon modes. Verified live config reload with simulated tray items.
 - [ ] Integrate notifications, tray, remaining launcher parity, wallpaper, power and confirmed utilities separately. Retain mock mode.
 - [ ] Before production cutover — matched benchmarks, regression ledger, overnight zero-output and stress tests, rollback rehearsal and optional startup integration.
 
