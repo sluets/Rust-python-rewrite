@@ -1,5 +1,31 @@
 # Changelog
 
+## Live notification text animation · 18 December 2026
+
+Share the media character-replacement engine with notification text. Animate incoming notices on an existing card in 10 ms Unicode-character steps, retarget interrupted transitions and clear deadlines when the card closes. Existing notification generation, actions and expiration remain event-driven. Locked build, strict Clippy, 144 ordinary tests, two offscreen tests and four private service tests passed. The private-bus Intel live test confirmed interrupted replacement frames on one retained layer.
+
+## Intel live notification stress verification · 18 December 2026
+
+The running Rust notification daemon handled 1,083 Notify requests, 633 unique IDs and exactly 633 close signals in a bounded live stress run. Mixed image data, malformed hints, changing action rows, replacement deadlines and explicit closure passed. The process settled at 62.29 MiB RSS and 27.77 MiB PSS, with zero CPU tick increase over the five-second idle sample. The reusable live stress test requires the daemon's PID and verifies session ownership before sending synthetic notifications. See [verification](FEATURES.md) for measurement scope and remaining checks.
+
+## Native notification daemon · 18 December 2026
+
+Implement an opt-in freedesktop notification service with a resident GDBus listener, event-driven single-card snapshots, one-shot expiration, atomic replacement, close and action signals, image hints and native GLES rendering. Keep the demo and existing desktop service available. The locked release build, strict Clippy, 143 ordinary tests, two offscreen render checks, three MPRIS tests and the private notification protocol test passed. Intel Hyprland private-bus testing verified creation, same-layer replacement/resizing, destruction and continued service availability. No new Cargo dependencies.
+
+## Live utility shortcuts · 18 December 2026
+
+Connect the live Wi-Fi, Bluetooth and volume buttons to Kitty/nmtui, Blueman and pavucontrol. Launch and reap the utilities on demand off the GUI thread. All required executables are present on the Intel laptop. The locked release build, strict Clippy, configuration validation, 142 ordinary tests, two offscreen tests and three private MPRIS tests passed. Live click testing remains open.
+
+## Live media visibility and browser filtering · 18 December 2026
+
+Hide the live media module when no eligible player is available, including stopped playback. Retain paused-player resume controls. Exclude recognized browser MPRIS names during discovery, including Firefox instances. Keep player selection and updates event-driven.
+
+141 ordinary tests, two Intel Mesa offscreen render checks and three private MPRIS tests passed after enabling local socket access. Locked release build, strict Clippy, formatting and configuration validation passed. Firefox exclusion and stopped-player recovery were verified by the private fixture.
+
+## Intel memory observation · 18 December 2026
+
+Read-only Intel live-bar spot check found 62.81 MiB RSS, 27.57 MiB PSS and 23.59 MiB private resident memory. LLVM and Gallium mappings explain most of the observed RSS difference from yesterday's AMD desktop sample. See [verification](FEATURES.md) for measurements and comparison limits.
+
 ## End-of-day memory observation · 17 December 2026
 
 Read-only AMD live-bar memory sample at 171.93 MiB RSS, 45.25 MiB PSS and 31.41 MiB private resident memory remained stable across 20 seconds. Most RSS is shared graphics-driver mappings. Record matched workload and longer soak separately. Defer the user's requested blank media label on player exit to tomorrow.

@@ -2,6 +2,11 @@ use super::*;
 use crate::state::LauncherSource;
 impl View<'_> {
     pub fn preview(&self, i: usize, w: f32, h: f32) -> Scene {
+        if i == 2
+            && let Some(notice) = &self.model.live_notification
+        {
+            return self.live_notification(notice, w, h);
+        }
         if i >= 4 {
             return self.panel_view(i, w, h);
         }
@@ -381,6 +386,119 @@ impl View<'_> {
             );
         }
         s
+    }
+
+    fn live_notification(&self, notice: &crate::notifications::Notice, w: f32, h: f32) -> Scene {
+        let (layout, theme) = &self.config.views[2];
+        let mut scene = Scene::frame(w, h, theme);
+        let gap = layout.gap as f32;
+        let card_height = layout.item_height as f32;
+        let width = layout.item_width as f32
+            + if layout.show_art.unwrap_or(false) {
+                card_height + gap
+            } else {
+                0.
+            };
+        let canvas = Canvas::new(
+            layout,
+            w,
+            h,
+            width,
+            card_height + notice.extra_height() as f32,
+        );
+        let size = theme.size as f32 * canvas.scale;
+        let radius = theme.radius as f32 * canvas.scale;
+        let dismiss = Action::NotificationDismiss(notice.generation);
+        let default = notice.actions.iter().position(|(key, _)| key == "default");
+        let activate = default.map_or(dismiss, |index| {
+            Action::NotificationInvoke(notice.generation, index)
+        });
+        scene.hits.push((Rect(0., 0., w, h), activate));
+        let icon = notice
+            .icon
+            .as_ref()
+            .filter(|_| layout.show_art.unwrap_or(false));
+        let inset = if icon.is_some() {
+            card_height + gap
+        } else {
+            0.
+        };
+        if let Some(icon) = icon {
+            let bounds = canvas.rect(0., 0., card_height, card_height);
+            scene.paint.push(Paint::NotificationIcon(
+                bounds,
+                format!("notification:{}", notice.generation),
+                icon.clone(),
+                radius,
+            ));
+        }
+        let show_close = layout.show_close || default.is_some();
+        let text_width = (width - inset - if show_close { 26. } else { 0. }).max(1.);
+        let primary = self.model.notification_text.primary.text();
+        let secondary = self.model.notification_text.secondary.text();
+        let show_secondary = !notice.body.is_empty() || !secondary.is_empty();
+        scene.paragraph(
+            canvas.rect(
+                inset,
+                0.,
+                text_width,
+                if show_secondary {
+                    card_height * 0.58
+                } else {
+                    card_height
+                },
+            ),
+            primary,
+            size,
+            theme.foreground,
+        );
+        if show_secondary {
+            scene.paragraph(
+                canvas.rect(inset, card_height * 0.58, text_width, card_height * 0.42),
+                secondary,
+                size * 0.76,
+                theme.accent,
+            );
+        }
+        for (slot, (index, (_, label))) in notice
+            .actions
+            .iter()
+            .enumerate()
+            .filter(|(_, (key, _))| key != "default")
+            .enumerate()
+        {
+            let button_width = (width - gap) / 2.;
+            let bounds = canvas.rect(
+                (slot % 2) as f32 * (button_width + gap),
+                card_height + 4. + (slot / 2) as f32 * 34.,
+                button_width,
+                30.,
+            );
+            let action = Action::NotificationInvoke(notice.generation, index);
+            scene.button(bounds, action, self.pointer(), false).panel(
+                &mut scene,
+                theme,
+                [theme.panel, theme.panel],
+                radius,
+                1.,
+            );
+            scene.label(bounds, label, size * 0.82, theme.foreground);
+        }
+        if show_close {
+            let bounds = canvas.rect(width - 26., 0., 26., 26.);
+            let button = scene.button(bounds, dismiss, self.pointer(), false);
+            scene.label(
+                bounds,
+                "×",
+                size,
+                if button.hot {
+                    theme.hot()
+                } else {
+                    theme.foreground
+                },
+            );
+        }
+        scene
     }
 }
 

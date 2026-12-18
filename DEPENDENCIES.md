@@ -24,6 +24,8 @@ The Rust archive contains the authoritative Cargo.lock and rust-toolchain.toml. 
 | Terminal desktop entries | Optional existing Kitty executable. Required only to open a terminal entry. |
 | Live MPRIS playback | Existing system libgio-2.0.so.0 with locked libloading. Persistent proxies, cached properties and D-Bus notifications. No new Cargo dependency. |
 | Live bar typography and utility icons | Existing Noto Sans Mono (live media label) and JetBrainsMono Nerd Font (three private-use utility glyphs). Verified on the AMD desktop. |
+| Live utility shortcuts | Optional installed `kitty` and `nmtui`, `blueman-manager`, and `pavucontrol`. Standard Rust process launch and wait on an on-demand worker. No new Cargo dependencies. |
+| Native notification daemon | Existing runtime libgio-2.0.so.0 and locked libloading. GDBus object registration and method/signal handling. Existing Rust image decoder and GLES rendering. The optional private test uses the same Python D-Bus/GLib dependencies as the MPRIS fixture. |
 | Future integrations | Prefer native event subscriptions and cached state |
 | Unix sockets | Rust std, no Hyprland wrapper, no socket2 direct requirement |
 | GTK/Qt/Quickshell/Vulkan | Excluded |

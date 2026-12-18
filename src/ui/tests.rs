@@ -495,7 +495,92 @@ fn live_title_animation_is_shared_and_panel_receives_new_track_immediately() {
     render_bars(&model, "Paused");
     assert!(model.snapshot().deadline().is_none());
     assert!(model.update_media(crate::media::Reading::default(), 0, true));
-    render_bars(&model, "No media");
+    for width in [1440., 2560.] {
+        let bar = View {
+            config: &config,
+            model: model.snapshot(),
+            hover: None,
+            pressed: None,
+        }
+        .live_bar(width, 38., Some(&[]), measure);
+        assert!(!bar.hits.iter().any(|(_, action)| *action == Action::Media));
+        assert!(!bar.paint.iter().any(|paint| matches!(
+            paint, Paint::Label(_, text, ..) | Paint::StyledLabel(_, text, ..)
+                if text == "No media" || text == "Paused" || text == "Another song"
+        )));
+    }
+    assert!(model.snapshot().deadline().is_none());
+}
+
+#[test]
+fn notification_replacement_animates_visible_text_and_updates_actions_immediately() {
+    use crate::notifications::Notice;
+    use std::time::{Duration, Instant};
+
+    let config = Config::fixture();
+    let mut model = MockProvider::default();
+    let start = Instant::now();
+    let notice = |generation, body: &str, summary: &str| Notice {
+        id: generation as u32,
+        generation,
+        summary: summary.into(),
+        body: body.into(),
+        icon: None,
+        actions: vec![("default".into(), "Open".into())],
+        resident: false,
+    };
+    let check = |model: &MockProvider, generation, expected: &[&str]| {
+        let scene = View {
+            config: &config,
+            model: model.snapshot(),
+            hover: None,
+            pressed: None,
+        }
+        .preview(2, 356., 118.);
+        let text: Vec<_> = scene
+            .paint
+            .iter()
+            .filter_map(|paint| match paint {
+                Paint::Flow(_, value, ..) => Some(value.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(text, expected);
+        assert!(
+            scene
+                .hits
+                .iter()
+                .any(|(_, action)| *action == Action::NotificationInvoke(generation, 0))
+        );
+    };
+    model.update_notification(Some(notice(1, "abcdef", "123456")), true, start);
+    check(&model, 1, &["abcdef", "123456"]);
+    assert!(model.snapshot().deadline().is_none());
+
+    model.update_notification(Some(notice(2, "XYZ", "ABC")), true, start);
+    check(&model, 2, &["abcdef", "123456"]);
+    let step = start + Duration::from_millis(20);
+    assert!(model.advance_notification_text(step));
+    check(&model, 2, &["XYcdef", "AB3456"]);
+
+    model.update_notification(Some(notice(3, "", "月é")), true, step);
+    assert!(model.advance_notification_text(step + Duration::from_millis(10)));
+    check(&model, 3, &["月Ycdef", "B3456"]);
+    assert!(model.advance_notification_text(step + Duration::from_millis(60)));
+    check(&model, 3, &["月é"]);
+    assert!(model.snapshot().deadline().is_none());
+
+    model.update_notification(Some(notice(4, "New body", "New summary")), true, step);
+    assert!(model.snapshot().deadline().is_some());
+    model.settle_notification_text();
+    check(&model, 4, &["New body", "New summary"]);
+    assert!(model.snapshot().deadline().is_none());
+    model.update_notification(Some(notice(5, "Another", "Next")), true, step);
+    model.update_notification(None, true, step);
+    assert!(model.snapshot().deadline().is_none());
+    assert!(!model.snapshot().open[2]);
+    model.update_notification(Some(notice(6, "Fresh", "Card")), true, step);
+    check(&model, 6, &["Fresh", "Card"]);
     assert!(model.snapshot().deadline().is_none());
 }
 

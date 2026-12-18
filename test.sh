@@ -27,6 +27,9 @@ for option in "$@"; do
             timeout -k 1s 8s python3 -IB tests/mpris_fixture.py cargo test --locked --release -- --ignored --exact media::private_player_lifecycle --nocapture
             SHELL_LAB_EXPECT_GETALL=1 SHELL_LAB_EXPECT_POSITION_GET=5 SHELL_LAB_EXPECT_POSITION_SET=1 timeout -k 1s 8s python3 -IB tests/mpris_fixture.py cargo test --locked --release -- --ignored --exact media::private_player_position_artwork_and_seek --nocapture
             ;;
+        --notifications)
+            timeout -k 1s 15s python3 -IB tests/notifications_fixture.py cargo test --locked --release -- --ignored --exact notifications::private_notification_protocol --nocapture
+            ;;
         *)
             echo "Unknown test option: $option" >&2
             exit 2

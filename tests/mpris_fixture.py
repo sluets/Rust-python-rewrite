@@ -105,6 +105,16 @@ class Player(dbus.service.Object):
     def RestorePlayer(self):
         self.connection.request_name(NAME, dbus.bus.NAME_FLAG_DO_NOT_QUEUE)
 
+    @dbus.service.method("org.shelllab.Fixture")
+    def StopPlayer(self):
+        self.status = "Stopped"
+        self.publish("PlaybackStatus")
+
+    @dbus.service.method("org.shelllab.Fixture")
+    def PausePlayer(self):
+        self.status = "Paused"
+        self.publish("PlaybackStatus")
+
     @dbus.service.method(PLAYER)
     def Previous(self):
         self.index = (self.index - 1) % 2
@@ -119,6 +129,13 @@ def exercise(address):
     if server.request_name(NAME, dbus.bus.NAME_FLAG_DO_NOT_QUEUE) != dbus.bus.REQUEST_NAME_REPLY_PRIMARY_OWNER:
         raise RuntimeError("Could not register fixture")
     player = Player(server, PATH)
+    browser_server = dbus.bus.BusConnection(address)
+    browser_name = "org.mpris.MediaPlayer2.firefox.instance123"
+    if browser_server.request_name(browser_name, dbus.bus.NAME_FLAG_DO_NOT_QUEUE) != dbus.bus.REQUEST_NAME_REPLY_PRIMARY_OWNER:
+        raise RuntimeError("Could not register browser fixture")
+    browser = Player(browser_server, PATH)
+    browser.status = "Playing"
+    browser.custom_title = "Browser video"
     loop = GLib.MainLoop()
     worker = Thread(target=loop.run, daemon=True)
     worker.start()
@@ -126,6 +143,9 @@ def exercise(address):
         if len(sys.argv) > 1:
             environment = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=address, SHELL_LAB_PRIVATE_MPRIS="1")
             subprocess.run(sys.argv[1:], env=environment, check=True, timeout=5)
+            if browser.get_all_calls or browser.get_position_calls or browser.set_position_calls:
+                raise RuntimeError("Browser fixture received media requests")
+            print("Firefox fixture ignored")
             expected = os.environ.get("SHELL_LAB_EXPECT_GETALL")
             if expected is not None:
                 if player.get_all_calls != int(expected):
@@ -170,6 +190,7 @@ def exercise(address):
         worker.join(timeout=1)
         client.close()
         server.close()
+        browser_server.close()
 
 
 def main(directory):

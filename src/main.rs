@@ -15,6 +15,7 @@ mod layout;
 mod media;
 mod mock;
 mod motion;
+mod notifications;
 mod pacing;
 mod render;
 mod state;

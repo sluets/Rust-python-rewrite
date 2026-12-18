@@ -1,5 +1,49 @@
 # Verification ledger
 
+## Live notification text replacement animation · 18 December 2026
+
+Reused the media bar's 10 ms Unicode-character replacement engine for both visible notification text lines. The initial notification appears immediately. Replacements animate on an already-rendered card, and interruption starts from the currently sampled mixed text. The new notification ID, action targets, artwork and expiration take effect immediately. Closing a card clears both animation deadlines, and setting the notification style's `animation_ms` to zero settles the text. The demo remains independent.
+
+**Verification** — Offline locked formatting, all-target check, strict Clippy, release build and configuration validation passed. All 144 ordinary tests, two Intel Mesa offscreen render tests, three private MPRIS tests and the private notification protocol test passed. A scene regression checked both changing lines, Unicode interruption, new action generation, summary-only transitions, immediate settlement and close/reopen. The isolated Intel Hyprland test sent a replacement and interrupted it during the transition. Trace showed active text steps, a final inactive step and frame submission on the same compositor layer. Closing removed that layer while the daemon continued listening. The running desktop daemon needs restarting to use this build. Actual visual feedback and updated-build long stress measurements remain open.
+
+## Running Intel notification daemon stress test · 18 December 2026
+
+The user started the native daemon on the laptop and authorized a live stress run. The session bus confirmed the Rust process (PID 31451) owned `org.freedesktop.Notifications`. The bounded `tests/notifications_stress.py` test submitted 1,083 Notify calls across three rounds of 200 independent notifications and 150 same-ID replacements, plus one initial notice per replacement round and 30 individually expiring notices. Replacement calls alternated RGB/RGBA artwork, malformed image hints and changing action rows. The daemon returned 633 distinct positive IDs and exactly 633 matching close signals, with no duplicate signals, stale-deadline closures, ownership loss or remaining notification layer. After each burst and replacement sequence, Hyprland reported exactly one notification overlay; after closure the layer disappeared. Close calls for invalid and already-closed IDs returned the expected error. Synchronous Notify call latency was 0.255 ms median, 0.795 ms p95 and 1.198 ms maximum. These are client-side D-Bus round-trip times, and the individual frame presentation latency was not measured.
+
+| Process memory (MiB) | RSS | PSS | Private resident | Swap |
+|---|---:|---:|---:|---:|
+| Before stress | 58.37 | 24.04 | 20.88 | 0 |
+| Round 1 complete | 61.93 | 27.41 | 24.08 | 0 |
+| Round 2 complete | 62.27 | 27.74 | 24.42 | 0 |
+| Round 3 and expiry complete | 62.29 | 27.77 | 24.44 | 0 |
+| Five-second idle after stress | 62.29 | 27.77 | 24.44 | 0 |
+
+Process CPU counters advanced by zero ticks during both the two-second pre-test idle sample and the five-second post-test idle sample. Total process CPU increased by 39 ticks across the test. PSS grew 3.73 MiB overall and changed by just 0.03 MiB from the second to third round. This live stress observation covers the Intel session and short-term memory behavior. Longer soak, physical pointer interaction with action buttons and AMD hardware verification remain open.
+
+## Native notification daemon · 18 December 2026
+
+Added the opt-in `--app notification-daemon` process. It registers the freedesktop notification interface on native GDBus, claims the session name without queuing or replacement, and listens on its own GLib context. A bounded wake-socket handoff carries the current notification and generation-bound action intents between the worker and the native GUI. The existing single-card design uses the current `notifications.toml` and theme. Positive timeouts use one-shot monotonic deadlines, the default is five seconds, zero and critical notices have no automatic expiration, and there is no polling. Replacement, supersession, dismissal, explicit closure, default and button actions, resident actions, RGB/RGBA image hints, local file paths and themed icons are implemented. The service advertises body text, static icons and actions. Body markup, sound, activation tokens and notification history remain optional future work.
+
+**Compile and simulated verification** — Offline locked formatting, all-target check, strict Clippy, release build and configuration validation passed. All 143 ordinary tests, two Intel Mesa surfaceless render tests, three private MPRIS tests and the private notification protocol test passed. The private bus test exercised real D-Bus methods, positive IDs, stable replacement IDs, supersession, expiry, explicit close, dismissal and action signals, RGB and premultiplied RGBA pixels, stale dismissal rejection, canceled old deadlines, critical persistence and unknown-ID errors. The initial fixture configuration lacked its required listen entry and was corrected before the passing run.
+
+**Live Intel observation on a private bus** — A second daemon was refused ownership. The isolated `hyprshell-notifications-private-test` overlay rendered through Intel UHD OpenGL ES 3.2 at 356×152 with an action row. Replacing its notification kept the same compositor layer and resized it to 356×118. Closing the notification removed the layer, and the daemon continued answering D-Bus capability calls. The test ended its own process. Production notification ownership and startup were preserved. Actual user clicks, AMD rendering, multi-output and zero-output recovery, and the production cutover remain open.
+
+## Live utility shortcuts · 18 December 2026
+
+Left-clicking the live bar's Wi-Fi, Bluetooth and volume buttons dispatches `kitty -e nmtui`, `blueman-manager` and `pavucontrol` respectively. An on-demand worker waits for each child outside the GUI loop and reports launch or exit failures. Demo button actions remain local. All four executables resolved in the Intel laptop's existing PATH.
+
+**Verification** — Offline locked formatting, all-target check, strict Clippy, release build and configuration validation passed. All 142 ordinary tests passed, including the reference command mapping and existing utility-button scene tests. Both Intel Mesa surfaceless tests and all three private MPRIS tests passed. Live clicks and external application window presentation await desktop verification.
+
+## Live media visibility and browser filtering · 18 December 2026
+
+The live bar now omits the media module when its selected player closes or no eligible player is playing or paused. This removes the label, width and click target on every output. Stopped players retain event subscriptions and automatically become eligible when playback resumes. Paused music keeps its resume control. Discovery filters recognized Firefox, Chromium and other browser service names before allocating proxies or applying the eight-player limit. The simulated bar retains its existing empty-state label. The private MPRIS fixture now exports an independently playing Firefox instance alongside the music player, with lifecycle checks for stop, resume, disappearance and return.
+
+**Verification** — Offline locked formatting, all-target check, strict Clippy, release build and configuration validation passed with the pinned toolchain. The initial sandbox run passed 139 ordinary tests and failed two existing Unix socket IPC tests. With local socket access, all 141 ordinary tests passed, along with both Intel Mesa surfaceless render tests and all three private MPRIS tests. Firefox received zero metadata and position requests in each private run, including when the music player disappeared. The round-trip and seek tests retained their expected property-call counts. The live desktop bar has not been restarted for visual verification.
+
+## Intel live-bar memory spot check · 18 December 2026
+
+Read-only inspection of the running `./target/release/shell-lab --app live-bar` process (PID 16332) on the Intel laptop found 64,320 KiB RSS (62.81 MiB), 28,231 KiB PSS (27.57 MiB), 24,152 KiB private resident memory (23.59 MiB), and zero swap. The largest library mappings were libLLVM.so.23.1 (15,564 KiB RSS) and libgallium-26.3.2-arch1.1.so (14,972 KiB RSS). Together they accounted for 30,536 KiB RSS (29.82 MiB), compared with 132,232 KiB (129.13 MiB) in yesterday's AMD mapping sample. Anonymous memory was 18,472 KiB, including a 10,460 KiB heap. This is a running-process spot check with unmatched display configurations and workloads. GPU allocations and long-term memory trends remain unmeasured.
+
 ## End-of-day memory spot check · Rev 0.2-dev16 · 17 December 2026
 
 The user reported approximately 170 MB for the running live bar. Read-only /proc inspection of PID 72645 on the AMD dual-output desktop found 175,976 KiB RSS (171.85 MiB), 46,262 KiB PSS (45.18 MiB), 32,084 KiB private resident memory (31.33 MiB), and zero swap. The largest resident mappings were libLLVM.so.23.1 (96,168 KiB RSS) and libgallium-26.3.2-arch1.1.so (36,064 KiB RSS). Most of their pages were shared. Anonymous memory was 24,084 KiB, including 12,000 KiB heap. A subsequent three-sample, 20-second observation remained at 171.93 MiB RSS, 45.25 MiB PSS and 31.41 MiB private resident memory. This is a short process-memory spot check, not a matched benchmark or proof of leak absence. GPU allocations are outside this measurement.
@@ -348,8 +392,8 @@ Add one row per deployed behavior during the source audit. Record the build, obs
 | M2 | Wake and delayed enumeration converge | Pending |
 | M3 | Empty registry works at launch | Pending |
 | M4 | Independent hide and correct reserved space | Pending live check, see B4 |
-| N1 | Single notification surface and no backlog | Pending |
-| N2 | Correct replacement and close IDs | Pending |
+| N1 | Single notification surface and no backlog | Private and live Intel layer checks passed, including 1,083-request stress run |
+| N2 | Correct replacement and close IDs | Private protocol and live stress tests passed, 633 exact close signals |
 | P1 | Matched renderer benchmarks | Pending |
 | Q1 | Responsive overnight with zero outputs | Pending |
 | Q2 | Stable load and recovery | Pending |
@@ -368,17 +412,17 @@ Letters identify files in SOURCE.md. Numbers after the letter in the source colu
 | B4 | B 49–80,551–581 | Send toggle twice to /tmp/hyprbar-control.sock | Focused bar hides then presents. Same object retains state, newly created bar starts visible | Pending |
 | B5 | B 283–300 | Cross noon and a date boundary | Date then 12-hour time, e.g. 1/03/2027 and 12:00 PM, immediate then every 60 s | Pending |
 | B6 | B 340–386 | Hover and leave each glyph | Brackets appear and clear | Pending |
-| B7 | B 371–386 | Click network | kitty -e nmtui | Pending |
-| B8 | B 371–386 | Click Bluetooth | blueman-manager | Pending |
-| B9 | B 371–386 | Click volume | pavucontrol | Pending |
+| B7 | B 371–386 | Click network | kitty -e nmtui | Wired, live click pending |
+| B8 | B 371–386 | Click Bluetooth | blueman-manager | Wired, live click pending |
+| B9 | B 371–386 | Click volume | pavucontrol | Wired, live click pending |
 | P2 | P 46–57,269–320 | Start Firefox and two players, change playback, quit selected player | Ignore Firefox, prefer playing, newly playing takes over, retain on pause, fall back on loss | Pending |
 | P3 | P 103–155,201–216 | Change to shorter title, then missing title | Comma-joined artists followed by space-dash-space and title, overwrite one character per 10 ms on all bars, clear if no title | Pending |
 | P4 | P 218–238 | Click media left, middle, right | PlayPause, Previous, Next respectively | Pending |
-| N3 | N 309–362,483–531 | Send long body and summary | Single top-right surface inset 20 px, body above summary, truncate each after 25 characters plus ... | Pending |
-| N4 | N 117–257,290–308 | Send conflicting image hints then no icon | Prefer image-data/image_data/icon_data, then image-path/image_path, then file or theme icon. Hide absent image. Test RGB and RGBA | Pending |
-| N5 | N 106–114,365–384 | Replace before expiry | Old generation cannot close replacement. Positive timeout in ms, -1 gives 5 s, 0 persists | Pending |
-| N6 | N 89–114,319–328,408–452,547 | Observe NotificationClosed | Expired 1, left click 2, explicit close 3, superseded 4 | Pending |
-| N7 | N 388–415 | Query capabilities and close unknown ID | Empty capability list, no duplicate close signal | Pending |
+| N3 | N 309–362,483–531 | Send long body and summary | Single top-right surface inset 20 px, body above summary, truncate each after 25 characters plus ... | Live placement and frame submission passed, uses approved Rust wrapped text layout; long live text check pending |
+| N4 | N 117–257,290–308 | Send conflicting image hints then no icon | Prefer image-data/image_data/icon_data, then image-path/image_path, then file or theme icon. Hide absent image. Test RGB and RGBA | Raw RGB/RGBA and hint precedence verified on private bus, live raw render submitted; local file and theme icon visual check pending |
+| N5 | N 106–114,365–384 | Replace before expiry | Old generation cannot close replacement. Positive timeout in ms, -1 gives 5 s, 0 persists | Private protocol and deadline tests passed |
+| N6 | N 89–114,319–328,408–452,547 | Observe NotificationClosed | Expired 1, left click 2, explicit close 3, superseded 4 | Private protocol test verified all four reasons via typed intents, actual pointer click pending |
+| N7 | N 388–415 | Query capabilities and close unknown ID | Empty capability list, no duplicate close signal | Uses actual capabilities and standard unknown-ID error, private protocol test passed |
 | L2 | L 110–167 | Duplicate names across folders, malformed entry | Scan system then user applications, first case-insensitive name wins, skip malformed. No explicit sort | Pending |
 | L3 | L 282–406 | Open, type mixed case, clear | Initially populate list, substring match names, reset selection to first result | Pending |
 | L4 | L 210–279,309–318,438–455 | Arrow past ends under stationary pointer, move mouse | Clamp, scroll selection into view, motion changes selection | Pending |

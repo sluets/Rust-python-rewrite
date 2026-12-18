@@ -38,6 +38,8 @@ pub enum Action {
     HighlightCommand(usize),
     Command(usize),
     Dismiss(usize),
+    NotificationDismiss(u64),
+    NotificationInvoke(u64, usize),
     Replay,
     LabPage(usize),
     ScrollSamples(isize),
@@ -72,12 +74,14 @@ pub struct Snapshot {
     pub marked_windows: std::collections::BTreeSet<usize>,
     pub power: Vec<(String, String)>,
     pub notification: (String, String),
+    pub live_notification: Option<crate::notifications::Notice>,
+    pub notification_text: crate::notifications::NotificationText,
     pub clock: crate::clock::Reading,
     pub volume: String,
     pub workspace: u8,
     pub playing: bool,
     pub live_media: Option<crate::media::Reading>,
-    pub live_title: crate::media::TitleAnimation,
+    pub live_title: crate::motion::TextReplacement,
     pub date: bool,
     pub tray: Vec<(&'static str, &'static str)>,
     pub tracks: [(&'static str, &'static str, &'static str); 3],
@@ -116,6 +120,7 @@ impl Snapshot {
             .chain(self.expires)
             .chain(self.timer.tick)
             .chain(self.live_title.deadline())
+            .chain(self.notification_text.deadline())
             .min()
     }
 }

@@ -60,7 +60,7 @@ impl Reading {
 
 /// Decode a file URI only. Tauon publishes local thumbnail file URLs.
 /// Remote images, nonlocal authorities and malformed escapes stay unavailable.
-pub(super) fn artwork_path(uri: &str) -> Option<String> {
+pub(crate) fn artwork_path(uri: &str) -> Option<String> {
     let body = uri.strip_prefix("file://")?;
     let path = if let Some(path) = body.strip_prefix("localhost/") {
         format!("/{path}")

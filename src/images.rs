@@ -16,6 +16,7 @@ use std::{
 pub const MAX_PENDING: usize = 8;
 pub const MAX_TEXTURES: usize = 64;
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
+#[derive(Clone, Debug, PartialEq)]
 pub struct Pixels {
     pub width: u32,
     pub height: u32,
@@ -24,6 +25,57 @@ pub struct Pixels {
 }
 
 impl Pixels {
+    pub fn from_notification(
+        width: i32,
+        height: i32,
+        stride: i32,
+        alpha: bool,
+        bits: i32,
+        channels: i32,
+        data: &[u8],
+    ) -> Option<Self> {
+        let width = u32::try_from(width).ok()?;
+        let height = u32::try_from(height).ok()?;
+        let stride = usize::try_from(stride).ok()?;
+        let channels = usize::try_from(channels).ok()?;
+        if width == 0
+            || height == 0
+            || width > 4096
+            || height > 4096
+            || bits != 8
+            || channels != if alpha { 4 } else { 3 }
+            || data.len() > MAX_BYTES as usize
+        {
+            return None;
+        }
+        let row = (width as usize).checked_mul(channels)?;
+        let required = stride.checked_mul(height as usize - 1)?.checked_add(row)?;
+        if stride < row || data.len() < required {
+            return None;
+        }
+        let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
+        for y in 0..height as usize {
+            for pixel in data[y * stride..y * stride + row].chunks_exact(channels) {
+                let a = if alpha { pixel[3] } else { 255 };
+                rgba.extend(
+                    pixel[..3]
+                        .iter()
+                        .map(|v| ((u16::from(*v) * u16::from(a) + 127) / 255) as u8),
+                );
+                rgba.push(a);
+            }
+        }
+        let image = image::RgbaImage::from_raw(width, height, rgba)?;
+        let image = if width > 320 || height > 320 {
+            image::DynamicImage::ImageRgba8(image)
+                .thumbnail(320, 320)
+                .into_rgba8()
+        } else {
+            image
+        };
+        Some(Self::new(image.width(), image.height(), image.into_raw()))
+    }
+
     fn new(width: u32, height: u32, bytes: Vec<u8>) -> Self {
         // Source pixels are premultiplied. Ignore translucent edge pixels
         // when measuring the range so single-tone symbols remain solid.

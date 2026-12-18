@@ -13,6 +13,7 @@ pub enum Paint {
     // The optional label remains visible while an image is pending or unavailable.
     Image(Rect, String, f32, Option<(String, f32, Color)>),
     TintedImage(Rect, String, f32, Color, Color),
+    NotificationIcon(Rect, String, crate::notifications::Icon, f32),
     Artwork {
         bounds: Rect,
         path: String,

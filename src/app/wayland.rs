@@ -29,6 +29,7 @@ handler!(wl_registry, WlRegistry, (), |a, r, e, _id, q| {
             "wl_output" => {
                 g.outputs
                     .insert(name, r.bind(name, version.min(4), q, name));
+                a.notification_suspended = false;
             }
             "xdg_wm_base" => g.wm = Some(r.bind(name, version.min(6), q, ())),
             "zwlr_layer_shell_v1" => g.shell = Some(r.bind(name, version.min(4), q, ())),
@@ -60,6 +61,7 @@ handler!(wl_registry, WlRegistry, (), |a, r, e, _id, q| {
                 return;
             }
             if let Some(out) = g.outputs.remove(&name) {
+                a.notification_suspended = false;
                 g.output_names.remove(&name);
                 a.surfaces.remove(&name);
                 g.closed.remove(&name);
@@ -212,6 +214,16 @@ handler!(layer, ZwlrLayerSurfaceV1, Id, |a, o, e, id, _q| {
             s.frames.dirty = true;
         }
         layer::Event::Closed => {
+            if *id == PREVIEW + 2 && a.notification_feed.is_some() {
+                // The compositor may withdraw an overlay during output changes.
+                // Keep its D-Bus notification live; recreate on a new output or notice.
+                a.surfaces.remove(id);
+                a.notification_suspended = true;
+                if a.focus == Some(*id) {
+                    a.focus = None;
+                }
+                return;
+            }
             if *id >= PREVIEW {
                 a.close_preview(*id);
                 return;

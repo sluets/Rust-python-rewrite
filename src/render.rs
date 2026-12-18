@@ -25,6 +25,7 @@ struct Texture {
 pub struct Renderer {
     glyph_texture: gl::Texture,
     textures: HashMap<String, (Option<Texture>, u64)>,
+    notification_key: Option<String>,
     tick: u64,
     loader: Option<Loader>,
     ready: Vec<(String, Option<Pixels>)>,
@@ -110,6 +111,7 @@ impl Renderer {
             Self {
                 glyph_texture,
                 textures: HashMap::new(),
+                notification_key: None,
                 tick: 0,
                 loader: None,
                 ready: Vec::new(),
@@ -348,6 +350,11 @@ impl Renderer {
         // frame is flushed. Each upload owns a tightly packed RGBA8 buffer.
         unsafe {
             for (path, pixels) in self.ready.drain(..) {
+                if path.starts_with("notification:")
+                    && self.notification_key.as_ref() != Some(&path)
+                {
+                    continue;
+                }
                 if self.textures.len() >= MAX_TEXTURES {
                     let oldest = self
                         .textures
@@ -510,6 +517,29 @@ impl Renderer {
                         radius * scale,
                         Some((*color, *background)),
                     );
+                }
+                Paint::NotificationIcon(rect, key, icon, radius) => {
+                    if self.notification_key.as_ref() != Some(key) {
+                        self.flush();
+                        if let Some(old) = self.notification_key.replace(key.clone())
+                            && let Some((Some(texture), _)) = self.textures.remove(&old)
+                        {
+                            // This draw has the shared GL context current.
+                            unsafe { self.gl.delete_texture(texture.handle) };
+                        }
+                    }
+                    let path = match icon {
+                        crate::notifications::Icon::File(path) => path,
+                        crate::notifications::Icon::Pixels(pixels) => {
+                            if !self.textures.contains_key(key) {
+                                self.flush();
+                                self.ready.push((key.clone(), Some((**pixels).clone())));
+                                self.upload();
+                            }
+                            key
+                        }
+                    };
+                    self.image(key, path, physical(*rect), radius * scale, None);
                 }
                 Paint::Artwork {
                     bounds,

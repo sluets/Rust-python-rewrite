@@ -42,13 +42,16 @@
 - [x] Rev 0.2-dev14 — configurable original, monochrome and accent tray icon modes. Verified live config reload with simulated tray items.
 - [x] Rev 0.2-dev15 — live media dropdown with local album artwork, elapsed time, duration and capability-gated seeking. Private fixture controls and read-only Tauon offscreen render passed.
 - [x] Rev 0.2-dev16 — monospaced MPRIS font and size overrides. User confirmed the Python and Rust bars are almost exact visual matches on the AMD desktop.
-- [ ] Show a blank live media label when no player remains, as requested by the user. Keep existing dropdown behavior available.
+- [x] Hide the live media label when no eligible player remains and exclude browser MPRIS players. Private fixture and scene tests passed.
 - [ ] Verify interactive live media panel control and seeking in Tauon, cross-output workspace clicks and other player behavior. Consider remote artwork separately.
-- [ ] Integrate notifications and actual system tray items. Preserve the Python service until opt-in integration and rollback validation succeed.
-- [ ] Wire utility shortcuts, wallpaper, power actions and remaining confirmed launcher parity. Retain mock mode.
+- [x] Implement the opt-in event-driven notification daemon with single-card replacement, timeouts, image hints and actions. Preserve the existing service until cutover testing succeeds.
+- [x] Animate replacements on an already-visible notification using the shared media text animation. Scene and private-bus Intel frame tests passed.
+- [ ] Integrate actual system tray items. Preserve the existing service until opt-in integration and rollback validation succeed.
+- [x] Wire Wi-Fi, Bluetooth and volume utility shortcuts to Kitty/nmtui, Blueman and pavucontrol. Live click verification pending.
+- [ ] Wire wallpaper, power actions and remaining confirmed launcher parity. Retain mock mode.
 - [ ] Before production cutover — matched benchmarks, regression ledger, overnight zero-output and stress tests, rollback rehearsal and optional startup integration.
 
-Current checkpoint: Rev 0.2-dev16. The user approved live bar visual parity; remaining work is functional service integration and regression verification. The suggested next service is notification integration, followed by the real tray and other utilities. The old Rev 1–8 order is superseded. See the [verification ledger](FEATURES.md) and [historical issues](docs/rev0b/KNOWN_ISSUES_AND_FIXES.md) for prior requirements and evidence.
+Current checkpoint: Rev 0.2-dev16 with the opt-in notification daemon. The user approved live bar visual parity; remaining work is functional service integration and regression verification. The next service is real tray integration, followed by wallpaper and power actions. The old Rev 1–8 order is superseded. See the [verification ledger](FEATURES.md) and [historical issues](docs/rev0b/KNOWN_ISSUES_AND_FIXES.md) for prior requirements and evidence.
 
 ## Deferred native music player idea · 17 December 2026
 

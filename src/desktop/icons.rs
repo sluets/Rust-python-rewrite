@@ -5,7 +5,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-pub(super) struct Icons {
+pub(crate) struct Icons {
     locations: Vec<PathBuf>,
 }
 
