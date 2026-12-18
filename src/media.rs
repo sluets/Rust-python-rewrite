@@ -1,6 +1,8 @@
 //! Opt-in MPRIS client. All D-Bus round trips run off the GUI thread.
 mod gio;
+mod position;
 mod title;
+pub use position::{Position, format_time};
 use std::{
     io::{Read, Write},
     os::{fd::AsRawFd, unix::net::UnixStream},
@@ -21,12 +23,24 @@ pub struct Reading {
     pub toggle: bool,
     pub next: bool,
     pub previous: bool,
+    pub stopped: bool,
+    pub track_id: Option<String>,
+    pub length_us: Option<u64>,
+    pub artwork: Option<String>,
+    pub position: Option<Position>,
+    pub rate_milli: u32,
+    pub can_seek: bool,
+}
+
+enum Request {
+    Control(Reading, crate::state::Action),
+    RefreshPosition,
 }
 
 pub struct Feed {
     receiver: UnixStream,
     latest: Arc<Mutex<Option<Reading>>>,
-    requests: mpsc::SyncSender<(Reading, crate::state::Action)>,
+    requests: mpsc::SyncSender<Request>,
     context: Option<Arc<gio::Context>>,
     stopped: Arc<AtomicBool>,
     disconnected: bool,
@@ -53,12 +67,14 @@ impl Feed {
                         return;
                     };
                     let mut current = Reading::default();
+                    let mut refresh_position = false;
                     loop {
                         if stop.load(Ordering::Relaxed) {
                             break;
                         }
                         players.refresh_names();
-                        let reading = players.reading(&current);
+                        let reading = players.reading(&current, refresh_position);
+                        refresh_position = false;
                         if current != reading {
                             current = reading.clone();
                             *pending.lock().unwrap() = Some(reading);
@@ -69,11 +85,16 @@ impl Feed {
                                 break;
                             }
                         }
-                        while let Ok((reading, action)) = actions.try_recv() {
+                        while let Ok(request) = actions.try_recv() {
                             if stop.load(Ordering::Relaxed) {
                                 return;
                             }
-                            players.control(&reading, action);
+                            match request {
+                                Request::Control(reading, action) => {
+                                    refresh_position |= players.control(&reading, action);
+                                }
+                                Request::RefreshPosition => refresh_position = true,
+                            }
                         }
                         if players.closed() {
                             *pending.lock().unwrap() = Some(Reading::default());
@@ -82,7 +103,9 @@ impl Feed {
                         }
                         // GLib dispatches D-Bus signals; a GUI action or shutdown
                         // explicitly wakes the context. There is no refresh timer.
-                        context.iterate();
+                        if !refresh_position {
+                            context.iterate();
+                        }
                     }
                 })?;
         }
@@ -121,7 +144,17 @@ impl Feed {
     }
 
     pub fn request(&self, reading: &Reading, action: crate::state::Action) {
-        if self.requests.try_send((reading.clone(), action)).is_ok()
+        if self
+            .requests
+            .try_send(Request::Control(reading.clone(), action))
+            .is_ok()
+            && let Some(context) = &self.context
+        {
+            context.wake();
+        }
+    }
+    pub fn refresh_position(&self) {
+        if self.requests.try_send(Request::RefreshPosition).is_ok()
             && let Some(context) = &self.context
         {
             context.wake();
@@ -138,9 +171,19 @@ impl Drop for Feed {
     }
 }
 
+#[cfg(test)]
+fn require_private_fixture() {
+    assert_eq!(
+        std::env::var("SHELL_LAB_PRIVATE_MPRIS").as_deref(),
+        Ok("1"),
+        "Run this control test through tests/mpris_fixture.py, which creates its own D-Bus session"
+    );
+}
+
 #[test]
 #[ignore = "requires the private MPRIS fixture"]
 fn private_player_round_trip() {
+    require_private_fixture();
     use crate::state::Action;
     let mut feed = Feed::start().unwrap();
     let mut reading = next_reading(&mut feed);
@@ -195,11 +238,81 @@ fn next_reading(feed: &mut Feed) -> Reading {
 #[test]
 #[ignore = "requires the private MPRIS fixture"]
 fn private_player_lifecycle() {
+    require_private_fixture();
     let mut feed = Feed::start().unwrap();
     let reading = next_reading(&mut feed);
     let external = gio::Players::connect().unwrap();
     external.fixture_name(&reading.owner, c"RemovePlayer");
     assert_eq!(next_reading(&mut feed), Reading::default());
     external.fixture_name(&reading.owner, c"RestorePlayer");
-    assert_eq!(next_reading(&mut feed), reading);
+    let restored = next_reading(&mut feed);
+    assert!(restored.same_track(&reading));
+    assert_eq!(
+        restored.position.map(|p| p.micros),
+        reading.position.map(|p| p.micros)
+    );
+}
+
+#[test]
+#[ignore = "requires the private MPRIS fixture"]
+fn private_player_position_artwork_and_seek() {
+    require_private_fixture();
+    use crate::state::Action;
+    use std::time::{Duration, Instant};
+    let mut feed = Feed::start().unwrap();
+    let mut reading = next_reading(&mut feed);
+    assert_eq!(reading.length_us, Some(180_000_000));
+    assert_eq!(reading.position_at(Instant::now()), Some(12_000_000));
+    assert!(reading.seekable());
+    assert!(
+        reading
+            .artwork
+            .as_deref()
+            .is_some_and(|path| path.ends_with("02.jpg") && std::path::Path::new(path).is_file())
+    );
+    feed.refresh_position();
+    reading = next_reading(&mut feed);
+    assert_eq!(reading.position_at(Instant::now()), Some(12_000_000));
+    let requested = reading.seek_position(128).unwrap();
+    feed.request(&reading, Action::Seek(128));
+    reading = next_reading(&mut feed);
+    assert_eq!(reading.position_at(Instant::now()), Some(requested));
+    // A seek can yield both the explicit position response and a Seeked
+    // notification. Ignore an equivalent anchor while waiting for the jump.
+    let external = gio::Players::connect().unwrap();
+    external.fixture_name(&reading.owner, c"JumpExternal");
+    let deadline = Instant::now() + Duration::from_secs(1);
+    loop {
+        reading = next_reading(&mut feed);
+        if reading.position_at(Instant::now()) == Some(42_000_000) {
+            break;
+        }
+        assert!(Instant::now() < deadline);
+    }
+    let stale = reading.clone();
+    external.control(&reading, Action::Track(1));
+    reading = next_reading(&mut feed);
+    assert_eq!(reading.title, "Café 月");
+    assert_eq!(reading.length_us, Some(120_000_000));
+    assert_eq!(reading.position_at(Instant::now()), Some(0));
+    assert!(
+        reading
+            .artwork
+            .as_deref()
+            .is_some_and(|path| path.ends_with("03.webp"))
+    );
+    feed.request(&stale, Action::Seek(200));
+    let mut event = libc::pollfd {
+        fd: feed.fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: borrowed poll descriptor lives throughout this bounded wait.
+    assert_eq!(
+        unsafe { libc::poll(&mut event, 1, 250) },
+        0,
+        "Stale seek emitted an update"
+    );
+    external.control(&reading, Action::Track(-1));
+    assert_eq!(next_reading(&mut feed).title, "First Song");
 }

@@ -1,4 +1,16 @@
-﻿Continue Shell Lab from a609829. The launcher workspace-move test passed. MPRIS integration was paused before any Rust changes. Build a fresh, bounded fixture for media testing. The laptop fixture’s inspect.py shadowed Python’s standard module and recursively spawned processes.
+CURRENT HANDOFF · 17 December 2026 (home PC, end of day)
+
+Working source: Rev 0.2-dev16. The built target/release/shell-lab matches the current source. The user supplied a comparison screenshot and confirmed the stacked Python and Rust bars are almost exact visual clones. User also confirmed the MPRIS animation is 1:1, Rust metadata updates are faster, hover spacing and tray color options look good. Keep this as the current live-bar visual baseline. The permanent RC2 demo remains the approved Rev 0.1 record.
+
+The user decided to continue using Tauon and finish the other shell services first. Defer building a native music player. The real media dropdown already displays cover art, elapsed time, duration and capability-gated seeking. Actual Tauon cover/position was verified read-only via an offscreen render. Interactive live seek and position drift still need confirmation.
+
+Next: finish outstanding live verification where applicable and continue functional shell integration (suggested next service: notifications, then actual tray and utility controls; preserve Python production startup). Other pending work includes wallpaper, power, remaining launcher parity, hotplug/zero-output recovery, matched benchmarks, soak and rollback. No periodic service polling.
+
+Final combined ./test.sh --offscreen --mpris passed with pinned Rust 1.90.0: formatting, locked all-target check, strict Clippy, release build, config validation, 140 ordinary tests, two offscreen renderer checks and three bounded private MPRIS tests. Use project-local target/local-cargo and target/local-tmp. The test script isolates the private bus and avoids running every ignored test together. No dependency upgrade or system installation. Check git status before further work; tonight's source/docs are in the working tree.
+
+Historical handoff and revision notes below (earlier next-step lines are superseded).
+
+Continue Shell Lab from a609829. The launcher workspace-move test passed. MPRIS integration was paused before any Rust changes. Build a fresh, bounded fixture for media testing. The laptop fixture’s inspect.py shadowed Python’s standard module and recursively spawned processes.
 
 
 17 December 2026 · Home update
@@ -15,3 +27,7 @@ Dev12 follow-up · User confirms MPRIS is faster than Python; changed the three 
 Rev 0.2-dev13 · Ported the active Python mpris.py 10ms character-replacement song title animation. Shared Unicode transition across both live bars; cancel/restart from visible text; finite deadlines. 135 ordinary tests, both MPRIS private tests, surfaceless pixel test, strict Clippy and locked release build passed. AMD live private fixture captures verify starting/mixed/final/rapid-final titles on both outputs and one initial GetAll. User can restart live bar for normal Tauon comparison.
 
 Rev 0.2-dev14 · [tray] icon_color original/monochrome/accent added to bar.toml. Keeps source icon alpha and contrast, cached texture reused. 136 ordinary tests, both MPRIS tests, both Mesa pixel tests and AMD live mode reload/captures passed. Default original. Real tray provider still pending.
+
+Rev 0.2-dev15 · Live media art, elapsed/duration and seek are implemented. Tauon exposes local JPEG art, Position, length, track ID and CanSeek. Local monotonic position, Seeked notifications and event-triggered Position samples, no polling. 139 ordinary tests, three private MPRIS tests, two existing offscreen pixel regressions and actual Tauon read-only panel capture passed. Next verify interactive seek in Tauon. User is exploring MPD or a native Rust player and playlist index; options recorded as proposed work.
+
+Rev 0.2-dev16 · Live media font override Noto Sans Mono 18 matches the resolved Python media font and character spacing. 140 ordinary tests and private MPRIS regressions passed; AMD visual capture shows mono titles on both outputs. User chose native Rust music player with library/playlist queue, resume and simple album-grouped UI; architecture direction in ROADMAP.md.

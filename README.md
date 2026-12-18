@@ -1,4 +1,4 @@
-# Shell Lab · Rev 0.2-dev14
+# Shell Lab · Rev 0.2-dev16
 
 Native GUI experiment for Arch Linux and Hyprland. The opt-in live bar uses live workspaces, local time and MPRIS media playback. The graphical demo can run alongside the Python shell. Two reserving bars can stack.
 
@@ -23,11 +23,11 @@ Every live bar lists all regular workspaces across all outputs in the same order
 
 The live clock shows local time and updates at each minute boundary. Left-click it to open the calendar with today's date highlighted. Right-click toggles the date beside the time. The existing month arrows let you browse other months. Use `./run.sh --app bar` or `./run.sh --demo` for the fixed demo date and simulated workspaces. Set `reserve_space = false` in an isolated test config if you do not want the test bar to reserve space alongside an existing bar.
 
-## Live media (initial MPRIS integration)
+## Live media
 
 Start a player that exports MPRIS on the session bus, then run `./run.sh --app live-bar`. The bar updates playback status and track metadata on MPRIS PropertiesChanged signals and discovers players on NameOwnerChanged. Left-click the media module to open its panel and right-click for play/pause with the default button configuration. The panel offers Previous, Play/Pause and Next when the selected player supports them. A currently selected playing player stays selected. If it stops and another player is playing, the first alphabetically named playing player takes precedence. If all players are paused, keep the selected player when available. Discovery is bounded to eight names. With no player, the module displays No media.
 
-The Rust worker uses persistent native GIO D-Bus proxies and their cached properties. There is no periodic service polling. The shipped master themes use a base font size of 20 logical pixels. The live bar media title has no playback symbol prefix. Playing track changes use the Python bar's title animation: every 10 ms the next Unicode character of the new artist/title replaces the old text at that position, until the old suffix is gone. Both bars share one sampled title. An interrupted change starts from the text currently shown. Set theme animation_ms to 0 to disable it. The media panel continues to display the latest metadata immediately. It targets the unique D-Bus owner displayed by the bar and never requests service activation. Album artwork, position and seeking are pending. `--app bar`, `--app media` and `--demo` retain the simulated GUI. The private Python fixture is optional and used only for testing. A dual-output AMD live smoke test confirmed player discovery and bar frame submission using the event-driven feed. Visual appearance and live playback timing await verification.
+The Rust worker uses persistent native GIO D-Bus proxies and their cached properties. There is no periodic service polling. The shipped master themes use a base font size of 20 logical pixels. The live bar media title has no playback symbol prefix. Playing track changes use the Python bar's title animation: every 10 ms the next Unicode character of the new artist/title replaces the old text at that position, until the old suffix is gone. Both bars share one sampled title. An interrupted change starts from the text currently shown. Set theme animation_ms to 0 to disable it. The media panel continues to display the latest metadata immediately. It targets the unique D-Bus owner displayed by the bar and never requests service activation. The dropdown shows the player's local album artwork, the elapsed time and track duration when available. Drag or click the seek slider to request a position on release if the player advertises seeking. Playback position advances from a monotonic timestamp while playing. Position is sampled once on discovery, track/playback/rate changes, panel opening and a successful seek, then corrected by Seeked events. The panel redraws once per second while open and playing, with no periodic D-Bus queries. Missing data shows a placeholder and unsupported seeking is disabled. Local file artwork is decoded read-only using the existing bounded image worker; remote artwork URLs are not fetched. `--app bar`, `--app media` and `--demo` retain the simulated GUI. The private Python fixture is optional and used only for testing. AMD dual-output live checks and the user's screenshots confirmed bar visual parity, MPRIS title timing and responsive track changes against the Python bar. The media dropdown has been rendered with actual Tauon artwork and position. Interactive seeking, long-running position accuracy, and other player behavior still need desktop verification. Continue using Tauon while the remaining shell services are integrated.
 
 ## Installed applications
 
@@ -63,9 +63,11 @@ Run `./run.sh --demo --scenario long-text`. Check the first launcher row, notifi
 
 ## First run
 
-Use a writable extracted directory. From a terminal in that directory run
+Use a writable extracted directory. Keep build and test output inside it. On the home PC the cached Rust 1.90.0 sources are in target/local-cargo. Set a project-local Cargo cache and temporary directory for a manual build. The test script sets these automatically. Do not install or update system packages. Use the pinned toolchain and locked dependency versions. From a terminal in that directory run
 
 ```sh
+mkdir -p target/local-cargo target/local-tmp
+export CARGO_HOME="$PWD/target/local-cargo" TMPDIR="$PWD/target/local-tmp"
 ./build.sh
 ./run.sh --demo
 ```
@@ -80,8 +82,11 @@ The playground is a normal xdg toplevel. Hyprland may tile it. Close it with you
 | ./run.sh --app playground | Just the playground |
 | ./run.sh --app bar | Just the bars |
 | ./test.sh | Formatting, check, strict Clippy, release tests and release build |
-| ./test.sh --offscreen | Also exercise all ten views on a Mesa surfaceless EGL pbuffer |
+| ./test.sh --offscreen | Also exercise the GUI and tray tint on a Mesa surfaceless EGL pbuffer |
+| ./test.sh --mpris | Also run the three isolated private-player control tests |
 | ./run.sh --demo --allow-software | Explicit software diagnostic, unsuitable for performance measurements |
+
+Run `./test.sh --offscreen --mpris` for the combined regression suite. The MPRIS control tests must run through tests/mpris_fixture.py, which creates a private D-Bus session and sets the required test marker. The ignored current-player media panel render is a separate read-only test. Avoid running all ignored tests together on the desktop session.
 
 ## Bar menus
 
@@ -188,7 +193,7 @@ Run `./run.sh --demo --debug-input --debug-layout` to check clipped targets, the
 
 ## Song titles and tray icons
 
-Run `./run.sh --demo --scenario long-text`. In config/bar.toml, keep `max_title_chars = 0` above all tables to show as much as fits. Set it to 50 to cap just the title at 50 Unicode scalar values, excluding artist and playback marker. The accepted range is 0–4096. The popup uses its own available space and can wrap to two lines.
+Run `./run.sh --demo --scenario long-text`. In config/bar.toml, keep `max_title_chars = 0` above all tables to show as much as fits. Set it to 50 to cap just the title at 50 Unicode scalar values, excluding artist and playback marker. The accepted range is 0–4096. For the live media label, `media_font = "Noto Sans Mono"` and `media_font_size = 18` above the tables reproduce the monospaced spacing of the Python bar on the home PC. Omit either setting to inherit the theme. Media font size may be 10–32 within the bar height limit. The popup uses its own available space and can wrap to two lines.
 
 With `media = 0` in [widths], the button follows the wider playback state. To leave more room in the middle, uncomment [limits] and set `media = [100, 850]` for an 850 logical pixel ceiling. For an exact preferred width across tracks, set media in [widths] instead. A narrow row can still reduce it. Media text ends with an ellipsis when constrained.
 
@@ -244,7 +249,7 @@ Cargo.lock is authoritative. The system backend of wayland-client 0.31.15 suppli
 
 ## Try the GUI
 
-The eight switches open previews. You can also use PWR on the bar. The demo launcher opens either internal utility or logs a simulated external choice. Wallpaper thumbnails come from bundled samples and power actions are simulated. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. Click the single notification to dismiss it. The current build prints `Shell Lab 0.2.0-dev14`.
+The eight switches open previews. You can also use PWR on the bar. The demo launcher opens either internal utility or logs a simulated external choice. Wallpaper thumbnails come from bundled samples and power actions are simulated. Use the playground switch to dismiss any preview. For normal windows you can also use your compositor close binding. Click the single notification to dismiss it. The current build prints `Shell Lab 0.2.0-dev16`.
 
 ### Preview checks
 
@@ -356,11 +361,11 @@ src/app/wayland.rs handles registry and protocol dispatch; src/app/surface.rs ow
 
 src/ui.rs routes read-only snapshots to the views in src/ui/. The mock provider owns the data and handles actions. Shared widgets produce paint commands and hit regions. A flexible row arranges bar modules. The playground scales a three-card layout to the window. src/render.rs batches triangles and clips glyph quads to widget boundaries. A 128-entry shaping cache and one 1024×1024 RGBA8 glyph atlas serve all windows. On atlas exhaustion, pending geometry is submitted before reuse. Coverage and color glyphs share storage with separate shader paths. GLSL uses premultiplied alpha, distance-based edges and vertical gradients.
 
-Production unsafe code is confined to the graphics and platform boundaries in `src/egl.rs`, `src/render.rs`, `src/events.rs`, `src/keyboard.rs`, `src/images.rs` and `src/desktop/gio.rs`. All EGL/GL operations are single-threaded. The connection outlives the display, each native window retains its display, and the shared context is current before drawing. Eviction deletes image textures while the context is current. A fatal EGL error stops the demo. Known software renderers are rejected by name unless explicitly allowed. Check the reported driver yourself.
+Production unsafe code is confined to the graphics and platform boundaries in `src/egl.rs`, `src/render.rs`, `src/events.rs`, `src/keyboard.rs`, `src/images.rs` and the GIO boundaries in `src/desktop/gio.rs` and `src/media/gio.rs`. All EGL/GL operations are single-threaded. The connection outlives the display, each native window retains its display, and the shared context is current before drawing. Eviction deletes image textures while the context is current. A fatal EGL error stops the demo. Known software renderers are rejected by name unless explicitly allowed. Check the reported driver yourself.
 
 ## Validation and limitations
 
-Rev 0.2-dev9 passed formatting, locked all-target checks, strict Clippy, a locked release build, configuration validation and 21 focused tests on Rust 1.90.0. Both launcher move shortcuts were verified on Intel Hyprland. The 93 ordinary release tests and separate Mesa surfaceless GLES test are recorded for the RC2 baseline. See [the verification ledger](FEATURES.md) for results by build and [the RC2 checklist](REV_0.1_CHECKLIST.md) for remaining hardware coverage.
+Rev 0.2-dev16 is the accepted current live-bar visual baseline. The end-of-day combined test script passed formatting, locked all-target checks, strict Clippy, release build, configuration validation, 140 ordinary tests, two Mesa surfaceless rendering checks and three isolated MPRIS control tests on Rust 1.90.0. Both launcher move shortcuts were verified earlier on Intel Hyprland. The approved Rev 0.1 RC2 baseline has its own historical evidence and remaining hardware checks. See [the verification ledger](FEATURES.md) for results by build and [the RC2 checklist](REV_0.1_CHECKLIST.md) for remaining hardware coverage.
 
 1. Start on the Intel laptop first. Confirm Intel graphics in stderr, crisp small text, aligned clicks, idle CPU and smooth radius transitions. Check the display at native scale and your usual fractional setting.
 2. Repeat on the Radeon desktop. Inspect `hyprctl layers` for exactly one hyprshell-bar per enabled monitor. Confirm tiled windows stop below the bar. Toggle reserve_space to compare the work area. Change the module order and height live.

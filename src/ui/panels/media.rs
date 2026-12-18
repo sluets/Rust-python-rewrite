@@ -19,7 +19,28 @@ impl Panel<'_> {
             &reading.artist
         };
         let d = h.min(w * 0.42) * 0.50;
-        self.label(self.rect(0., 0., d, d), "♪", 1.5, t.secondary);
+        let art_bounds = self.rect(0., 0., d, d);
+        if let Some(path) = &reading.artwork {
+            self.scene.paint.push(Paint::Artwork {
+                bounds: art_bounds,
+                path: path.clone(),
+                key: format!(
+                    "mpris:{:?}",
+                    (
+                        &reading.owner,
+                        &reading.track_id,
+                        &reading.title,
+                        &reading.artist,
+                        path
+                    )
+                ),
+                radius: 8. * self.canvas.scale,
+                fallback_size: t.size as f32 * self.canvas.scale * 1.5,
+                fallback_color: t.secondary,
+            });
+        } else {
+            self.label(art_bounds, "♪", 1.5, t.secondary);
+        }
         self.scene.paint.push(Paint::Flow(
             self.rect(d + 8., 0., w - d - 8., d * 0.56),
             title.into(),
@@ -34,12 +55,48 @@ impl Panel<'_> {
             t.secondary,
             false,
         ));
-        self.label(
-            self.rect(0., h * 0.51, w, h * 0.20),
-            "Position unavailable",
-            0.82,
-            t.secondary,
-        );
+        let now = std::time::Instant::now();
+        let y = h * 0.51;
+        if let (Some(position), Some(length), Some(value)) = (
+            reading.position_at(now),
+            reading.length_us,
+            reading.seek_value(now),
+        ) {
+            let dragged = match self.pointer.pressed {
+                Some(Action::Seek(value)) if reading.seekable() => Some(value),
+                _ => None,
+            };
+            let value = dragged.unwrap_or(value);
+            let position = dragged
+                .and_then(|v| reading.seek_position(v))
+                .unwrap_or(position);
+            let time_w = if length >= 3_600_000_000 { 76. } else { 48. };
+            self.label(
+                self.rect(0., y, time_w, h * 0.2),
+                &crate::media::format_time(position),
+                0.82,
+                t.secondary,
+            );
+            let slider = self.rect(time_w + 6., y, (w - 2. * time_w - 12.).max(0.), h * 0.2);
+            if reading.seekable() {
+                self.slider(slider, value, 255, Action::Seek);
+            } else {
+                self.slider_visual(slider, value, 255);
+            }
+            self.label(
+                self.rect(w - time_w, y, time_w, h * 0.2),
+                &crate::media::format_time(length),
+                0.82,
+                t.secondary,
+            );
+        } else {
+            let label = match (reading.position_at(now), reading.length_us) {
+                (Some(position), None) => format!("{} / —", crate::media::format_time(position)),
+                (None, Some(length)) => format!("— / {}", crate::media::format_time(length)),
+                _ => "Position unavailable".into(),
+            };
+            self.label(self.rect(0., y, w, h * 0.2), &label, 0.82, t.secondary);
+        }
         for (j, (text, action, enabled)) in [
             ("Previous", Action::Track(-1), reading.previous),
             (

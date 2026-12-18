@@ -13,6 +13,14 @@ pub enum Paint {
     // The optional label remains visible while an image is pending or unavailable.
     Image(Rect, String, f32, Option<(String, f32, Color)>),
     TintedImage(Rect, String, f32, Color, Color),
+    Artwork {
+        bounds: Rect,
+        path: String,
+        key: String,
+        radius: f32,
+        fallback_size: f32,
+        fallback_color: Color,
+    },
     Input(Rect, String, usize, f32, Color, Color, bool),
     GradientFrame(Rect, Color, f32, f32, BorderGradient),
     StyledLabel(Rect, String, f32, Color, String, bool),

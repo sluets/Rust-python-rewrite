@@ -1,15 +1,16 @@
 //! Native GIO boundary for the MPRIS worker. GIO owns the signal subscriptions
 //! and the per-player property cache. All proxies stay on the worker thread.
-use super::Reading;
+use super::{Position, Reading, position::artwork_path};
 use libloading::Library;
 use std::{
     collections::BTreeMap,
     ffi::{CStr, CString, c_char, c_int, c_uint, c_void},
     ptr,
     sync::{
-        OnceLock,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
+    time::Instant,
 };
 
 type Handle = *mut c_void;
@@ -67,6 +68,13 @@ api! {
     variant_is: "g_variant_is_of_type" => unsafe extern "C" fn(Handle, Str) -> c_int,
     variant_string: "g_variant_get_string" => unsafe extern "C" fn(Handle, *mut usize) -> Str,
     variant_bool: "g_variant_get_boolean" => unsafe extern "C" fn(Handle) -> c_int,
+    variant_i64: "g_variant_get_int64" => unsafe extern "C" fn(Handle) -> i64,
+    variant_double: "g_variant_get_double" => unsafe extern "C" fn(Handle) -> f64,
+    variant_inner: "g_variant_get_variant" => unsafe extern "C" fn(Handle) -> Handle,
+    new_string: "g_variant_new_string" => unsafe extern "C" fn(Str) -> Handle,
+    new_object_path: "g_variant_new_object_path" => unsafe extern "C" fn(Str) -> Handle,
+    new_i64: "g_variant_new_int64" => unsafe extern "C" fn(i64) -> Handle,
+    new_tuple: "g_variant_new_tuple" => unsafe extern "C" fn(*const Handle, usize) -> Handle,
     variant_child: "g_variant_get_child_value" => unsafe extern "C" fn(Handle, usize) -> Handle,
     variant_len: "g_variant_n_children" => unsafe extern "C" fn(Handle) -> usize,
     variant_lookup: "g_variant_lookup_value" => unsafe extern "C" fn(Handle, Str, Str) -> Handle,
@@ -153,7 +161,7 @@ impl Variant {
         unsafe { (api().unwrap().variant_is)(self.0, signature.as_ptr()) != 0 }
     }
     fn string(&self) -> Option<String> {
-        if !self.is(c"s") {
+        if !self.is(c"s") && !self.is(c"o") {
             return None;
         }
         // SAFETY: the type is checked, and the string is copied while the
@@ -166,6 +174,20 @@ impl Variant {
     }
     fn boolean(&self) -> bool {
         self.is(c"b") && unsafe { (api().unwrap().variant_bool)(self.0) != 0 }
+    }
+    fn integer(&self) -> Option<i64> {
+        self.is(c"x")
+            .then(|| unsafe { (api().unwrap().variant_i64)(self.0) })
+    }
+    fn double(&self) -> Option<f64> {
+        self.is(c"d")
+            .then(|| unsafe { (api().unwrap().variant_double)(self.0) })
+    }
+    fn inner(&self) -> Option<Self> {
+        if !self.is(c"v") {
+            return None;
+        }
+        Self::from_owned(unsafe { (api().unwrap().variant_inner)(self.0) })
     }
     fn child(&self, index: usize) -> Option<Self> {
         // Only tuple/array callers use this method.
@@ -213,7 +235,14 @@ impl Proxy {
             .to_string_lossy()
             .into_owned();
         unsafe { (api().unwrap().free)(owner.cast()) };
-        let playing = self.property(c"PlaybackStatus")?.string()? == "Playing";
+        let status = self.property(c"PlaybackStatus")?.string()?;
+        let playing = status == "Playing";
+        let rate = self
+            .property(c"Rate")
+            .and_then(|v| v.double())
+            .filter(|value| value.is_finite() && *value > 0.)
+            .unwrap_or(1.);
+        let rate_milli = (rate * 1000.).round().clamp(1., u32::MAX as f64) as u32;
         let flag = |key| self.property(key).is_some_and(|v| v.boolean());
         let control = flag(c"CanControl");
         let metadata = self.property(c"Metadata");
@@ -233,6 +262,25 @@ impl Proxy {
             toggle: control && flag(if playing { c"CanPause" } else { c"CanPlay" }),
             next: control && flag(c"CanGoNext"),
             previous: control && flag(c"CanGoPrevious"),
+            stopped: status == "Stopped",
+            track_id: metadata
+                .as_ref()
+                .and_then(|m| m.lookup(c"mpris:trackid", c"o"))
+                .and_then(|v| v.string()),
+            length_us: metadata
+                .as_ref()
+                .and_then(|m| m.lookup(c"mpris:length", c"x"))
+                .and_then(|v| v.integer())
+                .and_then(|value| u64::try_from(value).ok())
+                .filter(|value| *value > 0),
+            artwork: metadata
+                .as_ref()
+                .and_then(|m| m.lookup(c"mpris:artUrl", c"s"))
+                .and_then(|v| v.string())
+                .and_then(|uri| artwork_path(&uri)),
+            position: None,
+            rate_milli,
+            can_seek: control && flag(c"CanSeek"),
         })
     }
 }
@@ -253,10 +301,59 @@ unsafe extern "C" fn free_flag(data: Handle) {
     drop(unsafe { std::sync::Arc::from_raw(data.cast::<AtomicBool>()) });
 }
 
+type SeekSignals = Mutex<BTreeMap<String, Position>>;
+
+unsafe extern "C" fn seeked(
+    _: Handle,
+    sender: Str,
+    _: Str,
+    _: Str,
+    _: Str,
+    parameters: Handle,
+    data: Handle,
+) {
+    // The tuple and sender are borrowed for the signal callback. Copy only the
+    // typed microsecond value and the unique owner while both are live.
+    let api = api().unwrap();
+    if sender.is_null()
+        || parameters.is_null()
+        || unsafe { (api.variant_is)(parameters, c"(x)".as_ptr()) } == 0
+    {
+        return;
+    }
+    let owner = unsafe { CStr::from_ptr(sender) }
+        .to_string_lossy()
+        .into_owned();
+    let Some(position) = Variant::from_owned(unsafe { (api.variant_child)(parameters, 0) })
+        .and_then(|v| v.integer())
+        .and_then(|v| u64::try_from(v).ok())
+    else {
+        return;
+    };
+    let signals = unsafe { &*data.cast::<SeekSignals>() };
+    if let Ok(mut pending) = signals.lock()
+        && (pending.contains_key(&owner) || pending.len() < 16)
+    {
+        pending.insert(
+            owner,
+            Position {
+                micros: position,
+                sampled_at: Instant::now(),
+            },
+        );
+    }
+}
+
+unsafe extern "C" fn free_seek_signals(data: Handle) {
+    drop(unsafe { Arc::from_raw(data.cast::<SeekSignals>()) });
+}
+
 pub(super) struct Players {
     connection: Object,
     changed: std::sync::Arc<AtomicBool>,
     subscription: c_uint,
+    seek_subscription: c_uint,
+    seeks: Arc<SeekSignals>,
     proxies: BTreeMap<String, Proxy>,
 }
 
@@ -293,10 +390,28 @@ impl Players {
                 Some(free_flag),
             )
         };
+        let seeks = Arc::new(SeekSignals::default());
+        let seek_data = Arc::into_raw(seeks.clone()).cast_mut().cast();
+        let seek_subscription = unsafe {
+            (api.subscribe)(
+                connection.0,
+                ptr::null(),
+                PLAYER.as_ptr(),
+                c"Seeked".as_ptr(),
+                PLAYER_PATH.as_ptr(),
+                ptr::null(),
+                0,
+                seeked,
+                seek_data,
+                Some(free_seek_signals),
+            )
+        };
         Some(Self {
             connection,
             changed,
             subscription,
+            seek_subscription,
+            seeks,
             proxies: BTreeMap::new(),
         })
     }
@@ -308,6 +423,18 @@ impl Players {
         interface: &CStr,
         method: &CStr,
     ) -> Option<Variant> {
+        self.call_with(destination, path, interface, method, ptr::null_mut())
+    }
+
+    fn call_with(
+        &self,
+        destination: &CStr,
+        path: &CStr,
+        interface: &CStr,
+        method: &CStr,
+        parameters: Handle,
+    ) -> Option<Variant> {
+        // GIO consumes the floating tuple reference, including its children.
         Variant::from_owned(unsafe {
             (api().unwrap().call)(
                 self.connection.0,
@@ -315,7 +442,7 @@ impl Players {
                 path.as_ptr(),
                 interface.as_ptr(),
                 method.as_ptr(),
-                ptr::null_mut(),
+                parameters,
                 ptr::null_mut(),
                 NO_AUTO_START,
                 1000,
@@ -371,18 +498,78 @@ impl Players {
         }
     }
 
-    pub(super) fn reading(&self, previous: &Reading) -> Reading {
+    fn read_position(&self, owner: &str) -> Option<Position> {
+        let owner = CString::new(owner).ok()?;
+        // SAFETY: both strings are constants. g_variant_new_tuple sinks the
+        // floating child references and the call consumes the floating tuple.
+        let parameters = unsafe {
+            let api = api().unwrap();
+            let children = [
+                (api.new_string)(PLAYER.as_ptr()),
+                (api.new_string)(c"Position".as_ptr()),
+            ];
+            (api.new_tuple)(children.as_ptr(), children.len())
+        };
+        let reply = self.call_with(
+            &owner,
+            PLAYER_PATH,
+            c"org.freedesktop.DBus.Properties",
+            c"Get",
+            parameters,
+        )?;
+        if !reply.is(c"(v)") {
+            return None;
+        }
+        let micros = u64::try_from(reply.child(0)?.inner()?.integer()?).ok()?;
+        Some(Position {
+            micros,
+            sampled_at: Instant::now(),
+        })
+    }
+
+    pub(super) fn reading(&self, previous: &Reading, refresh_position: bool) -> Reading {
         let readings: Vec<_> = self.proxies.values().filter_map(Proxy::reading).collect();
         // Keep the displayed player if it is still playing, and when all
         // players are paused. A newly playing player takes precedence.
-        readings
+        let mut selected = readings
             .iter()
             .find(|r| r.playing && r.owner == previous.owner)
             .or_else(|| readings.iter().find(|r| r.playing))
             .or_else(|| readings.iter().find(|r| r.owner == previous.owner))
             .or_else(|| readings.first())
             .cloned()
-            .unwrap_or_default()
+            .unwrap_or_default();
+        let mut seeks = self.seeks.lock().expect("MPRIS seeks");
+        let seek = seeks.remove(&selected.owner);
+        seeks.clear();
+        drop(seeks);
+        if selected.owner.is_empty() {
+            return selected;
+        }
+        let same_track = selected.same_track(previous);
+        let changed = !same_track
+            || selected.playing != previous.playing
+            || selected.stopped != previous.stopped
+            || selected.rate_milli != previous.rate_milli;
+        selected.position = if refresh_position || changed {
+            // Position is sampled only on an event or explicit panel open.
+            // The MPRIS interface does not emit periodic position changes.
+            self.read_position(&selected.owner).or_else(|| {
+                if same_track {
+                    seek.or_else(|| {
+                        previous.position_at(Instant::now()).map(|micros| Position {
+                            micros,
+                            sampled_at: Instant::now(),
+                        })
+                    })
+                } else {
+                    None
+                }
+            })
+        } else {
+            seek.or(previous.position)
+        };
+        selected
     }
 
     #[cfg(test)]
@@ -394,29 +581,72 @@ impl Players {
         );
     }
 
-    pub(super) fn control(&self, reading: &Reading, action: crate::state::Action) {
+    /// Return true when an explicit, successful seek warrants a position read.
+    pub(super) fn control(&self, reading: &Reading, action: crate::state::Action) -> bool {
         use crate::state::Action;
+        let Ok(owner) = CString::new(reading.owner.as_str()) else {
+            return false;
+        };
+        if let Action::Seek(value) = action {
+            // A queued drag or key action must still refer to the current track.
+            let Some(current) = self
+                .proxies
+                .values()
+                .filter_map(Proxy::reading)
+                .find(|current| current.same_track(reading))
+            else {
+                return false;
+            };
+            if !current.can_seek || !reading.seekable() || current.length_us != reading.length_us {
+                return false;
+            }
+            let (Some(track_id), Some(micros)) =
+                (reading.track_id.as_deref(), reading.seek_position(value))
+            else {
+                return false;
+            };
+            let (Ok(track_id), Ok(micros)) = (CString::new(track_id), i64::try_from(micros)) else {
+                return false;
+            };
+            // SAFETY: track_id was read as a D-Bus object path, not an arbitrary
+            // string. The tuple consumes its floating children.
+            let parameters = unsafe {
+                let api = api().unwrap();
+                let children = [
+                    (api.new_object_path)(track_id.as_ptr()),
+                    (api.new_i64)(micros),
+                ];
+                (api.new_tuple)(children.as_ptr(), children.len())
+            };
+            let success = self
+                .call_with(&owner, PLAYER_PATH, PLAYER, c"SetPosition", parameters)
+                .is_some();
+            if !success {
+                eprintln!("MPRIS SetPosition failed");
+            }
+            return success;
+        }
         let method = match action {
             Action::Media if reading.toggle => c"PlayPause",
             Action::Track(-1) if reading.previous => c"Previous",
             Action::Track(1) if reading.next => c"Next",
-            _ => return,
+            _ => return false,
         };
-        // Address the unique owner from the displayed reading. No action can
-        // be accidentally delivered to a replacement player with the same name.
-        let Ok(owner) = CString::new(reading.owner.as_str()) else {
-            return;
-        };
+        // Address the unique owner from the displayed reading.
         if self.call(&owner, PLAYER_PATH, PLAYER, method).is_none() {
             eprintln!("MPRIS {} failed", method.to_string_lossy());
         }
+        false
     }
 }
 
 impl Drop for Players {
     fn drop(&mut self) {
         // Unsubscribe while the connection and worker context are still live.
-        unsafe { (api().unwrap().unsubscribe)(self.connection.0, self.subscription) };
+        unsafe {
+            (api().unwrap().unsubscribe)(self.connection.0, self.subscription);
+            (api().unwrap().unsubscribe)(self.connection.0, self.seek_subscription);
+        };
         self.proxies.clear();
     }
 }

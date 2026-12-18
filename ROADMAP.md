@@ -39,9 +39,20 @@
 - [x] Rev 0.2-dev11 — replace periodic MPRIS queries with GIO cached properties and signals. Private external-change, idle and player lifecycle tests passed.
 - [x] Rev 0.2-dev12 — mirror all live workspace labels and globally focused highlight on every bar, use the Python bar's Wi-Fi, Bluetooth and volume glyphs. Verified on AMD dual-output captures.
 - [x] Rev 0.2-dev13 — reproduce the active Python MPRIS song-title character-replacement animation and test Unicode, interrupted changes and both output bars. Private fixture and AMD compositor capture passed.
-- [ ] Verify desktop MPRIS behavior across players and finish artwork, position and seeking.
 - [x] Rev 0.2-dev14 — configurable original, monochrome and accent tray icon modes. Verified live config reload with simulated tray items.
-- [ ] Integrate notifications, tray, remaining launcher parity, wallpaper, power and confirmed utilities separately. Retain mock mode.
+- [x] Rev 0.2-dev15 — live media dropdown with local album artwork, elapsed time, duration and capability-gated seeking. Private fixture controls and read-only Tauon offscreen render passed.
+- [x] Rev 0.2-dev16 — monospaced MPRIS font and size overrides. User confirmed the Python and Rust bars are almost exact visual matches on the AMD desktop.
+- [ ] Verify interactive live media panel control and seeking in Tauon, cross-output workspace clicks and other player behavior. Consider remote artwork separately.
+- [ ] Integrate notifications and actual system tray items. Preserve the Python service until opt-in integration and rollback validation succeed.
+- [ ] Wire utility shortcuts, wallpaper, power actions and remaining confirmed launcher parity. Retain mock mode.
 - [ ] Before production cutover — matched benchmarks, regression ledger, overnight zero-output and stress tests, rollback rehearsal and optional startup integration.
 
-The old Rev 1–8 order is superseded. See the [verification ledger](FEATURES.md) and [historical issues](docs/rev0b/KNOWN_ISSUES_AND_FIXES.md) for prior requirements and evidence.
+Current checkpoint: Rev 0.2-dev16. The user approved live bar visual parity; remaining work is functional service integration and regression verification. The suggested next service is notification integration, followed by the real tray and other utilities. The old Rev 1–8 order is superseded. See the [verification ledger](FEATURES.md) and [historical issues](docs/rev0b/KNOWN_ISSUES_AND_FIXES.md) for prior requirements and evidence.
+
+## Deferred native music player idea · 17 December 2026
+
+The user decided to continue with Tauon and finish the other shell services first. For a possible later player, the preferred direction is native Rust libraries with a straightforward player with album-grouped track lists and filtering, cover art on the right, playback controls at the bottom, a managed queue, and restoration of the last track and position. Integrate using the existing MPRIS bar controls. Keep playback ownership separate from the bar process and the player window so closing a window does not stop music.
+
+Evaluate [Rodio](https://github.com/RustAudio/rodio) with [Symphonia](https://github.com/pdeljanov/Symphonia) for decoding and output, and [Lofty](https://github.com/Serial-ATA/lofty-rs) for tags and embedded artwork. Index the music directory read-only in local SQLite, store ordered playlists and the play queue separately, and update the index on filesystem events. Own the MPRIS metadata and track change events, and expose the upcoming queue to the native UI. Restore the last track and position. Tauon lacks the MPRIS TrackList and Playlists interfaces according to its [remote control documentation](https://tauonmusicbox.rocks/manual/remote-control/).
+
+Audio quality requirements: retain the source sample rate and channels where possible, avoid unnecessary resampling, keep gain and ReplayGain explicit, and verify with known PCM/lossless inputs. PipeWire can resample streams, and Rodio's mixer can convert rate/channel formats, so compare the full path and preserve the option of direct audio output where needed. See [PipeWire](https://docs.pipewire.org/1.4/page_man_pipewire_1.html), [Rodio mixer](https://docs.rs/rodio/latest/src/rodio/mixer.rs.html), and [MPD's audio documentation](https://mpd.readthedocs.io/en/stable/user.html). No player dependencies have been added. Keep this idea deferred until the user explicitly resumes it.

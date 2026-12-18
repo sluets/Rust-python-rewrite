@@ -1,5 +1,31 @@
 # Verification ledger
 
+## End-of-day checkpoint · Rev 0.2-dev16 · 17 December 2026
+
+The user supplied a screenshot of the Python and Rust bars stacked on the AMD desktop and confirmed the bars are now almost exact visual clones. Earlier user tests confirmed MPRIS song-change animation matches the Python bar, external track updates are faster, utility hover spacing looks good and tray color controls are accepted. The user chose to retain Tauon and complete the other desktop services before considering a native music player. The deferred design remains documented separately in ROADMAP.md.
+
+**Final verification** — the corrected `./test.sh --offscreen --mpris` passed on pinned Rust 1.90.0 with project-local caches: formatting, locked all-target check, strict Clippy, locked release build, config validation, 140 ordinary tests, two separate offscreen pixel tests and three separate private MPRIS tests. The ignored control tests require the fixture marker and the test script no longer executes all ignored tests together. The earlier actual Tauon offscreen render is recorded under dev15. No live playback controls were sent by these end-of-day tests. Cargo dependency versions are unchanged.
+
+**Remaining live verification** — interactive Tauon seeking and long-running position accuracy, cross-monitor workspace clicks, other player behavior, hotplug and zero-output recovery, matched performance measurements and soak tests. The tray colors are functional, while actual tray items, notification daemon, Wi-Fi/Bluetooth/volume utility integration, wallpaper and power actions are pending. Preserve the approved Rev 0.1 checklist as its historical sign-off record.
+
+## Rev 0.2-dev16 · Monospaced media label · 17 December 2026
+
+The user requested the more generous MPRIS character spacing visible in the Python bar. The Python CSS requests JetBrains Mono at 18 px, which Fontconfig resolves to Noto Sans Mono on this machine; the Rust label had been rendered with proportional fallback metrics. Added top-level media_font and media_font_size overrides in bar.toml, set to Noto Sans Mono and 18. Measurement, ellipsis and paint use the same resolved media font. Historical demo fixtures and the user's tray color choice remain intact.
+
+Locked release build, strict Clippy, formatting, configuration validation, 140 ordinary tests and the three private MPRIS regression tests passed. The new scene test verifies the selected media font for sizing, truncation and paint. AMD dual-output live traces and cropped captures show the new monospaced title on both bars. No dependency changes.
+
+The user chose a native Rust music-player backend direction with a simple album-grouped list, cover pane, bottom playback controls and resume state. The architecture and audio quality considerations are recorded in ROADMAP.md; playback backend implementation remains separate from this font fix.
+
+## Rev 0.2-dev15 · Live media artwork and position · 17 December 2026
+
+Read-only inspection of the installed Tauon player's MPRIS interface found a local JPEG artwork URL, a typed track ID, duration, Position, Rate 1.0 and CanSeek true. The live media dropdown now displays local album art, elapsed time, duration and a progress/seek slider. Position is anchored on relevant service changes and explicit panel opening, then advanced locally while playing and corrected on Seeked signals. The playing, open media panel schedules local one-second redraws. There is no recurring service polling. Seeking uses the displayed track ID and revalidates the current owner/track, committing a pointer drag on release. The image worker handles local file artwork with a track-aware texture key, bounded read-only decode and a fallback glyph. Remote artwork is not fetched.
+
+**Build and simulated evidence** — locked all-target check, strict Clippy, formatting, release build and configuration validation passed on Rust 1.90.0. 139 ordinary tests passed. All three private MPRIS tests passed. The playback round-trip counted one initial GetAll and seven Position reads for the explicit playback/track events, with no repeated reads while idle. The position fixture verified initial position, artwork changes, external Seeked, a successful SetPosition, and rejection of a stale-track seek. It counted one initial GetAll, five event-triggered Position reads and exactly one SetPosition. Both existing Mesa surfaceless pixel regressions and the new media panel render passed.
+
+**Actual player data / offscreen evidence** — the media panel renderer consumed the real Tauon MPRIS reading and decoded its album cover read-only. The 460×224 capture shows the cover, title, artist, elapsed time, duration, seek slider and playback buttons. The private-player panel also rendered successfully, requiring one GetAll, one Position read and zero seeks. Captures are retained in ignored target/dev15-media-test. No actual playback control was sent to Tauon; live dropdown input, position drift and seeking still need user verification on the desktop.
+
+**Proposed follow-up** — evaluate MPD or a separate native Rust music player for next-track and playlist ownership. No player backend or new dependencies were added.
+
 ## Rev 0.2-dev14 · Tray icon color modes · 17 December 2026
 
 Added [tray] icon_color in config/bar.toml with original (default), monochrome (theme foreground) and accent (theme accent). The optional popup [tray] section may specify its own mode. Single-tone icons use the chosen color directly; multitone icons retain their light/dark detail against the theme background. The original image and alpha mask are preserved, and theme/config reloads reuse the cached texture. Actual system tray provider integration is still pending; the supplied icons are simulated.

@@ -2,7 +2,7 @@
 
 The optional private MPRIS test uses existing Python 3 with dbus-python and PyGObject (GLib), dbus-daemon and GNU timeout. It requires local Unix socket access. No Cargo changes.
 
-## Rev 0.2-dev14
+## Rev 0.2-dev16
 
 The Rust archive contains the authoritative Cargo.lock and rust-toolchain.toml. Direct versions below come from that lockfile.
 
@@ -23,11 +23,11 @@ The Rust archive contains the authoritative Cargo.lock and rust-toolchain.toml. 
 | Launcher preferences, website history and Firefox bookmarks | Optional system sqlite3 command for project-local state and explicit read-only bookmark import. No new crate. |
 | Terminal desktop entries | Optional existing Kitty executable. Required only to open a terminal entry. |
 | Live MPRIS playback | Existing system libgio-2.0.so.0 with locked libloading. Persistent proxies, cached properties and D-Bus notifications. No new Cargo dependency. |
-| Live bar utility icons | Existing JetBrainsMono Nerd Font supplies the three private-use glyphs from the Python bar. Verified on the AMD desktop. |
+| Live bar typography and utility icons | Existing Noto Sans Mono (live media label) and JetBrainsMono Nerd Font (three private-use utility glyphs). Verified on the AMD desktop. |
 | Future integrations | Prefer native event subscriptions and cached state |
 | Unix sockets | Rust std, no Hyprland wrapper, no socket2 direct requirement |
 | GTK/Qt/Quickshell/Vulkan | Excluded |
 
 Prefer compiled-in Rust crates, thin standard API bindings and low-level libraries over desktop-specific frameworks. Keep third-party interfaces behind our own abstractions. Cargo.lock committed, build --release --locked; no unattended dependency updates. Preserve source backup via cargo vendor and generated source replacement config; offline build requires vendored sources/caches, toolchain and native libraries. Do not ship bulky vendor tree in every revision unless requested. Review licenses and security fixes deliberately. Cosmic Text is normally compiled into executable and does not require COSMIC; system fonts, Mesa/EGL, Wayland and any dynamically linked native libraries remain runtime dependencies. Verify actual linkage with ldd/readelf.
 
-See [the build guide](README.md#first-run) for setup and commands. Arch prerequisites include base-devel, rustup, pkgconf, wayland, libffi, libglvnd, Mesa, a GLES 3 driver and fonts. The protocol crates provide XML. The shell needs libxkbcommon and the keyboard tests use xkeyboard-config. Use `./build.sh`, `./test.sh --offscreen` and `./run.sh --demo` from the Rust source directory. First builds can require downloads. Preserve the Python environment. Intel live checks are recorded in [the verification ledger](FEATURES.md). Matched AMD coverage remains open.
+See [the build guide](README.md#first-run) for setup and commands. Arch prerequisites include base-devel, rustup, pkgconf, wayland, libffi, libglvnd, Mesa, a GLES 3 driver and fonts. The protocol crates provide XML. The shell needs libxkbcommon and the keyboard tests use xkeyboard-config. Use `./build.sh`, `./test.sh --offscreen --mpris` and `./run.sh --demo` from the Rust source directory. The test script uses target/local-cargo, target/local-tmp and target/test-cache. Its offscreen option selects rendering tests, and its MPRIS option runs a separate bounded private bus for each control test. First builds may require approval to download missing pinned sources into the repository-local cache. No system installation, dependency upgrade or external cache writes are permitted. Preserve the Python environment. Intel live checks are recorded in [the verification ledger](FEATURES.md). Matched AMD coverage remains open.

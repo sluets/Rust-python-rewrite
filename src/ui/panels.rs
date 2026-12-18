@@ -48,6 +48,11 @@ impl Panel<'_> {
             .push(Paint::Image(r, path, 8. * self.canvas.scale, None));
     }
     fn slider(&mut self, r: Rect, value: u8, max: u8, action: fn(u8) -> Action) {
+        self.slider_visual(r, value, max);
+        // Use a continuous hit region, even when the visual track is very thin.
+        self.scene.sliders.push((r, r, max, action));
+    }
+    fn slider_visual(&mut self, r: Rect, value: u8, max: u8) {
         let Rect(x, y, w, h) = r;
         let u = self.canvas.scale;
         let pos = (w - 14. * u) * value as f32 / max as f32;
@@ -67,8 +72,6 @@ impl Panel<'_> {
             t.foreground,
             7. * u,
         );
-        // Use a continuous hit region, even when the visual track is very thin.
-        self.scene.sliders.push((r, r, max, action));
     }
 }
 impl View<'_> {

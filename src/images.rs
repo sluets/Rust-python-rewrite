@@ -2,9 +2,12 @@
 use resvg::{tiny_skia, usvg};
 use std::{
     collections::HashSet,
-    fs::File,
+    fs::{File, OpenOptions},
     io::{Cursor, Read, Write},
-    os::fd::{AsRawFd, FromRawFd},
+    os::{
+        fd::{AsRawFd, FromRawFd},
+        unix::fs::OpenOptionsExt,
+    },
     path::Path,
     sync::{Arc, mpsc},
     thread,
@@ -45,7 +48,13 @@ impl Pixels {
 
 fn decode(path: &str) -> Option<Pixels> {
     let mut bytes = Vec::new();
-    let file = File::open(path).ok()?;
+    // Media players may supply arbitrary local paths. A named pipe must
+    // never block the image worker before the regular-file check.
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)
+        .ok()?;
     if !file.metadata().ok()?.is_file() {
         return None;
     }
@@ -109,7 +118,7 @@ fn decode(path: &str) -> Option<Pixels> {
 type Reply = (String, Option<Pixels>);
 pub struct Loader {
     wake: Arc<File>,
-    jobs: mpsc::SyncSender<String>,
+    jobs: mpsc::SyncSender<(String, String)>,
     done: mpsc::Receiver<Reply>,
     pending: HashSet<String>,
 }
@@ -122,17 +131,17 @@ impl Loader {
         }
         let wake = Arc::new(unsafe { File::from_raw_fd(fd) });
         let signal = wake.clone();
-        let (jobs, requests) = mpsc::sync_channel::<String>(MAX_PENDING);
+        let (jobs, requests) = mpsc::sync_channel::<(String, String)>(MAX_PENDING);
         let (tx, done) = mpsc::sync_channel(MAX_PENDING);
         thread::Builder::new()
             .name("shell-thumbnails".into())
             .spawn(move || {
-                for path in requests {
+                for (key, path) in requests {
                     let pixels = std::panic::catch_unwind(|| decode(&path)).unwrap_or_default();
                     if pixels.is_none() {
                         eprintln!("Image unavailable: {path}")
                     }
-                    if tx.send((path, pixels)).is_err() {
+                    if tx.send((key, pixels)).is_err() {
                         break;
                     }
                     if (&*signal).write_all(&1u64.to_ne_bytes()).is_err() {
@@ -151,11 +160,17 @@ impl Loader {
         self.wake.as_raw_fd()
     }
     pub fn request(&mut self, path: &str) {
+        self.request_key(path, path);
+    }
+    pub fn request_key(&mut self, key: &str, path: &str) {
         if self.pending.len() < MAX_PENDING
-            && !self.pending.contains(path)
-            && self.jobs.try_send(path.to_owned()).is_ok()
+            && !self.pending.contains(key)
+            && self
+                .jobs
+                .try_send((key.to_owned(), path.to_owned()))
+                .is_ok()
         {
-            self.pending.insert(path.to_owned());
+            self.pending.insert(key.to_owned());
         }
     }
     pub fn collect(&mut self) -> Vec<Reply> {

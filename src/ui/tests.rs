@@ -407,6 +407,7 @@ fn live_media_uses_real_metadata_and_capabilities() {
             toggle: true,
             next: true,
             previous: false,
+            ..Default::default()
         },
         0,
         true,
@@ -564,4 +565,115 @@ fn tray_color_modes_are_configurable_and_keep_hit_geometry() {
         assert_eq!(tinted, geometry);
     }
     assert!(toml::from_str::<TrayStyle>("icon_size = 20\nicon_color = \"invalid\"").is_err());
+}
+
+#[test]
+fn real_media_panel_draws_cover_duration_position_and_seek_capability() {
+    use crate::media::{Position, Reading};
+    let config = Config::fixture();
+    let mut model = MockProvider::default();
+    let mut reading = Reading {
+        owner: ":1.42".into(),
+        track_id: Some("/track/1".into()),
+        title: "Local song".into(),
+        artist: "Actual artist".into(),
+        rate_milli: 1000,
+        length_us: Some(180_000_000),
+        position: Some(Position {
+            micros: 90_000_000,
+            sampled_at: std::time::Instant::now(),
+        }),
+        artwork: Some("assets/wallpapers/02.jpg".into()),
+        can_seek: true,
+        ..Default::default()
+    };
+    model.update_media(reading.clone(), 0, false);
+    let draw = |model: &MockProvider, pressed| {
+        View {
+            config: &config,
+            model: model.snapshot(),
+            hover: pressed,
+            pressed,
+        }
+        .preview(5, 460., 224.)
+    };
+    let panel = draw(&model, None);
+    assert!(panel.paint.iter().any(
+        |paint| matches!(paint, Paint::Artwork { path, .. } if path == "assets/wallpapers/02.jpg")
+    ));
+    for text in ["1:30", "3:00"] {
+        assert!(
+            panel
+                .paint
+                .iter()
+                .any(|p| matches!(p, Paint::Label(_, label, ..) if label == text))
+        );
+    }
+    let (visible, _, _, _) = panel.sliders[0];
+    assert!(matches!(
+        panel.hit(visible.0 + visible.2 * 0.5, visible.1 + visible.3 * 0.5),
+        Some(Action::Seek(127 | 128))
+    ));
+    let drag = draw(&model, Some(Action::Seek(255)));
+    assert_eq!(
+        drag.paint
+            .iter()
+            .filter(|p| matches!(p, Paint::Label(_, label, ..) if label == "3:00"))
+            .count(),
+        2
+    );
+    reading.can_seek = false;
+    model.update_media(reading.clone(), 0, false);
+    assert!(draw(&model, None).sliders.is_empty());
+    reading.artwork = None;
+    reading.position = None;
+    model.update_media(reading, 0, false);
+    let panel = draw(&model, None);
+    assert!(panel.sliders.is_empty());
+    assert!(
+        !panel
+            .paint
+            .iter()
+            .any(|p| matches!(p, Paint::Artwork { .. }))
+    );
+}
+
+#[test]
+fn live_media_font_is_used_for_measurement_ellipsis_and_paint() {
+    let mut config = Config::fixture();
+    config.bar.modules = vec![Module::Media];
+    config.bar.media_font = Some("Noto Sans Mono".into());
+    config.bar.media_font_size = Some(18);
+    config.bar.widths.insert(Module::Media, 100);
+    let mut model = MockProvider::default();
+    model.update_media(
+        crate::media::Reading {
+            owner: ":1.42".into(),
+            artist: "Artist".into(),
+            title: "A much longer title".into(),
+            playing: true,
+            ..Default::default()
+        },
+        0,
+        false,
+    );
+    let view = View {
+        config: &config,
+        model: model.snapshot(),
+        hover: None,
+        pressed: None,
+    };
+    let measure = |text: &str, size: f32, font: &str, _: bool| {
+        if text != "[" && text != "]" {
+            assert_eq!(font, "Noto Sans Mono");
+            assert_eq!(size, 18.);
+        }
+        text.chars().count() as f32 * size * 0.6
+    };
+    let scene = view.live_bar(400., 38., Some(&[]), measure);
+    assert!(scene.paint.iter().any(|p| matches!(
+        p, Paint::StyledLabel(_, text, 18., _, font, false)
+            if text.ends_with('…') && font == "Noto Sans Mono"
+    )));
+    assert_eq!(scene.hits[0].1, Action::Media);
 }
