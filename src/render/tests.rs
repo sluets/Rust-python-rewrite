@@ -15,10 +15,10 @@ fn settle(renderer: &mut Renderer, paint: &[Paint], w: i32, h: i32, font: &str, 
 #[test]
 #[ignore = "requires Mesa surfaceless EGL"]
 fn pixels() {
-    let display = egl::Display::new(None);
-    let mut win = display.offscreen();
-    win.current(1440, 700);
-    let mut renderer = Renderer::new(true);
+    let display = egl::Display::new(None).unwrap();
+    let mut win = display.offscreen().unwrap();
+    win.current(1440, 700).unwrap();
+    let mut renderer = Renderer::new(true).unwrap();
     // GL readback begins in the lower left. Verify top-left vs bottom-left,
     // then two intersecting clips at non-integer output scale.
     let mut shape = crate::widgets::Scene::default();
@@ -540,10 +540,10 @@ fn pixels() {
 #[test]
 #[ignore = "requires Mesa surfaceless EGL"]
 fn tray_icon_tint_preserves_alpha_contrast_and_texture() {
-    let display = egl::Display::new(None);
-    let mut window = display.offscreen();
-    window.current(64, 64);
-    let mut renderer = Renderer::new(true);
+    let display = egl::Display::new(None).unwrap();
+    let mut window = display.offscreen().unwrap();
+    window.current(64, 64).unwrap();
+    let mut renderer = Renderer::new(true).unwrap();
     let path = "assets/icons/Chat.svg".to_owned();
     let bounds = Rect(0., 0., 64., 64.);
     let original_scene = [Paint::Image(bounds, path.clone(), 4., None)];
@@ -670,10 +670,10 @@ fn current_player_media_panel_pixels() {
         })
         .expect("art scene command");
     assert_eq!(scene.sliders.len(), 1);
-    let display = egl::Display::new(None);
-    let mut window = display.offscreen();
-    window.current(width, height);
-    let mut renderer = Renderer::new(true);
+    let display = egl::Display::new(None).unwrap();
+    let mut window = display.offscreen().unwrap();
+    window.current(width, height).unwrap();
+    let mut renderer = Renderer::new(true).unwrap();
     settle(
         &mut renderer,
         &scene.paint,

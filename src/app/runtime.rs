@@ -291,8 +291,9 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         music_player,
         surfaces: HashMap::new(),
         globals: Globals::default(),
-        display: egl::Display::new(Some(conn.clone())),
+        display: Some(egl::Display::new(Some(conn.clone()))?),
         renderer: None,
+        last_graphics_reset: None,
         config,
         model,
         live_workspaces: live_workspaces.then(Default::default),
@@ -718,7 +719,11 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             media_progress_deadline = None;
         }
         app.update_tooltip(&q, now);
-        app.draw(&q);
+        if app.draw(&q, &conn)? {
+            // Rebuilt graphics resources need an initial frame even when no
+            // compositor event or existing frame callback is pending.
+            continue;
+        }
         // EGL uses the same connection. Dispatch events it may have read
         // into the client queue before going back to sleep.
         if queue.dispatch_pending(&mut app)? > 0 {
@@ -732,6 +737,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .chain(app.model.snapshot().deadline())
                 .chain(media_progress_deadline)
                 .chain(app.tooltip.deadline())
+                .chain(app.graphics_deadline())
                 .chain(memory.as_ref().map(|log| log.next))
                 .min(),
             events::SourceFds {

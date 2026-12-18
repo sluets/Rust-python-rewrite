@@ -48,13 +48,23 @@ impl Renderer {
     pub fn load_editor_fonts(&self, editor: &mut crate::editor::ThemeEditor) {
         editor.load_fonts(&self.fonts)
     }
-    pub fn new(software: bool) -> Self {
+    pub fn new(software: bool) -> Result<Self, String> {
         unsafe {
-            let g = gl::Context::from_loader_function(egl::load);
-            let name = g.get_parameter_string(gl::RENDERER);
-            let version = g.get_parameter_string(gl::VERSION);
+            // glow's constructor panics if a driver cannot expose a valid GL
+            // version. Convert that library initialization failure to a diagnostic.
+            let (g, name, version) = std::panic::catch_unwind(|| {
+                let g = gl::Context::from_loader_function(egl::load);
+                let name = g.get_parameter_string(gl::RENDERER);
+                let version = g.get_parameter_string(gl::VERSION);
+                (g, name, version)
+            })
+            .map_err(|_| {
+                "Could not initialize GLES entry points or read driver information".to_owned()
+            })?;
             eprintln!("{name} / {version}");
-            assert!(version.contains("OpenGL ES 3"), "GLES 3 required");
+            if !version.contains("OpenGL ES 3") {
+                return Err("GLES 3 required".into());
+            }
             if [
                 "llvmpipe",
                 "softpipe",
@@ -65,42 +75,60 @@ impl Renderer {
             .iter()
             .any(|s| name.to_lowercase().contains(s))
             {
-                assert!(
-                    software,
-                    "software renderer refused (use --allow-software for diagnostics)"
-                );
+                if !software {
+                    return Err(
+                        "software renderer refused (use --allow-software for diagnostics)".into(),
+                    );
+                }
                 eprintln!("Diagnostic software rendering enabled");
             }
-            let program = g.create_program().unwrap();
+            let program = g
+                .create_program()
+                .map_err(|error| format!("Create GL program: {error}"))?;
             for (kind, src) in [
                 (gl::VERTEX_SHADER, include_str!("vertex.glsl")),
                 (gl::FRAGMENT_SHADER, include_str!("fragment.glsl")),
             ] {
-                let shader = g.create_shader(kind).unwrap();
+                let shader = g
+                    .create_shader(kind)
+                    .map_err(|error| format!("Create GL shader: {error}"))?;
                 g.shader_source(shader, src);
                 g.compile_shader(shader);
-                assert!(
-                    g.get_shader_compile_status(shader),
-                    "{}",
-                    g.get_shader_info_log(shader)
-                );
+                if !g.get_shader_compile_status(shader) {
+                    return Err(format!(
+                        "Compile GL shader: {}",
+                        g.get_shader_info_log(shader)
+                    ));
+                }
                 g.attach_shader(program, shader);
                 g.delete_shader(shader);
             }
             g.link_program(program);
-            assert!(
-                g.get_program_link_status(program),
-                "{}",
-                g.get_program_info_log(program)
-            );
+            if !g.get_program_link_status(program) {
+                return Err(format!(
+                    "Link GL program: {}",
+                    g.get_program_info_log(program)
+                ));
+            }
             g.use_program(Some(program));
-            g.bind_vertex_array(Some(g.create_vertex_array().unwrap()));
-            g.bind_buffer(gl::ARRAY_BUFFER, Some(g.create_buffer().unwrap()));
+            g.bind_vertex_array(Some(
+                g.create_vertex_array()
+                    .map_err(|error| format!("Create GL vertex array: {error}"))?,
+            ));
+            g.bind_buffer(
+                gl::ARRAY_BUFFER,
+                Some(
+                    g.create_buffer()
+                        .map_err(|error| format!("Create GL buffer: {error}"))?,
+                ),
+            );
             for i in 0..7 {
                 g.enable_vertex_attrib_array(i);
                 g.vertex_attrib_pointer_f32(i, 4, gl::FLOAT, false, 112, i as i32 * 16)
             }
-            let glyph_texture = g.create_texture().unwrap();
+            let glyph_texture = g
+                .create_texture()
+                .map_err(|error| format!("Create GL glyph texture: {error}"))?;
             g.bind_texture(gl::TEXTURE_2D, Some(glyph_texture));
             g.tex_storage_2d(gl::TEXTURE_2D, 1, gl::RGBA8, SIDE, SIDE);
             for param in [gl::TEXTURE_MIN_FILTER, gl::TEXTURE_MAG_FILTER] {
@@ -108,7 +136,14 @@ impl Renderer {
             }
             g.enable(gl::BLEND);
             g.blend_func(gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
-            Self {
+            let screen = g
+                .get_uniform_location(program, "screen")
+                .ok_or("Missing GL screen uniform")?;
+            let error = g.get_error();
+            if error != gl::NO_ERROR {
+                return Err(format!("Initialize GL renderer failed (GL 0x{error:04x})"));
+            }
+            Ok(Self {
                 glyph_texture,
                 textures: HashMap::new(),
                 notification_key: None,
@@ -118,7 +153,7 @@ impl Renderer {
                 waiting: false,
                 calls: 0,
                 labels: HashMap::new(),
-                screen: g.get_uniform_location(program, "screen").unwrap(),
+                screen,
                 gl: g,
                 fonts: FontSystem::new(),
                 raster: SwashCache::new(),
@@ -129,7 +164,7 @@ impl Renderer {
                 vertices: vec![],
                 clip: None,
                 corners: [None; 4],
-            }
+            })
         }
     }
     fn flush(&mut self) {

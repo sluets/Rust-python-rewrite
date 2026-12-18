@@ -2,6 +2,8 @@
 
 The optional private MPRIS, notification, tray and session-bus recovery tests use existing Python 3 with dbus-python and PyGObject (GLib), dbus-daemon and GNU timeout. They require local Unix socket access. No Cargo changes.
 
+The optional visible EGL recovery fixture uses Python 3, the existing C compiler and EGL, GLES and Wayland EGL headers to build a test-only LD_PRELOAD interposer under target/egl-recovery. It runs against an active Wayland session and the installed GPU driver using isolated mock surfaces. No new runtime dependencies.
+
 ## Rev 0.2-dev16
 
 The Rust archive contains the authoritative Cargo.lock and rust-toolchain.toml. Direct versions below come from that lockfile.
