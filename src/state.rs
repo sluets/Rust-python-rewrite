@@ -42,6 +42,8 @@ pub enum Action {
     Month(i32),
     Track(i32),
     Seek(u8),
+    MediaVolume(u8),
+    MediaQuit,
     Level(u8),
     Menu(Option<usize>),
     HighlightCommand(usize),

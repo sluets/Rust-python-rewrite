@@ -1,5 +1,37 @@
 # Changelog
 
+## Stop orphaned music helpers · 18 December 2026
+
+Bind playback and artwork FFmpeg processes to the spawning player's lifetime using Linux parent-death SIGKILL and a pre-exec parent identity check. Both ordinary termination and forced kill removed the actual FFmpeg process and audio stream in isolated live tests. All 191 combined checks passed.
+
+## Simplified music library and live volume · 18 December 2026
+
+Remove queue and playlist management from the music interface. Play the current library or filtered results from the selected track, follow playback with the highlighted row, and show artist and title, progress, transport and volume in the footer. Apply both music volume sliders during dragging, merge outstanding updates and protect the saved volume against the initial PipeWire mixer restore. All 190 combined checks passed, plus a repeated isolated AMD music-window lifecycle check. Existing named playlist data remains in the local database.
+
+## Music volume and resident playback controls · 18 December 2026
+
+Add individual music volume sliders to the player and media dropdown, synchronize native stream volume with PulseAudio mixer changes, and persist the chosen volume. Add Quit for the resident music player and retain the artist and track title with a small playback status icon when paused. All 191 combined checks passed, including actual silent-stream volume changes through MPRIS and pactl, volume retention after resume and track changes, and media dropdown Quit dispatch.
+
+## Native music playback and MPRIS integration · 18 December 2026
+
+Use the existing FFmpeg PulseAudio output for local playback, queue advancement, seeking and embedded artwork. Publish MPRIS playback state, retain music when the library window closes, and persist the resume position. Prefer playing Spotify in the media bar. All 191 combined checks passed, including silent 44.1 and 48 kHz audio streams and simulated Spotify switching. An isolated AMD live window verified background playback, pause and reopen.
+
+## Per-application proportional scaling · 18 December 2026
+
+Add independent 0.5–2.0 scale settings for every application, with separate music and theme editor settings in playground.toml. Scale scene paint, input targets, window and layer geometry together, and resize mapped floating windows on reload. Default 1.0 preserves existing appearance. All 190 combined checks passed, plus isolated AMD dual-output bar and wallpaper window scaling and reload verification.
+
+## Full wallpaper preview cache · 18 December 2026
+
+Use the corrected Thumbs directory, preload the full live picker catalog in bounded batches, retain preview textures while scrolling, and remove the wallpaper count and routine apply-status footer. All 187 regression checks passed. An isolated AMD picker cached all 436 home previews in approximately half a second.
+
+## Focused monitor bar visibility · 18 December 2026
+
+Add `--toggle-bar` for Super+B while windowed gaming. Destroy and recreate the focused monitor's layer surface and keep the resident bar and other outputs active. All 186 regression checks passed, plus an isolated AMD dual-output live toggle test. The user confirmed the shortcut works at home.
+
+## Reliability round 3 — helper and worker failures · 18 December 2026
+
+Bound awww submission time and cancel/reap the client on picker shutdown, retain image placeholders after loader failures, discard poisoned snapshot and intent exchanges, and document native ABI and resource lifetime contracts. All 185 combined checks passed on the home PC, including three AMD offscreen render checks and seven private service checks. Record the remaining home Hyprland autostart and hotkey tasks in the roadmap.
+
 ## Reliability round 2 — EGL failure handling · 18 December 2026
 
 Propagate EGL and renderer initialization failures as diagnostics, clean up partial resources, recreate failed surfaces with bounded backoff, rebuild the shared context after context loss, and invalidate stale frame/surface events. Persistent standalone and shared-context failures exit cleanly. All 181 combined regression checks and nine isolated live EGL fault scenarios passed.

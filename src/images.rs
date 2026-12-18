@@ -2,11 +2,11 @@
 use resvg::{tiny_skia, usvg};
 use std::{
     collections::HashSet,
-    fs::{File, OpenOptions},
+    fs::OpenOptions,
     io::{Cursor, Read, Write},
     os::{
-        fd::{AsRawFd, FromRawFd},
-        unix::fs::OpenOptionsExt,
+        fd::AsRawFd,
+        unix::{fs::OpenOptionsExt, net::UnixStream},
     },
     path::Path,
     sync::{Arc, mpsc},
@@ -189,20 +189,18 @@ fn decode(path: &str) -> Option<Pixels> {
 
 type Reply = (String, Option<Pixels>);
 pub struct Loader {
-    wake: Arc<File>,
+    wake: UnixStream,
     jobs: mpsc::SyncSender<(String, String)>,
     done: mpsc::Receiver<Reply>,
     pending: HashSet<String>,
+    pub disconnected: bool,
 }
 impl Loader {
     pub fn new() -> std::io::Result<Self> {
-        // SAFETY: eventfd returns a fresh descriptor, transferred exactly once to File.
-        let fd = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) };
-        if fd < 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        let wake = Arc::new(unsafe { File::from_raw_fd(fd) });
-        let signal = wake.clone();
+        // A socket wakes the GUI for results and also reports EOF when the
+        // worker exits unexpectedly, including during unwinding.
+        let (wake, mut signal) = UnixStream::pair()?;
+        wake.set_nonblocking(true)?;
         let (jobs, requests) = mpsc::sync_channel::<(String, String)>(MAX_PENDING);
         let (tx, done) = mpsc::sync_channel(MAX_PENDING);
         thread::Builder::new()
@@ -216,7 +214,7 @@ impl Loader {
                     if tx.send((key, pixels)).is_err() {
                         break;
                     }
-                    if (&*signal).write_all(&1u64.to_ne_bytes()).is_err() {
+                    if signal.write_all(&[1]).is_err() {
                         break;
                     }
                 }
@@ -226,33 +224,80 @@ impl Loader {
             jobs,
             done,
             pending: HashSet::new(),
+            disconnected: false,
         })
+    }
+    #[cfg(test)]
+    pub(crate) fn disconnected_fixture() -> Self {
+        let (wake, signal) = UnixStream::pair().unwrap();
+        wake.set_nonblocking(true).unwrap();
+        let (jobs, requests) = mpsc::sync_channel(1);
+        let (tx, done) = mpsc::sync_channel(1);
+        let mut loader = Self {
+            wake,
+            jobs,
+            done,
+            pending: HashSet::new(),
+            disconnected: false,
+        };
+        loader.request("pending.png");
+        tx.send(("complete.png".into(), None)).unwrap();
+        drop((requests, tx, signal));
+        loader
     }
     pub fn fd(&self) -> i32 {
         self.wake.as_raw_fd()
     }
-    pub fn request(&mut self, path: &str) {
-        self.request_key(path, path);
+    pub fn request(&mut self, path: &str) -> bool {
+        self.request_key(path, path)
     }
-    pub fn request_key(&mut self, key: &str, path: &str) {
-        if self.pending.len() < MAX_PENDING
-            && !self.pending.contains(key)
-            && self
+    /// Return true when the image is queued or already being decoded.
+    pub fn request_key(&mut self, key: &str, path: &str) -> bool {
+        if self.pending.contains(key) {
+            return true;
+        }
+        if self.pending.len() >= MAX_PENDING
+            || self
                 .jobs
                 .try_send((key.to_owned(), path.to_owned()))
-                .is_ok()
+                .is_err()
         {
-            self.pending.insert(key.to_owned());
+            return false;
         }
+        self.pending.insert(key.to_owned());
+        true
+    }
+    pub fn has_pending(&self) -> bool {
+        !self.pending.is_empty()
     }
     pub fn collect(&mut self) -> Vec<Reply> {
-        let _ = (&*self.wake).read(&mut [0; 8]);
-        self.done
+        let mut buffer = [0; 64];
+        loop {
+            match self.wake.read(&mut buffer) {
+                Ok(0) => {
+                    self.disconnected = true;
+                    break;
+                }
+                Ok(_) => (),
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(_) => {
+                    self.disconnected = true;
+                    break;
+                }
+            }
+        }
+        let mut replies: Vec<_> = self
+            .done
             .try_iter()
-            .inspect(|(path, _)| {
-                self.pending.remove(path);
+            .inspect(|(key, _)| {
+                self.pending.remove(key);
             })
-            .collect()
+            .collect();
+        if self.disconnected {
+            replies.extend(self.pending.drain().map(|key| (key, None)));
+        }
+        replies
     }
 }
 
@@ -281,6 +326,19 @@ mod tests {
         }
         assert!(decode("Cargo.toml").is_none());
         assert!(decode("assets/missing.png").is_none());
+    }
+    #[test]
+    fn worker_disconnect_resolves_pending_jobs() {
+        let mut loader = Loader::disconnected_fixture();
+        let replies = loader.collect();
+        assert!(loader.disconnected);
+        assert!(loader.pending.is_empty());
+        assert_eq!(replies.len(), 2);
+        assert!(
+            replies
+                .iter()
+                .any(|(key, pixels)| key == "pending.png" && pixels.is_none())
+        );
     }
     #[test]
     fn bounded_and_deduplicated() {

@@ -1,7 +1,8 @@
-//! Standalone native music library and playlist manager. Playback is a later phase.
-#![forbid(unsafe_code)]
+//! Native music library and resident playback.
+#![deny(unsafe_code)]
 mod catalog;
 mod import;
+mod playback;
 mod storage;
 mod view;
 
@@ -12,6 +13,7 @@ use std::{
     hash::{BuildHasher, DefaultHasher, Hash, Hasher},
     io,
     os::{
+        fd::AsRawFd,
         linux::net::SocketAddrExt,
         unix::ffi::OsStrExt,
         unix::net::{SocketAddr, UnixDatagram},
@@ -19,103 +21,92 @@ use std::{
     path::PathBuf,
     time::{Duration, Instant},
 };
-use storage::{Playlist, Session};
+use storage::Session;
 
 pub const APP_ID: &str = "hyprshell.music";
 pub const WIDTH: i32 = 1180;
 pub const HEIGHT: i32 = 700;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Mode {
-    Library,
-    Queue,
-    Playlist(u64),
-}
-#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
-    Mode(Mode),
     Select(usize),
     Search,
-    NewPlaylist,
-    RenamePlaylist,
-    CommitName,
-    Cancel,
-    DeletePlaylist,
-    ConfirmDelete,
-    AddQueue,
-    AddPlaylist,
-    Destination(u64),
-    Remove,
-    Move(i32),
     Refresh,
     DismissMenu,
-    NewDestination,
-    NameField,
-    TabScroll(usize),
     PlaySelection,
+    Transport,
+    Previous,
+    Next,
+    Stop,
+    Seek(u8),
+    Volume(u8),
     Shuffle,
     Scrollbar,
 }
 #[derive(Clone, Debug)]
 enum Row {
-    Album {
-        artist: String,
-        album: String,
-    },
-    Track {
-        path: String,
-        position: Option<usize>,
-    },
+    Album { artist: String, album: String },
+    Track { path: String },
 }
 impl Row {
-    fn track(&self) -> Option<(&str, Option<usize>)> {
+    fn track(&self) -> Option<&str> {
         match self {
-            Self::Track { path, position } => Some((path, *position)),
+            Self::Track { path } => Some(path),
             _ => None,
         }
     }
 }
-struct NameEdit {
-    id: Option<u64>,
-    editor: Editor,
-}
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum MenuKind {
-    Track,
-    Destinations,
-    Playlist,
-}
 struct ContextMenu {
     x: f32,
     y: f32,
-    kind: MenuKind,
-    first: usize,
+    row: usize,
 }
 
 pub struct Player {
     root: PathBuf,
     database: PathBuf,
-    _instance: UnixDatagram,
+    instance: UnixDatagram,
+    playback: Option<playback::Feed>,
+    playback_state: playback::Snapshot,
+    queue_revision: u64,
+    playback_pending: bool,
     tracks: Vec<Track>,
     lookup: HashMap<String, usize>,
     saved: Session,
-    mode: Mode,
     rows: Vec<Row>,
     first: usize,
     selected: Option<usize>,
     last_click: Option<(usize, Instant)>,
     scroll_drag: Option<f32>,
     search: Editor,
-    name: Option<NameEdit>,
-    pending_add: Option<String>,
-    confirm_delete: bool,
-    playlist_first: usize,
     status: String,
     context: Option<ContextMenu>,
     importing: bool,
     progress: Option<(usize, usize)>,
     index_path: PathBuf,
     feed: import::Feed,
+}
+
+fn instance_address() -> io::Result<SocketAddr> {
+    let mut hash = DefaultHasher::new();
+    std::env::current_dir()?.hash(&mut hash);
+    std::env::var_os("XDG_RUNTIME_DIR").hash(&mut hash);
+    SocketAddr::from_abstract_name(format!("hyprshell-music-{:016x}", hash.finish()))
+}
+
+pub fn request_existing() -> io::Result<bool> {
+    let socket = UnixDatagram::unbound()?;
+    socket.set_nonblocking(true)?;
+    match socket.send_to_addr(b"open", &instance_address()?) {
+        Ok(_) => Ok(true),
+        Err(error)
+            if error.kind() == io::ErrorKind::ConnectionRefused
+                || error.kind() == io::ErrorKind::NotFound =>
+        {
+            Ok(false)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 impl Player {
@@ -127,13 +118,7 @@ impl Player {
         let root = root
             .unwrap_or_else(|| default_root.clone())
             .canonicalize()?;
-        // One manager per checkout avoids lost playlist edits between windows.
-        let mut hash = DefaultHasher::new();
-        std::env::current_dir()?.hash(&mut hash);
-        std::env::var_os("XDG_RUNTIME_DIR").hash(&mut hash);
-        let address =
-            SocketAddr::from_abstract_name(format!("hyprshell-music-{:016x}", hash.finish()))?;
-        let instance = UnixDatagram::bind_addr(&address)?;
+        let instance = UnixDatagram::bind_addr(&instance_address()?)?;
         let database = if default_root.canonicalize().ok().as_ref() == Some(&root) {
             PathBuf::from(".local-archive/music/library.sqlite3")
         } else {
@@ -148,9 +133,25 @@ impl Player {
                 });
             PathBuf::from(format!(".local-archive/music/library-{key:016x}.sqlite3"))
         };
-        Self::load(root, database, instance)
+        let mut player = Self::load(root, database, instance)?;
+        let cache = std::env::current_dir()?.join("target/music-artwork");
+        match playback::Feed::start(cache) {
+            Ok(feed) => {
+                player.playback = Some(feed);
+                player.playback_command(playback::Command::Volume(
+                    f64::from(player.saved.volume_percent.unwrap_or(100)) / 100.,
+                ));
+                player.sync_queue(false);
+            }
+            Err(error) => {
+                player.status = format!("Playback unavailable: {error}");
+                eprintln!("{}", player.status);
+            }
+        }
+        Ok(player)
     }
     fn load(root: PathBuf, database: PathBuf, instance: UnixDatagram) -> io::Result<Self> {
+        instance.set_nonblocking(true)?;
         let saved = storage::load(&database)?;
         let index_path = database.with_extension("index.sqlite3");
         let cached = match import::load(&index_path) {
@@ -160,6 +161,7 @@ impl Player {
                 None
             }
         };
+        let initial_volume = f64::from(saved.volume_percent.unwrap_or(100)) / 100.;
         let needs_import = cached.is_none();
         let tracks = cached.unwrap_or_default();
         let lookup = tracks
@@ -171,21 +173,23 @@ impl Player {
         let mut player = Self {
             root,
             database,
-            _instance: instance,
+            instance,
+            playback: None,
+            playback_state: playback::Snapshot {
+                volume: initial_volume,
+                ..Default::default()
+            },
+            queue_revision: 0,
+            playback_pending: false,
             tracks,
             lookup,
             saved,
-            mode: Mode::Library,
             rows: Vec::new(),
             first: 0,
             selected: None,
             last_click: None,
             scroll_drag: None,
             search: Default::default(),
-            name: None,
-            pending_add: None,
-            confirm_delete: false,
-            playlist_first: 0,
             status: String::new(),
             context: None,
             importing: false,
@@ -193,7 +197,7 @@ impl Player {
             index_path,
             feed: import::Feed::start()?,
         };
-        let preferred = player.saved.selected.clone().map(|path| (path, None));
+        let preferred = player.saved.selected.clone();
         player.rebuild(preferred);
         player.reveal(HEIGHT as f32);
         if needs_import {
@@ -204,6 +208,161 @@ impl Player {
     pub fn fd(&self) -> i32 {
         self.feed.fd()
     }
+    pub fn playback_fd(&self) -> i32 {
+        self.playback.as_ref().map_or(-1, playback::Feed::fd)
+    }
+    pub fn control_fd(&self) -> i32 {
+        self.instance.as_raw_fd()
+    }
+    pub fn take_open(&self) -> bool {
+        let mut bytes = [0; 16];
+        let mut open = false;
+        while let Ok(n) = self.instance.recv(&mut bytes) {
+            open |= &bytes[..n] == b"open";
+        }
+        open
+    }
+    pub fn resident(&self) -> bool {
+        self.playback_pending || self.playback_state.status != playback::Status::Stopped
+    }
+    pub fn playing(&self) -> bool {
+        self.playback_state.status == playback::Status::Playing
+    }
+    pub fn quit_requested(&self) -> bool {
+        self.playback_state.quit_requested
+    }
+
+    fn sync_queue(&mut self, start: bool) {
+        let Some(feed) = &self.playback else {
+            return;
+        };
+        let tracks = self
+            .saved
+            .queue
+            .iter()
+            .map(|path| {
+                let track = self.track(path)?;
+                Some(playback::Track {
+                    path: self.root.join(&track.path),
+                    title: track.title.clone(),
+                    artist: track.artist.clone(),
+                    album: track.album.clone(),
+                    length: track
+                        .duration
+                        .map(|seconds| seconds.saturating_mul(1_000_000)),
+                })
+            })
+            .collect();
+        let revision = self.queue_revision.wrapping_add(1).max(1);
+        if feed.send(playback::Command::Queue {
+            revision,
+            tracks,
+            cursor: self.saved.queue_cursor,
+            position: self.saved.position_us,
+            start,
+            shuffle: self.saved.shuffle,
+        }) {
+            self.queue_revision = revision;
+            self.playback_pending = start || self.playback_pending;
+        } else {
+            self.status = "Playback worker unavailable".into();
+        }
+    }
+    fn playback_command(&mut self, command: playback::Command) {
+        if let Some(feed) = &self.playback {
+            if feed.send(command) {
+                self.playback_pending = true;
+                return;
+            }
+            self.status = "Playback worker unavailable".into();
+        }
+    }
+    pub fn take_playback(&mut self, height: f32) -> bool {
+        let Some(feed) = self.playback.as_mut() else {
+            return false;
+        };
+        let Some(snapshot) = feed.take() else {
+            if feed.disconnected() {
+                self.playback = None;
+                self.playback_pending = false;
+                self.playback_state.status = playback::Status::Stopped;
+                self.playback_state.started = None;
+                self.status = "Playback worker disconnected".into();
+                return true;
+            }
+            return false;
+        };
+        if snapshot.revision != self.queue_revision {
+            return false;
+        }
+        self.playback_pending = false;
+        let previous_selection = self.saved.selected.clone();
+        self.update_playback_selection(&snapshot, height);
+        let position = snapshot.position_at(Instant::now());
+        let volume = (snapshot.volume * 100.).round().clamp(0., 200.) as u16;
+        let changed = self.saved.selected != previous_selection
+            || self.saved.queue_cursor != snapshot.cursor
+            || self.saved.position_us != position
+            || self.saved.shuffle != snapshot.shuffle
+            || self.saved.volume_percent != Some(volume);
+        self.saved.queue_cursor = snapshot.cursor;
+        self.saved.position_us = position;
+        self.saved.shuffle = snapshot.shuffle;
+        self.saved.volume_percent = Some(volume);
+        if changed && let Err(error) = storage::save_playback(&self.database, &self.saved) {
+            eprintln!("Music resume state: {error}");
+        }
+        if let Some(error) = &snapshot.error {
+            self.status = error.clone();
+        } else if snapshot.status != playback::Status::Stopped
+            && (self.status.starts_with("Shuffle")
+                || self.playback_state.error.as_deref() == Some(&self.status))
+        {
+            self.status.clear();
+        }
+        self.playback_state = snapshot;
+        true
+    }
+
+    fn update_playback_selection(&mut self, snapshot: &playback::Snapshot, height: f32) {
+        if snapshot.track_id == self.playback_state.track_id
+            && snapshot.revision == self.playback_state.revision
+        {
+            return;
+        }
+        if snapshot.status == playback::Status::Stopped {
+            return;
+        }
+        if let Some(path) = snapshot
+            .cursor
+            .and_then(|cursor| self.saved.queue.get(cursor))
+        {
+            self.saved.selected = Some(path.clone());
+            if let Some(index) = self
+                .rows
+                .iter()
+                .position(|row| row.track() == Some(path.as_str()))
+            {
+                self.selected = Some(index);
+                self.last_click = None;
+                self.context = None;
+                self.reveal(height);
+            }
+        }
+    }
+
+    pub fn checkpoint_position(&mut self) {
+        if self.playing() && self.playback_state.revision == self.queue_revision {
+            let position = self.playback_state.position_at(Instant::now());
+            if position != self.saved.position_us {
+                self.saved.position_us = position;
+                if let Err(error) = storage::save_resume(&self.database, position) {
+                    eprintln!("Music resume checkpoint: {error}");
+                }
+            }
+        }
+    }
+
     fn start_import(&mut self) {
         if self.importing {
             return;
@@ -232,9 +391,7 @@ impl Player {
                 self.progress = None;
                 match result {
                     Ok(result) => {
-                        let preferred = self
-                            .selected_key()
-                            .or_else(|| self.saved.selected.clone().map(|path| (path, None)));
+                        let preferred = self.selected_key().or_else(|| self.saved.selected.clone());
                         self.tracks = result.tracks;
                         self.lookup = self
                             .tracks
@@ -243,11 +400,9 @@ impl Player {
                             .map(|(index, track)| (track.path.clone(), index))
                             .collect();
                         self.context = None;
-                        if self.name.is_none() {
-                            self.pending_add = None;
-                        }
                         self.rebuild(preferred);
                         self.reveal(height);
+                        self.sync_queue(false);
                         self.status = if result.skipped + result.untagged > 0 {
                             format!(
                                 "{} indexed · {} without tags · {} skipped",
@@ -278,179 +433,85 @@ impl Player {
     fn track(&self, path: &str) -> Option<&Track> {
         self.lookup.get(path).and_then(|&i| self.tracks.get(i))
     }
-    fn selected_track(&self) -> Option<(&str, Option<usize>)> {
+    fn selected_track(&self) -> Option<&str> {
         self.rows.get(self.selected?)?.track()
     }
-    fn selected_key(&self) -> Option<(String, Option<usize>)> {
-        self.selected_track()
-            .map(|(path, position)| (path.to_owned(), position))
+    fn selected_key(&self) -> Option<String> {
+        self.selected_track().map(str::to_owned)
     }
-    fn playlist(&self, id: u64) -> Option<&Playlist> {
-        self.saved.playlists.iter().find(|list| list.id == id)
-    }
-    fn active_tracks(&self) -> Option<&[String]> {
-        match self.mode {
-            Mode::Library => None,
-            Mode::Queue => Some(&self.saved.queue),
-            Mode::Playlist(id) => self.playlist(id).map(|list| list.tracks.as_slice()),
-        }
-    }
-    fn active_tracks_mut(&mut self) -> Option<&mut Vec<String>> {
-        match self.mode {
-            Mode::Library => None,
-            Mode::Queue => Some(&mut self.saved.queue),
-            Mode::Playlist(id) => self
-                .saved
-                .playlists
-                .iter_mut()
-                .find(|list| list.id == id)
-                .map(|list| &mut list.tracks),
-        }
-    }
-    fn matches(&self, track: &Track, terms: &[&str]) -> bool {
-        terms.iter().all(|term| track.search.contains(term))
-    }
-    fn rebuild(&mut self, preferred: Option<(String, Option<usize>)>) {
+    fn rebuild(&mut self, preferred: Option<String>) {
         self.last_click = None;
         self.scroll_drag = None;
         let query = self.search.text.to_lowercase();
         let terms: Vec<_> = query.split_whitespace().collect();
         let mut rows = Vec::new();
-        if self.mode == Mode::Library {
-            let mut folder: Option<&str> = None;
-            for track in &self.tracks {
-                if !self.matches(track, &terms) {
-                    continue;
-                }
-                if folder != Some(&track.folder) {
-                    rows.push(Row::Album {
-                        artist: track.folder_artist.clone(),
-                        album: track.album.clone(),
-                    });
-                    folder = Some(&track.folder);
-                }
-                rows.push(Row::Track {
-                    path: track.path.clone(),
-                    position: None,
+        let mut folder: Option<&str> = None;
+        for track in &self.tracks {
+            if !terms.iter().all(|term| track.search.contains(term)) {
+                continue;
+            }
+            if folder != Some(&track.folder) {
+                rows.push(Row::Album {
+                    artist: track.folder_artist.clone(),
+                    album: track.album.clone(),
                 });
+                folder = Some(&track.folder);
             }
-        } else if let Some(tracks) = self.active_tracks() {
-            for (position, path) in tracks.iter().enumerate() {
-                let matches = self.track(path).map_or_else(
-                    || terms.iter().all(|term| path.to_lowercase().contains(term)),
-                    |track| self.matches(track, &terms),
-                );
-                if matches {
-                    rows.push(Row::Track {
-                        path: path.clone(),
-                        position: Some(position),
-                    });
-                }
-            }
+            rows.push(Row::Track {
+                path: track.path.clone(),
+            });
         }
         self.selected = preferred
-            .as_ref()
-            .and_then(|(path, position)| {
-                rows.iter()
-                    .position(|row| row.track() == Some((path.as_str(), *position)))
-            })
+            .as_deref()
+            .and_then(|path| rows.iter().position(|row| row.track() == Some(path)))
             .or_else(|| rows.iter().position(|row| row.track().is_some()));
         self.rows = rows;
         self.first = self.first.min(self.rows.len().saturating_sub(1));
     }
-    fn change_mode(&mut self, mode: Mode, height: f32) {
-        if self.mode == mode {
-            return;
-        }
-        self.mode = mode;
-        self.search = Default::default();
-        self.first = 0;
-        self.name = None;
-        self.pending_add = None;
-        self.confirm_delete = false;
-        self.context = None;
-        self.rebuild(None);
-        self.reveal(height);
-    }
     fn save_edit(&mut self, before: Session, message: &str) -> bool {
-        if let Some((path, _)) = self.selected_key() {
+        self.save_playback_edit(before, message, false)
+    }
+    fn save_playback_edit(&mut self, before: Session, message: &str, start: bool) -> bool {
+        if let Some(path) = self.selected_key() {
             self.saved.selected = Some(path);
         }
         if let Err(error) = storage::save(&self.database, &self.saved) {
             self.saved = before;
             self.status = format!("Could not save: {error}");
-            eprintln!("Music playlists: {error}");
+            eprintln!("Music playback selection: {error}");
             return false;
         }
         self.status = message.into();
+        if start
+            || before.queue != self.saved.queue
+            || before.queue_cursor != self.saved.queue_cursor
+        {
+            self.sync_queue(start);
+        } else if before.shuffle != self.saved.shuffle {
+            self.playback_command(playback::Command::Shuffle(self.saved.shuffle));
+        }
         true
     }
     pub fn finish(&mut self) {
-        let selected = self.selected_key().map(|(path, _)| path);
-        if selected.is_some() && self.saved.selected != selected {
+        let selected = self.selected_key();
+        if selected.is_some() {
             self.saved.selected = selected;
-            if let Err(error) = storage::save(&self.database, &self.saved) {
-                eprintln!("Music selection: {error}");
-            }
+        }
+        if self.playback_state.status != playback::Status::Stopped {
+            self.saved.position_us = self.playback_state.position_at(Instant::now());
+        }
+        if let Err(error) = storage::save(&self.database, &self.saved) {
+            eprintln!("Music selection: {error}");
         }
     }
-    fn commit_name(&mut self, height: f32) {
-        let Some(edit) = &self.name else {
-            return;
-        };
-        let name = edit.editor.text.trim().to_owned();
-        if name.is_empty() {
-            self.status = "Enter a playlist name".into();
-            return;
-        }
-        if self
-            .saved
-            .playlists
-            .iter()
-            .any(|list| Some(list.id) != edit.id && list.name.eq_ignore_ascii_case(&name))
-        {
-            self.status = "A playlist with that name already exists".into();
-            return;
-        }
-        let before = self.saved.clone();
-        let id = edit.id.unwrap_or_else(|| {
-            self.saved
-                .playlists
-                .iter()
-                .map(|list| list.id)
-                .max()
-                .unwrap_or(0)
-                + 1
-        });
-        if let Some(list) = self.saved.playlists.iter_mut().find(|list| list.id == id) {
-            list.name = name;
-        } else {
-            self.saved.playlists.push(Playlist {
-                id,
-                name,
-                tracks: Vec::new(),
-            });
-        }
-        if let Some(path) = self.pending_add.as_ref()
-            && let Some(list) = self.saved.playlists.iter_mut().find(|list| list.id == id)
-            && !list.tracks.contains(path)
-        {
-            list.tracks.push(path.clone());
-        }
-        if self.save_edit(before, "Playlist saved") {
-            self.pending_add = None;
-            self.name = None;
-            self.change_mode(Mode::Playlist(id), height);
-        }
-    }
-    fn prepare_playback(&mut self, height: f32) {
+    fn prepare_playback(&mut self) {
         let Some(selected) = self.selected else {
             return;
         };
         let mut queue = Vec::new();
         let mut cursor = None;
         for (index, row) in self.rows.iter().enumerate() {
-            if let Some((path, _)) = row.track()
+            if let Some(path) = row.track()
                 && self.track(path).is_some()
             {
                 if index == selected {
@@ -472,20 +533,10 @@ impl Player {
             cursor = 0;
         }
         let before = self.saved.clone();
-        let count = queue.len();
         self.saved.queue = queue;
         self.saved.queue_cursor = Some(cursor);
-        let message = format!("Queue ready · {count} tracks");
-        if self.save_edit(before, &message) && self.mode == Mode::Queue {
-            let preferred = self
-                .saved
-                .queue
-                .get(cursor)
-                .cloned()
-                .map(|path| (path, Some(cursor)));
-            self.rebuild(preferred);
-            self.reveal(height);
-        }
+        self.saved.position_us = 0;
+        self.save_playback_edit(before, "", true);
     }
 
     pub(crate) fn start_scrollbar_drag(&mut self, y: f32, width: f32, height: f32) -> bool {
@@ -515,51 +566,31 @@ impl Player {
         self.scroll_drag.take().is_some()
     }
 
-    pub(crate) fn right_click(&mut self, action: Option<Action>, x: f32, y: f32, height: f32) {
+    pub(crate) fn right_click(&mut self, action: Option<Action>, x: f32, y: f32, _height: f32) {
         self.last_click = None;
-        self.pending_add = None;
-        if self.context.is_some() {
-            self.context = None;
+        if self.context.take().is_some() {
             return;
         }
-        if self.name.is_some() || self.confirm_delete {
-            return;
+        if let Some(Action::Select(index)) = action
+            && self
+                .rows
+                .get(index)
+                .is_some_and(|row| row.track().is_some())
+        {
+            self.selected = Some(index);
+            self.context = Some(ContextMenu { x, y, row: index });
         }
-        let kind = match action {
-            Some(Action::Select(index))
-                if self
-                    .rows
-                    .get(index)
-                    .is_some_and(|row| row.track().is_some()) =>
-            {
-                self.selected = Some(index);
-                MenuKind::Track
-            }
-            Some(Action::Mode(Mode::Playlist(id))) => {
-                self.change_mode(Mode::Playlist(id), height);
-                MenuKind::Playlist
-            }
-            _ => return,
-        };
-        self.context = Some(ContextMenu {
-            x,
-            y,
-            kind,
-            first: 0,
-        });
     }
-    pub(crate) fn click(&mut self, action: Action, height: f32) {
+    pub(crate) fn click(&mut self, action: Action, _height: f32) {
         if !matches!(action, Action::Select(_)) {
             self.last_click = None;
         }
-        if !matches!(
-            action,
-            Action::AddPlaylist | Action::Destination(_) | Action::NewDestination
-        ) {
-            self.context = None;
+        if let Some(menu) = self.context.take()
+            && action == Action::PlaySelection
+        {
+            self.selected = Some(menu.row);
         }
         match action {
-            Action::Mode(mode) => self.change_mode(mode, height),
             Action::Select(index)
                 if self
                     .rows
@@ -572,192 +603,61 @@ impl Player {
                     previous == index && now.duration_since(time) <= Duration::from_millis(350)
                 }) {
                     self.last_click = None;
-                    self.prepare_playback(height);
+                    self.prepare_playback();
                 } else {
                     self.last_click = Some((index, now));
                 }
             }
             Action::PlaySelection => {
                 self.last_click = None;
-                self.prepare_playback(height);
+                self.prepare_playback();
+            }
+            Action::Transport => {
+                if self.saved.queue.is_empty()
+                    || (self.playback_state.status == playback::Status::Stopped
+                        && self.selected_track().is_some_and(|path| {
+                            self.saved
+                                .queue_cursor
+                                .and_then(|i| self.saved.queue.get(i))
+                                .is_none_or(|current| current != path)
+                        }))
+                {
+                    self.prepare_playback();
+                } else {
+                    self.playback_command(playback::Command::Toggle);
+                }
+            }
+            Action::Previous => self.playback_command(playback::Command::Previous),
+            Action::Next => self.playback_command(playback::Command::Next),
+            Action::Stop => self.playback_command(playback::Command::Stop),
+            Action::Volume(value) => {
+                self.playback_command(playback::Command::Volume(f64::from(value.min(100)) / 100.))
+            }
+            Action::Seek(percent) => {
+                if let Some(length) = self
+                    .playback_state
+                    .track
+                    .as_ref()
+                    .and_then(|track| track.length)
+                {
+                    let position = length.saturating_mul(u64::from(percent)) / 100;
+                    self.playback_command(playback::Command::SetPosition(
+                        self.playback_state.object_path(),
+                        position.min(i64::MAX as u64) as i64,
+                    ));
+                }
             }
             Action::Shuffle => {
                 let before = self.saved.clone();
                 self.saved.shuffle = !self.saved.shuffle;
                 let message = if self.saved.shuffle {
-                    "Shuffle on · next playback queue"
+                    "Shuffle on"
                 } else {
                     "Shuffle off"
                 };
                 self.save_edit(before, message);
             }
-            Action::Search => self.name = None,
-            Action::DismissMenu => {
-                self.context = None;
-                self.pending_add = None;
-            }
-            Action::TabScroll(first) => {
-                self.playlist_first = first.min(self.saved.playlists.len().saturating_sub(1));
-            }
-            Action::NewDestination => {
-                self.context = None;
-                self.name = Some(NameEdit {
-                    id: None,
-                    editor: Default::default(),
-                });
-            }
-            Action::NewPlaylist => {
-                self.confirm_delete = false;
-                self.pending_add = None;
-                self.name = Some(NameEdit {
-                    id: None,
-                    editor: Default::default(),
-                });
-            }
-            Action::RenamePlaylist => {
-                if let Mode::Playlist(id) = self.mode
-                    && let Some(list) = self.playlist(id)
-                {
-                    self.name = Some(NameEdit {
-                        id: Some(id),
-                        editor: Editor {
-                            text: list.name.clone(),
-                            caret: list.name.len(),
-                            all: true,
-                        },
-                    });
-                }
-            }
-            Action::CommitName => self.commit_name(height),
-            Action::Cancel => {
-                self.name = None;
-                self.pending_add = None;
-                self.confirm_delete = false;
-            }
-            Action::DeletePlaylist => {
-                self.confirm_delete = matches!(self.mode, Mode::Playlist(_));
-                self.name = None;
-            }
-            Action::ConfirmDelete => {
-                if self.confirm_delete
-                    && let Mode::Playlist(id) = self.mode
-                {
-                    let before = self.saved.clone();
-                    self.saved.playlists.retain(|list| list.id != id);
-                    if self.save_edit(before, "Playlist deleted") {
-                        self.change_mode(Mode::Library, height);
-                    }
-                    self.confirm_delete = false;
-                }
-            }
-            Action::AddQueue => {
-                if let Some((path, _)) = self.selected_key()
-                    && self.track(&path).is_some()
-                {
-                    let before = self.saved.clone();
-                    self.saved.queue.push(path);
-                    self.save_edit(before, "Added to queue");
-                    if self.mode == Mode::Queue {
-                        let key = self.selected_key();
-                        self.rebuild(key);
-                    }
-                }
-            }
-            Action::AddPlaylist => {
-                if let Some((path, _)) = self.selected_key()
-                    && self.track(&path).is_some()
-                {
-                    self.pending_add = Some(path);
-                    self.name = None;
-                    self.confirm_delete = false;
-                    if let Some(menu) = &mut self.context {
-                        menu.kind = MenuKind::Destinations;
-                        menu.first = 0;
-                    }
-                }
-            }
-            Action::Destination(id) => {
-                if let Some(path) = self.pending_add.clone() {
-                    let before = self.saved.clone();
-                    if let Some(list) = self.saved.playlists.iter_mut().find(|list| list.id == id) {
-                        if list.tracks.contains(&path) {
-                            self.status = "Track already in playlist".into();
-                        } else {
-                            list.tracks.push(path);
-                            self.save_edit(before, "Added to playlist");
-                        }
-                        self.pending_add = None;
-                        self.context = None;
-                        if self.mode == Mode::Playlist(id) {
-                            let key = self.selected_key();
-                            self.rebuild(key);
-                        }
-                    }
-                }
-            }
-            Action::Remove | Action::Move(_) => {
-                if let Some((path, Some(position))) = self.selected_key() {
-                    let before = self.saved.clone();
-                    let Some(tracks) = self.active_tracks_mut() else {
-                        return;
-                    };
-                    if position >= tracks.len() {
-                        return;
-                    }
-                    let next = match action {
-                        Action::Remove => {
-                            tracks.remove(position);
-                            let next = position.min(tracks.len().saturating_sub(1));
-                            tracks.get(next).cloned().map(|path| (path, Some(next)))
-                        }
-                        Action::Move(delta) => {
-                            let dest = position
-                                .saturating_add_signed(delta as isize)
-                                .min(tracks.len() - 1);
-                            tracks.swap(position, dest);
-                            Some((path, Some(dest)))
-                        }
-                        _ => unreachable!(),
-                    };
-                    if self.mode == Mode::Queue {
-                        self.saved.queue_cursor = before.queue_cursor.and_then(|cursor| {
-                            if self.saved.queue.is_empty() {
-                                return None;
-                            }
-                            Some(match action {
-                                Action::Remove if cursor > position => cursor - 1,
-                                Action::Remove if cursor == position => {
-                                    position.min(self.saved.queue.len() - 1)
-                                }
-                                Action::Move(delta) => {
-                                    let dest = position
-                                        .saturating_add_signed(delta as isize)
-                                        .min(self.saved.queue.len() - 1);
-                                    if cursor == position {
-                                        dest
-                                    } else if cursor == dest {
-                                        position
-                                    } else {
-                                        cursor
-                                    }
-                                }
-                                _ => cursor,
-                            })
-                        });
-                    }
-                    if self.save_edit(
-                        before,
-                        if action == Action::Remove {
-                            "Removed from list"
-                        } else {
-                            "Track moved"
-                        },
-                    ) {
-                        self.rebuild(next);
-                        self.reveal(height);
-                    }
-                }
-            }
+            Action::Search | Action::DismissMenu => (),
             Action::Refresh => self.start_import(),
             _ => (),
         }
@@ -776,26 +676,8 @@ impl Player {
     }
     pub fn key(&mut self, key: Key, height: f32) -> bool {
         self.last_click = None;
-        if let Some(edit) = &mut self.name {
-            match key {
-                Key::Escape => {
-                    self.name = None;
-                    self.pending_add = None;
-                }
-                Key::Enter => self.commit_name(height),
-                _ => {
-                    edit.editor.edit(key);
-                }
-            }
-            return false;
-        }
         if key == Key::Escape {
-            if self.context.is_some() {
-                self.click(Action::DismissMenu, height);
-                return false;
-            }
-            if self.pending_add.is_some() || self.confirm_delete {
-                self.click(Action::Cancel, height);
+            if self.context.take().is_some() {
                 return false;
             }
             return true;
@@ -804,7 +686,7 @@ impl Player {
             return false;
         }
         match key {
-            Key::Enter => self.prepare_playback(height),
+            Key::Enter => self.prepare_playback(),
             Key::Up | Key::Down | Key::PageUp | Key::PageDown => {
                 let direction = if matches!(key, Key::Up | Key::PageUp) {
                     -1
@@ -837,189 +719,27 @@ impl Player {
             _ => {
                 if self.search.edit(key) {
                     self.first = 0;
-                    self.pending_add = None;
-                    self.rebuild(None);
+                    let current = self
+                        .saved
+                        .queue_cursor
+                        .and_then(|cursor| self.saved.queue.get(cursor))
+                        .cloned();
+                    self.rebuild(current);
+                    self.reveal(height);
                 }
             }
         }
         false
     }
-    pub fn scroll(&mut self, steps: isize, y: f32, width: f32, height: f32) {
+    pub fn scroll(&mut self, steps: isize, height: f32) {
         self.last_click = None;
-        if let Some(menu) = &mut self.context {
-            if menu.kind == MenuKind::Destinations {
-                menu.first = menu.first.saturating_add_signed(steps).min(
-                    self.saved
-                        .playlists
-                        .len()
-                        .saturating_add(1)
-                        .saturating_sub(view::menu_capacity(height)),
-                );
-            }
-            return;
-        }
-        if y < view::TAB_HEIGHT {
-            self.playlist_first = self.playlist_first.saturating_add_signed(steps).min(
-                self.saved
-                    .playlists
-                    .len()
-                    .saturating_sub(view::tab_capacity(width)),
-            );
-        } else {
+        if self.context.is_none() {
             self.first = self
                 .first
                 .saturating_add_signed(steps)
                 .min(self.rows.len().saturating_sub(view::capacity(height)));
         }
     }
-}
-
-#[test]
-fn playlists_and_queue_manage_real_paths_and_restore_order() {
-    use std::fs;
-    let directory = std::env::current_dir()
-        .unwrap()
-        .join("target")
-        .join(format!("music-model-test-{}", std::process::id()));
-    let root = directory.join("Music");
-    let album = root.join("Artist/Album");
-    fs::create_dir_all(&album).unwrap();
-    for name in [
-        "02 Second.mp3",
-        "01 First.mp3",
-        "03 Third.FLAC",
-        "ignored.txt",
-    ] {
-        fs::write(album.join(name), []).unwrap();
-    }
-    let database = directory.join("library.sqlite3");
-    let mut player = Player::load(
-        root.clone(),
-        database.clone(),
-        UnixDatagram::unbound().unwrap(),
-    )
-    .unwrap();
-    let height = HEIGHT as f32;
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while player.importing {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "music import timed out"
-        );
-        player.take_import(height);
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    let config = crate::config::Config::fixture();
-    let click = |player: &mut Player, action: Action| {
-        let scene = player.scene(
-            WIDTH as f32,
-            height,
-            &config.theme,
-            crate::widgets::Pointer::default(),
-            true,
-        );
-        let target = crate::state::Action::Music(action);
-        let bounds = scene
-            .hits
-            .iter()
-            .find(|(_, candidate)| *candidate == target)
-            .expect("visible music action")
-            .0;
-        assert_eq!(
-            scene.hit(bounds.0 + bounds.2 / 2., bounds.1 + bounds.3 / 2.),
-            Some(target)
-        );
-        player.click(action, height);
-    };
-    let context = |player: &mut Player, action: Action| {
-        let scene = player.scene(
-            WIDTH as f32,
-            height,
-            &config.theme,
-            crate::widgets::Pointer::default(),
-            true,
-        );
-        let target = crate::state::Action::Music(action);
-        let bounds = scene
-            .hits
-            .iter()
-            .find(|(_, candidate)| *candidate == target)
-            .expect("right-click target")
-            .0;
-        player.right_click(
-            Some(action),
-            bounds.0 + bounds.2 / 2.,
-            bounds.1 + bounds.3 / 2.,
-            height,
-        );
-        assert!(player.context.is_some());
-    };
-    let small = player.scene(
-        945.,
-        502.,
-        &config.theme,
-        crate::widgets::Pointer::default(),
-        true,
-    );
-    assert!(small.hits.iter().all(|(bounds, _)| bounds.0 >= 0.
-        && bounds.1 >= 0.
-        && bounds.0 + bounds.2 <= 945.
-        && bounds.1 + bounds.3 <= 502.));
-    assert_eq!(player.tracks.len(), 3);
-    assert!(
-        matches!(&player.rows[0], Row::Album { artist, album } if artist == "Artist" && album == "Album")
-    );
-    let first = "Artist/Album/01 First.mp3";
-    let second = "Artist/Album/02 Second.mp3";
-    assert_eq!(player.selected_track().unwrap().0, first);
-    click(&mut player, Action::NewPlaylist);
-    for ch in "Work Mix".chars() {
-        player.key(Key::Text(ch), height);
-    }
-    player.key(Key::Enter, height);
-    let id = player.saved.playlists[0].id;
-    assert_eq!(player.mode, Mode::Playlist(id));
-    click(&mut player, Action::Mode(Mode::Library));
-    for row in [1, 2] {
-        context(&mut player, Action::Select(row));
-        click(&mut player, Action::AddPlaylist);
-        click(&mut player, Action::Destination(id));
-        context(&mut player, Action::Select(row));
-        click(&mut player, Action::AddQueue);
-    }
-    assert_eq!(player.saved.playlists[0].tracks, [first, second]);
-    click(&mut player, Action::Mode(Mode::Playlist(id)));
-    context(&mut player, Action::Select(1));
-    click(&mut player, Action::Move(-1));
-    assert_eq!(player.saved.playlists[0].tracks, [second, first]);
-    context(&mut player, Action::Mode(Mode::Playlist(id)));
-    click(&mut player, Action::RenamePlaylist);
-    player.key(Key::Clear, height);
-    for ch in "Home Mix".chars() {
-        player.key(Key::Text(ch), height);
-    }
-    player.key(Key::Enter, height);
-    click(&mut player, Action::Mode(Mode::Queue));
-    context(&mut player, Action::Select(0));
-    click(&mut player, Action::Remove);
-    assert_eq!(player.saved.queue, [second]);
-    player.finish();
-    drop(player);
-    let mut restored =
-        Player::load(root, database.clone(), UnixDatagram::unbound().unwrap()).unwrap();
-    assert!(!restored.importing);
-    assert_eq!(restored.tracks.len(), 3);
-    assert_eq!(restored.saved.playlists[0].name, "Home Mix");
-    assert_eq!(restored.saved.playlists[0].tracks, [second, first]);
-    assert_eq!(restored.saved.queue, [second]);
-    assert_eq!(restored.selected_track().unwrap().0, second);
-    click(&mut restored, Action::Mode(Mode::Playlist(id)));
-    context(&mut restored, Action::Mode(Mode::Playlist(id)));
-    click(&mut restored, Action::DeletePlaylist);
-    click(&mut restored, Action::ConfirmDelete);
-    assert!(storage::load(&database).unwrap().playlists.is_empty());
-    drop(restored);
-    fs::remove_dir_all(directory).unwrap();
 }
 
 #[test]
@@ -1057,7 +777,6 @@ fn filtered_playback_queue_shuffle_and_scrollbar_use_visible_results() {
     player.key(Key::Enter, height);
     assert_eq!(player.saved.queue, expected);
     assert_eq!(player.saved.queue_cursor, Some(1));
-    assert_eq!(player.mode, Mode::Library);
     player.click(Action::Shuffle, height);
     player.click(Action::PlaySelection, height);
     assert!(player.saved.shuffle);
@@ -1072,18 +791,74 @@ fn filtered_playback_queue_shuffle_and_scrollbar_use_visible_results() {
     assert_eq!(restored.queue, player.saved.queue);
     assert_eq!(restored.queue_cursor, Some(0));
     assert!(restored.shuffle);
-    player.click(Action::Mode(Mode::Queue), height);
-    player.click(Action::Select(0), height);
-    player.click(Action::Move(1), height);
-    assert_eq!(player.saved.queue_cursor, Some(1));
-    assert_eq!(player.saved.queue[1], expected[1]);
-    player.click(Action::Remove, height);
-    assert_eq!(player.saved.queue.len(), 2);
-    assert_eq!(player.saved.queue_cursor, Some(1));
+    // A playback publication selects the new visible library row, while
+    // the active playback order remains the snapshot of the original search.
+    let next = playback::Snapshot {
+        track: Some(playback::Track {
+            path: player.root.join(&player.saved.queue[1]),
+            artist: "Face to Face".into(),
+            title: "Current Song".into(),
+            album: "Album".into(),
+            length: Some(120_000_000),
+        }),
+        volume: 0.61,
+        revision: 1,
+        track_id: 2,
+        cursor: Some(1),
+        status: playback::Status::Playing,
+        ..Default::default()
+    };
+    let next_path = player.saved.queue[1].clone();
+    player.update_playback_selection(&next, height);
+    assert_eq!(player.selected_track(), Some(next_path.as_str()));
+    player.saved.queue_cursor = next.cursor;
+    player.playback_state = next;
+    let config = crate::config::Config::fixture();
+    let scene = player.scene(
+        945.,
+        502.,
+        &config.theme,
+        crate::widgets::Pointer::default(),
+        true,
+    );
+    assert!(scene.paint.iter().any(|paint| matches!(
+        paint, crate::widgets::Paint::LeftLabel(_, label, ..) if label == "Face to Face - Current Song"
+    )));
+    assert!(
+        scene
+            .sliders
+            .iter()
+            .any(|(_, _, _, action)| action(61) == crate::state::Action::Music(Action::Volume(61)))
+    );
+    assert!(scene.hits.iter().all(|(bounds, _)| bounds.0 >= 0.
+        && bounds.1 >= 0.
+        && bounds.0 + bounds.2 <= 945.
+        && bounds.1 + bounds.3 <= 502.));
+    for ch in " other".chars() {
+        player.key(Key::Text(ch), height);
+    }
+    assert_eq!(player.saved.queue.len(), 3);
+    assert!(player.rows.is_empty());
+    player.key(Key::Clear, height);
+    assert!(player.rows.len() > 3);
+    assert_eq!(player.saved.queue.len(), 3);
+    assert_eq!(player.selected_track(), Some(next_path.as_str()));
+    // Legacy named lists survive the simplified library and playback-state updates.
+    player.saved.playlists.push(storage::Playlist {
+        id: 1,
+        name: "Legacy".into(),
+        tracks: vec![expected[0].clone()],
+    });
+    storage::save(&database, &player.saved).unwrap();
+    player.saved.volume_percent = Some(61);
+    storage::save_playback(&database, &player.saved).unwrap();
+    assert_eq!(storage::load(&database).unwrap(), player.saved);
+    // Starting from an unfiltered library includes every track.
+    player.click(Action::PlaySelection, height);
+    assert_eq!(player.saved.queue.len(), 4);
     player.rows = vec![
         Row::Track {
             path: expected[0].clone(),
-            position: None
         };
         10_000
     ];

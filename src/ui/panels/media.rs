@@ -18,7 +18,8 @@ impl Panel<'_> {
         } else {
             &reading.artist
         };
-        let d = h.min(w * 0.42) * 0.50;
+        let volume_row = reading.volume_percent.is_some();
+        let d = h.min(w * 0.42) * if volume_row { 0.40 } else { 0.50 };
         let art_bounds = self.rect(0., 0., d, d);
         if let Some(path) = &reading.artwork {
             self.scene.paint.push(Paint::Artwork {
@@ -56,7 +57,8 @@ impl Panel<'_> {
             false,
         ));
         let now = std::time::Instant::now();
-        let y = h * 0.51;
+        let y = h * if volume_row { 0.41 } else { 0.51 };
+        let time_height = h * if volume_row { 0.18 } else { 0.20 };
         if let (Some(position), Some(length), Some(value)) = (
             reading.position_at(now),
             reading.length_us,
@@ -72,19 +74,19 @@ impl Panel<'_> {
                 .unwrap_or(position);
             let time_w = if length >= 3_600_000_000 { 76. } else { 48. };
             self.label(
-                self.rect(0., y, time_w, h * 0.2),
+                self.rect(0., y, time_w, time_height),
                 &crate::media::format_time(position),
                 0.82,
                 t.secondary,
             );
-            let slider = self.rect(time_w + 6., y, (w - 2. * time_w - 12.).max(0.), h * 0.2);
+            let slider = self.rect(time_w + 6., y, (w - 2. * time_w - 12.).max(0.), time_height);
             if reading.seekable() {
                 self.slider(slider, value, 255, Action::Seek);
             } else {
                 self.slider_visual(slider, value, 255);
             }
             self.label(
-                self.rect(w - time_w, y, time_w, h * 0.2),
+                self.rect(w - time_w, y, time_w, time_height),
                 &crate::media::format_time(length),
                 0.82,
                 t.secondary,
@@ -95,9 +97,30 @@ impl Panel<'_> {
                 (None, Some(length)) => format!("— / {}", crate::media::format_time(length)),
                 _ => "Position unavailable".into(),
             };
-            self.label(self.rect(0., y, w, h * 0.2), &label, 0.82, t.secondary);
+            self.label(self.rect(0., y, w, time_height), &label, 0.82, t.secondary);
         }
-        for (j, (text, action, enabled)) in [
+        if let Some(percent) = reading.volume_percent {
+            let preview = match self.pointer.pressed {
+                Some(Action::MediaVolume(value)) => u16::from(value),
+                _ => percent,
+            };
+            let y = h * 0.60;
+            let height = h * 0.16;
+            self.label(self.rect(0., y, 76., height), "Volume", 0.82, t.secondary);
+            self.slider(
+                self.rect(80., y, (w - 146.).max(1.), height),
+                preview.min(100) as u8,
+                100,
+                Action::MediaVolume,
+            );
+            self.label(
+                self.rect(w - 62., y, 62., height),
+                &format!("{preview}%"),
+                0.82,
+                t.secondary,
+            );
+        }
+        let buttons = [
             ("Previous", Action::Track(-1), reading.previous),
             (
                 if reading.playing { "Pause" } else { "Play" },
@@ -105,12 +128,13 @@ impl Panel<'_> {
                 reading.toggle,
             ),
             ("Next", Action::Track(1), reading.next),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let cw = (w + 8.) / 3.;
-            let rect = self.rect(j as f32 * cw, h * 0.75, cw - 8., h * 0.25);
+            ("Quit", Action::MediaQuit, reading.can_quit),
+        ];
+        let count = if reading.can_quit { 4 } else { 3 };
+        for (j, (text, action, enabled)) in buttons.into_iter().take(count).enumerate() {
+            let cw = (w + 8.) / count as f32;
+            let top = if volume_row { 0.79 } else { 0.75 };
+            let rect = self.rect(j as f32 * cw, h * top, cw - 8., h * (1. - top));
             if enabled {
                 self.button(rect, action, text, j == 1 && reading.playing);
             } else {

@@ -188,7 +188,7 @@ impl Feed {
                 }
             }
         }
-        self.shared.latest.lock().expect("tray snapshot").take()
+        crate::events::lock_exchange(&self.shared.latest).take()
     }
     pub fn request(&self, intent: Intent) {
         if self.requests.try_send(intent).is_ok() {
@@ -208,7 +208,7 @@ impl Drop for Feed {
 }
 
 fn publish(shared: &Shared, wake: &mut UnixStream, snapshot: Snapshot) {
-    *shared.latest.lock().expect("tray snapshot") = Some(snapshot);
+    *crate::events::lock_exchange(&shared.latest) = Some(snapshot);
     loop {
         match wake.write(&[1]) {
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,

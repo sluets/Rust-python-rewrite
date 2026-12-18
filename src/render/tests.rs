@@ -709,3 +709,113 @@ fn current_player_media_panel_pixels() {
     eprintln!("Verified media artwork texture, elapsed/duration labels and seek slider");
     // This is a read-only test; it never sends a control to the player.
 }
+
+#[test]
+#[ignore = "requires Mesa surfaceless EGL"]
+fn image_worker_failure_keeps_renderer_usable() {
+    let display = egl::Display::new(None).unwrap();
+    let mut window = display.offscreen().unwrap();
+    window.current(64, 64).unwrap();
+    let mut renderer = Renderer::new(true).unwrap();
+    let bounds = Rect(0., 0., 64., 64.);
+    let paint = [Paint::Image(bounds, "pending.png".into(), 0., None)];
+
+    renderer.loader = Some(Loader::disconnected_fixture());
+    assert!(renderer.collect_images());
+    assert_eq!(renderer.image_fd(), -1);
+    renderer.draw(&paint, 64, 64, 1., "sans");
+    assert!(!renderer.waiting);
+    assert!(renderer.image_worker_failed);
+    renderer.draw(
+        &[Paint::Image(bounds, "new.png".into(), 0., None)],
+        64,
+        64,
+        1.,
+        "sans",
+    );
+    assert!(!renderer.waiting);
+    assert_eq!(renderer.image_fd(), -1);
+
+    // Force socket creation failure in this isolated test process, then
+    // restore its descriptor limit before exercising the remaining renderer.
+    let mut fresh = Renderer::new(true).unwrap();
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    unsafe {
+        assert_eq!(libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit), 0);
+        let exhausted = libc::rlimit {
+            rlim_cur: 0,
+            rlim_max: limit.rlim_max,
+        };
+        assert_eq!(libc::setrlimit(libc::RLIMIT_NOFILE, &exhausted), 0);
+    }
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        fresh.draw(&paint, 64, 64, 1., "sans");
+    }));
+    unsafe {
+        assert_eq!(libc::setrlimit(libc::RLIMIT_NOFILE, &limit), 0);
+    }
+    result.unwrap();
+    assert!(fresh.image_worker_failed);
+    assert!(!fresh.waiting);
+    assert_eq!(fresh.image_fd(), -1);
+    fresh.draw(&[], 64, 64, 1., "sans");
+}
+
+#[test]
+#[ignore = "requires Mesa surfaceless EGL"]
+fn wallpaper_preload_retains_more_than_the_normal_texture_limit() {
+    let display = egl::Display::new(None).unwrap();
+    let mut window = display.offscreen().unwrap();
+    window.current(64, 64).unwrap();
+    let mut renderer = Renderer::new(true).unwrap();
+    let paths: Vec<_> = (0..72)
+        .map(|index| {
+            format!(
+                "assets/wallpapers/{index:02}.{}",
+                ["webp", "png", "jpg"][index % 3]
+            )
+        })
+        .collect();
+    assert!(
+        paths
+            .iter()
+            .all(|path| std::path::Path::new(path).is_file())
+    );
+    let mut catalog = paths.clone();
+    catalog.push(paths[0].clone());
+    catalog.push("assets/missing.png".into());
+    renderer.preload_wallpapers(&catalog);
+    let image = |path: &str| [Paint::Image(Rect(0., 0., 64., 64.), path.into(), 0., None)];
+
+    // Draw only the first image while the rest of the catalog loads.
+    settle(
+        &mut renderer,
+        &image(&paths[0]),
+        64,
+        64,
+        "sans",
+        "wallpaper preload",
+    );
+    assert_eq!(renderer.counts().1, paths.len());
+    assert_eq!(renderer.textures.len(), paths.len() + 1); // Cache missing images too.
+    assert!(renderer.preload.is_none());
+    let before: HashMap<_, _> = renderer
+        .textures
+        .iter()
+        .map(|(key, (entry, _))| (key.clone(), entry.map(|texture| texture.handle)))
+        .collect();
+
+    // Scrolling to the final page and back must reuse the same textures.
+    for path in paths.iter().rev().chain(paths.iter()) {
+        renderer.draw(&image(path), 64, 64, 1., "sans");
+        assert!(!renderer.waiting);
+        assert_eq!(
+            renderer.textures[path].0.unwrap().handle,
+            before[path].unwrap()
+        );
+    }
+    assert_eq!(renderer.textures.len(), before.len());
+}

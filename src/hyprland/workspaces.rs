@@ -325,11 +325,11 @@ impl Feed {
     pub fn take(&mut self) -> Option<Snapshot> {
         let mut signal = [0; 256];
         while matches!(self.signal.read(&mut signal), Ok(n) if n > 0) {}
-        self.shared.latest.lock().expect("workspace state").take()
+        crate::events::lock_exchange(&self.shared.latest).take()
     }
 
     pub fn focus(&mut self, output: &str, key: WorkspaceKey) {
-        *self.shared.focus.lock().expect("workspace request") = Some(Focus {
+        *crate::events::lock_exchange(&self.shared.focus) = Some(Focus {
             output: output.into(),
             key,
             sent_at: Instant::now(),
@@ -431,7 +431,7 @@ fn run(path: &Path, mut sender: UnixStream, shared: &Shared) {
             if refresh.is_some_and(|due| Instant::now() >= due) {
                 match read_snapshot(path) {
                     Ok(snapshot) => {
-                        *shared.latest.lock().expect("workspace state") = Some(snapshot.clone());
+                        *crate::events::lock_exchange(&shared.latest) = Some(snapshot.clone());
                         current = snapshot;
                         if let Err(error) = sender.write_all(&[1])
                             && error.kind() != io::ErrorKind::WouldBlock
@@ -461,7 +461,7 @@ fn run(path: &Path, mut sender: UnixStream, shared: &Shared) {
             }
             let mut requests = [0; 32];
             while matches!(sender.read(&mut requests), Ok(count) if count > 0) {}
-            let focus = shared.focus.lock().expect("workspace request").take();
+            let focus = crate::events::lock_exchange(&shared.focus).take();
             if let Some(intent) = focus {
                 // Refresh through Hyprland's event stream after a successful
                 // command. The bar never highlights optimistically.

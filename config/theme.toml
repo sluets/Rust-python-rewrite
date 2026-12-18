@@ -37,6 +37,6 @@ animation_ms = 180
 # All outer frames. 0 runs left to right, 90 top to bottom.
 [border_gradient]
 enabled = true
-start = "$yellow"
-end = "$blue"
+start = "$orange"
+end = "$yellow"
 angle = 0

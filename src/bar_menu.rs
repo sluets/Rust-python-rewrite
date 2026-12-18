@@ -99,7 +99,12 @@ impl Anchor {
         } else {
             menu.x_offset
         };
-        self.placement_for(bar, menu.width, x_offset, menu.y_offset)
+        self.placement_for(
+            bar,
+            menu.scale.pixels(menu.width),
+            menu.scale.signed(x_offset),
+            menu.scale.signed(menu.y_offset),
+        )
     }
     pub fn placement_for(self, bar: &Bar, width: u32, x_offset: i32, y_offset: i32) -> Placement {
         let width = width.min(self.bar_width.max(1) as u32);
@@ -113,13 +118,14 @@ impl Anchor {
                 (center - width as f32 / 2.).round() as i32
             })
             + x_offset;
-        let left = bar.margin + position.clamp(0, room);
+        let margin = bar.scale.signed(bar.margin);
+        let left = margin + position.clamp(0, room);
         // A zero-exclusive-zone overlay already starts below reserved surfaces.
         let top = y_offset
             + if bar.reserve_space {
                 0
             } else {
-                bar.margin + self.bar_height
+                margin + self.bar_height
             };
         Placement { left, top, width }
     }
@@ -129,6 +135,32 @@ impl Anchor {
 mod tests {
     use super::*;
     use crate::{config::Config, layout::Rect, mock::MockProvider, ui::View};
+
+    #[test]
+    fn independently_scaled_bar_and_popup_use_logical_anchors() {
+        let mut c = Config::fixture();
+        c.bar.scale = toml::Value::Float(1.25).try_into().unwrap();
+        c.bar.margin = 8;
+        c.bar.reserve_space = false;
+        let menu = &mut c.views[6].0;
+        menu.scale = toml::Value::Float(1.5).try_into().unwrap();
+        menu.width = 300;
+        menu.y_offset = 6;
+        let mut scene = Scene::default();
+        scene.hits.push((Rect(300., 0., 40., 38.), Action::Volume));
+        scene.apply_scale(c.bar.scale);
+        let anchor = Anchor::read_sound(1, &scene, 1000, 48).unwrap();
+        assert_eq!(
+            anchor.placement(&c.bar, menu),
+            Placement {
+                left: 185,
+                top: 67,
+                width: 450
+            }
+        );
+        c.bar.reserve_space = true;
+        assert_eq!(anchor.placement(&c.bar, menu).top, 9);
+    }
 
     #[test]
     fn primary_click_opens_each_menu_and_secondary_keeps_quick_actions() {

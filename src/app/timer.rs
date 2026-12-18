@@ -1,4 +1,4 @@
-//! Session-local commands for the resident time tools.
+//! Session-local commands for the resident bar and time tools.
 use super::*;
 use std::{
     hash::{DefaultHasher, Hash, Hasher},
@@ -28,9 +28,18 @@ fn address() -> io::Result<SocketAddr> {
 }
 
 pub(super) fn request_open() -> io::Result<()> {
+    send_command(b"open")
+}
+
+pub(super) fn request_bar_toggle() -> io::Result<()> {
+    let output = crate::hyprland::focused_output()?;
+    send_command(format!("toggle-bar:{output}").as_bytes())
+}
+
+fn send_command(command: &[u8]) -> io::Result<()> {
     let socket = UnixDatagram::unbound()?;
     socket.set_nonblocking(true)?;
-    socket.send_to_addr(b"open", &address()?)?;
+    socket.send_to_addr(command, &address()?)?;
     Ok(())
 }
 
@@ -62,12 +71,27 @@ impl Control {
         self.socket.as_raw_fd()
     }
 
-    pub fn take_open(&self) -> bool {
+    pub fn take_commands(&self) -> (bool, Vec<String>) {
         let mut open = false;
-        let mut bytes = [0; 32];
+        let mut toggles = Vec::new();
+        let mut bytes = [0; 268];
         loop {
             match self.socket.recv(&mut bytes) {
-                Ok(count) => open |= &bytes[..count] == b"open",
+                Ok(count) => {
+                    let command = &bytes[..count];
+                    open |= command == b"open";
+                    if let Some(output) = command
+                        .strip_prefix(b"toggle-bar:")
+                        .and_then(|name| std::str::from_utf8(name).ok())
+                        .filter(|name| {
+                            !name.is_empty()
+                                && name.len() <= 256
+                                && !name.chars().any(char::is_control)
+                        })
+                    {
+                        toggles.push(output.to_owned());
+                    }
+                }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
                 Err(error) => {
@@ -76,7 +100,7 @@ impl Control {
                 }
             }
         }
-        open
+        (open, toggles)
     }
 
     pub fn failed_notice(&self, revision: u64) -> Option<Notice> {
@@ -137,13 +161,22 @@ fn resident_timer_requests_are_one_shot_and_socket_can_rebind() {
             .unwrap();
     let control = Control::bind(address.clone()).unwrap();
     let sender = UnixDatagram::unbound().unwrap();
-    assert!(!control.take_open());
+    assert_eq!(control.take_commands(), (false, vec![]));
     sender.send_to_addr(b"invalid", &address).unwrap();
-    assert!(!control.take_open());
+    assert_eq!(control.take_commands(), (false, vec![]));
     sender.send_to_addr(b"open", &address).unwrap();
     sender.send_to_addr(b"open", &address).unwrap();
-    assert!(control.take_open());
-    assert!(!control.take_open());
+    sender.send_to_addr(b"toggle-bar:DP-1", &address).unwrap();
+    sender
+        .send_to_addr(b"toggle-bar:HDMI-A-1", &address)
+        .unwrap();
+    sender.send_to_addr(b"toggle-bar:DP-1", &address).unwrap();
+    sender.send_to_addr(b"toggle-bar:", &address).unwrap();
+    assert_eq!(
+        control.take_commands(),
+        (true, vec!["DP-1".into(), "HDMI-A-1".into(), "DP-1".into()])
+    );
+    assert_eq!(control.take_commands(), (false, vec![]));
     drop(control);
     assert!(Control::bind(address).is_ok());
 }

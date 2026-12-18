@@ -47,7 +47,7 @@ impl Feed {
     pub fn take(&mut self) -> Option<ClientSnapshot> {
         let mut buffer = [0; 256];
         while matches!(self.signal.read(&mut buffer), Ok(n) if n > 0) {}
-        self.shared.latest.lock().expect("window snapshot").take()
+        crate::events::lock_exchange(&self.shared.latest).take()
     }
 }
 
@@ -113,7 +113,7 @@ fn stream(
         if deadline.is_some_and(|due| Instant::now() >= due) {
             match snapshot(path) {
                 Ok(windows) => {
-                    *shared.latest.lock().expect("window snapshot") = Some(windows);
+                    *crate::events::lock_exchange(&shared.latest) = Some(windows);
                     if let Err(error) = sender.write_all(&[1])
                         && error.kind() != io::ErrorKind::WouldBlock
                     {

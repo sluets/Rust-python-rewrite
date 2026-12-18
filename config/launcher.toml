@@ -1,3 +1,4 @@
+scale = 1.2 # proportional UI zoom (0.5–2.0)
 # Logical pixels. See README.md for placement and sizing.
 width = 460
 height = 400
@@ -25,7 +26,7 @@ icon_text_padding = 12 # logical pixels between icon and app name, 0–96
 # secondary = "$blue"
 # hover = "$aqua"
 # selected = "$orange"
-# border = 2
+ border = 0
 # radius = 10
 
 # Optional outer frame overrides. Omitted fields inherit theme.toml.

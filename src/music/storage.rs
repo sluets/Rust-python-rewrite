@@ -16,6 +16,8 @@ pub(super) struct Session {
     pub selected: Option<String>,
     pub shuffle: bool,
     pub queue_cursor: Option<usize>,
+    pub position_us: u64,
+    pub volume_percent: Option<u16>,
 }
 #[derive(Deserialize)]
 struct Row {
@@ -28,12 +30,20 @@ struct Selection {
     path: String,
 }
 #[derive(Deserialize)]
+struct Resume {
+    position: u64,
+}
+#[derive(Deserialize)]
+struct SavedVolume {
+    percent: u16,
+}
+#[derive(Deserialize)]
 struct Playback {
     shuffle: u8,
     cursor: Option<usize>,
 }
 
-const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS music_lists(id INTEGER PRIMARY KEY, name TEXT NOT NULL); CREATE TABLE IF NOT EXISTS music_tracks(list_id INTEGER NOT NULL, position INTEGER NOT NULL, path TEXT NOT NULL, PRIMARY KEY(list_id, position)); CREATE TABLE IF NOT EXISTS music_selection(path TEXT NOT NULL); CREATE TABLE IF NOT EXISTS music_playback(shuffle INTEGER NOT NULL, cursor INTEGER);";
+const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS music_lists(id INTEGER PRIMARY KEY, name TEXT NOT NULL); CREATE TABLE IF NOT EXISTS music_tracks(list_id INTEGER NOT NULL, position INTEGER NOT NULL, path TEXT NOT NULL, PRIMARY KEY(list_id, position)); CREATE TABLE IF NOT EXISTS music_selection(path TEXT NOT NULL); CREATE TABLE IF NOT EXISTS music_playback(shuffle INTEGER NOT NULL, cursor INTEGER); CREATE TABLE IF NOT EXISTS music_resume(position INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS music_volume(percent INTEGER NOT NULL);";
 
 pub(super) fn load(path: &Path) -> io::Result<Session> {
     match fs::metadata(path) {
@@ -92,6 +102,33 @@ pub(super) fn load(path: &Path) -> io::Result<Session> {
             }
         }
     }
+    if !sqlite(
+        path,
+        true,
+        "SELECT name FROM sqlite_schema WHERE type='table' AND name='music_resume';",
+    )?
+    .is_empty()
+    {
+        let bytes = sqlite(path, true, "SELECT position FROM music_resume LIMIT 1;")?;
+        if !bytes.is_empty() {
+            let rows: Vec<Resume> = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
+            state.position_us = rows.first().map_or(0, |row| row.position);
+        }
+    }
+    if !sqlite(
+        path,
+        true,
+        "SELECT name FROM sqlite_schema WHERE type='table' AND name='music_volume';",
+    )?
+    .is_empty()
+    {
+        let bytes = sqlite(path, true, "SELECT percent FROM music_volume LIMIT 1;")?;
+        if !bytes.is_empty() {
+            let rows: Vec<SavedVolume> =
+                serde_json::from_slice(&bytes).map_err(io::Error::other)?;
+            state.volume_percent = rows.first().map(|row| row.percent.min(200));
+        }
+    }
     Ok(state)
 }
 
@@ -107,7 +144,7 @@ pub(super) fn save(path: &Path, state: &Session) -> io::Result<()> {
         Err(error) => return Err(error),
     }
     let mut sql = format!(
-        "PRAGMA temp_store=MEMORY; PRAGMA journal_mode=PERSIST; BEGIN IMMEDIATE; {SCHEMA} DELETE FROM music_tracks; DELETE FROM music_lists; DELETE FROM music_selection; DELETE FROM music_playback;"
+        "PRAGMA temp_store=MEMORY; PRAGMA journal_mode=PERSIST; BEGIN IMMEDIATE; {SCHEMA} DELETE FROM music_tracks; DELETE FROM music_lists; DELETE FROM music_selection; DELETE FROM music_playback; DELETE FROM music_resume; DELETE FROM music_volume;"
     );
     let lists = std::iter::once((0, "Queue", &state.queue)).chain(
         state
@@ -131,9 +168,16 @@ pub(super) fn save(path: &Path, state: &Session) -> io::Result<()> {
             .unwrap();
         }
     }
+    append_playback(&mut sql, state);
+    sql.push_str("COMMIT;");
+    sqlite(path, false, &sql)?;
+    Ok(())
+}
+
+fn append_playback(sql: &mut String, state: &Session) {
     if let Some(path) = &state.selected {
         write!(
-            &mut sql,
+            sql,
             "INSERT INTO music_selection VALUES({});",
             sql_text(path)
         )
@@ -144,13 +188,41 @@ pub(super) fn save(path: &Path, state: &Session) -> io::Result<()> {
         .filter(|index| *index < state.queue.len())
         .map_or_else(|| "NULL".into(), |index| index.to_string());
     write!(
-        &mut sql,
+        sql,
         "INSERT INTO music_playback VALUES({},{});",
         u8::from(state.shuffle),
         cursor
     )
     .unwrap();
+    write!(
+        sql,
+        "INSERT INTO music_resume VALUES({});",
+        state.position_us.min(i64::MAX as u64)
+    )
+    .unwrap();
+    if let Some(volume) = state.volume_percent {
+        write!(sql, "INSERT INTO music_volume VALUES({});", volume.min(200)).unwrap();
+    }
+}
+
+pub(super) fn save_playback(path: &Path, state: &Session) -> io::Result<()> {
+    if !path.is_file() {
+        return save(path, state);
+    }
+    let mut sql = format!(
+        "PRAGMA temp_store=MEMORY; PRAGMA journal_mode=PERSIST; BEGIN IMMEDIATE; {SCHEMA} DELETE FROM music_selection; DELETE FROM music_playback; DELETE FROM music_resume; DELETE FROM music_volume;"
+    );
+    append_playback(&mut sql, state);
     sql.push_str("COMMIT;");
+    sqlite(path, false, &sql)?;
+    Ok(())
+}
+
+pub(super) fn save_resume(path: &Path, position: u64) -> io::Result<()> {
+    let sql = format!(
+        "PRAGMA temp_store=MEMORY; PRAGMA journal_mode=PERSIST; BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS music_resume(position INTEGER NOT NULL); DELETE FROM music_resume; INSERT INTO music_resume VALUES({}); COMMIT;",
+        position.min(i64::MAX as u64)
+    );
     sqlite(path, false, &sql)?;
     Ok(())
 }

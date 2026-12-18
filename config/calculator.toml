@@ -1,3 +1,4 @@
+scale = 1.0 # proportional UI zoom (0.5–2.0)
 width = 360
 height = 452
 position = "window"

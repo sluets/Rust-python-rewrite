@@ -10,7 +10,7 @@ mod wayland;
 pub(crate) use runtime::run;
 
 use crate::Id;
-use crate::config::{Bar, Config, FILES, Layout, Position};
+use crate::config::{Bar, Config, FILES, Layout, Position, Scale};
 use crate::input::Key;
 use crate::mock::MockProvider;
 use crate::state::Action;
@@ -64,6 +64,7 @@ struct Surface {
     height: i32,
     requested_tray_height: Option<u32>,
     scale: f32,
+    ui_scale: Scale,
     managed: bool,
     ready: bool,
     frames: pacing::Frames,
@@ -117,7 +118,7 @@ fn overlay_geometry(
     if let Some(p) = placement {
         surface.set_anchor(layer::Anchor::Top | layer::Anchor::Left);
         surface.set_margin(p.top, 0, 0, p.left);
-        surface.set_size(p.width, l.height);
+        surface.set_size(p.width, l.scale.pixels(l.height));
         surface.set_exclusive_zone(0);
         return;
     }
@@ -132,18 +133,20 @@ fn overlay_geometry(
     let m = l.margin as i32;
     surface.set_anchor(anchor);
     surface.set_margin(
-        m + l.y_offset,
-        m - l.x_offset,
-        m - l.y_offset,
-        m + l.x_offset,
+        l.scale.signed(m + l.y_offset),
+        l.scale.signed(m - l.x_offset),
+        l.scale.signed(m - l.y_offset),
+        l.scale.signed(m + l.x_offset),
     );
-    surface.set_size(l.width, l.height);
+    surface.set_size(l.scale.pixels(l.width), l.scale.pixels(l.height));
     surface.set_exclusive_zone(0);
 }
 fn geometry(b: &layer::ZwlrLayerSurfaceV1, c: &Bar) {
-    b.set_exclusive_zone(if c.reserve_space { c.height as i32 } else { 0 });
-    b.set_size(0, c.height);
-    b.set_margin(c.margin, c.margin, 0, c.margin);
+    let height = c.scale.pixels(c.height);
+    let margin = c.scale.signed(c.margin);
+    b.set_exclusive_zone(if c.reserve_space { height as i32 } else { 0 });
+    b.set_size(0, height);
+    b.set_margin(margin, margin, 0, margin);
 }
 #[derive(Default)]
 struct Globals {
@@ -189,10 +192,12 @@ struct App {
     keyboard: keyboard::Keyboard,
     editor: Option<editor::ThemeEditor>,
     music_player: Option<crate::music::Player>,
+    resize_requests: crate::hyprland::windows::ResizeQueue,
     standalone: Option<usize>,
     suppress_hover: [bool; 2],
     wheel: f64,
     bars: bool,
+    hidden_bars: HashSet<Id>,
     debug: diagnostics::DebugOptions,
     frame_token: u64,
     trace: bool,
@@ -215,19 +220,19 @@ fn surface_kind(id: Id) -> SurfaceKind {
         _ => SurfaceKind::Bar,
     }
 }
-fn set_identity(
-    top: &xdg_toplevel::XdgToplevel,
+fn window_identity(
     l: &Layout,
     i: usize,
     title: &str,
     launcher_source: crate::state::LauncherSource,
     live_wallpaper: bool,
-) {
+) -> (String, String) {
     use crate::state::LauncherSource;
     if i == 1 && live_wallpaper {
-        top.set_app_id(crate::wallpaper::APP_ID.into());
-        top.set_title("Shell Lab • Wallpapers".into());
-        return;
+        return (
+            crate::wallpaper::APP_ID.into(),
+            "Shell Lab • Wallpapers".into(),
+        );
     }
     if i == 0 {
         let identity = match launcher_source {
@@ -236,21 +241,29 @@ fn set_identity(
             LauncherSource::Demo => None,
         };
         if let Some((app_id, title)) = identity {
-            top.set_app_id(app_id.into());
-            top.set_title(format!("Shell Lab • {title}"));
-            return;
+            return (app_id.into(), format!("Shell Lab • {title}"));
         }
     }
-    top.set_app_id(
+    (
         l.app_id
             .clone()
             .unwrap_or_else(|| format!("hyprshell.{}", FILES[i])),
-    );
-    top.set_title(
         l.window_title
             .clone()
             .unwrap_or_else(|| format!("Shell Lab • {title}")),
-    );
+    )
+}
+fn set_identity(
+    top: &xdg_toplevel::XdgToplevel,
+    l: &Layout,
+    i: usize,
+    title: &str,
+    launcher_source: crate::state::LauncherSource,
+    live_wallpaper: bool,
+) {
+    let (app_id, title) = window_identity(l, i, title, launcher_source, live_wallpaper);
+    top.set_app_id(app_id);
+    top.set_title(title);
 }
 // xdg-shell sends native-endian u32 states. Leave maximized, fullscreen,
 // interactive resize and tiled dimensions under compositor control.

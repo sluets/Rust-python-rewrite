@@ -126,6 +126,8 @@ api! {
     variant_inner: "g_variant_get_variant" => unsafe extern "C" fn(Handle) -> Handle,
     new_string: "g_variant_new_string" => unsafe extern "C" fn(Str) -> Handle,
     new_object_path: "g_variant_new_object_path" => unsafe extern "C" fn(Str) -> Handle,
+    new_double: "g_variant_new_double" => unsafe extern "C" fn(f64) -> Handle,
+    new_variant: "g_variant_new_variant" => unsafe extern "C" fn(Handle) -> Handle,
     new_i64: "g_variant_new_int64" => unsafe extern "C" fn(i64) -> Handle,
     new_tuple: "g_variant_new_tuple" => unsafe extern "C" fn(*const Handle, usize) -> Handle,
     variant_child: "g_variant_get_child_value" => unsafe extern "C" fn(Handle, usize) -> Handle,
@@ -380,6 +382,15 @@ impl Proxy {
             position: None,
             rate_milli,
             can_seek: control && flag(c"CanSeek"),
+            volume_percent: control
+                .then(|| {
+                    self.property(c"Volume")
+                        .and_then(|v| v.double())
+                        .filter(|v| v.is_finite() && *v >= 0.)
+                        .map(|v| (v * 100.).round().min(200.) as u16)
+                })
+                .flatten(),
+            can_quit: false,
         })
     }
 }
@@ -430,9 +441,8 @@ unsafe extern "C" fn seeked(
         return;
     };
     let signals = unsafe { &*data.cast::<SeekSignals>() };
-    if let Ok(mut pending) = signals.lock()
-        && (pending.contains_key(&owner) || pending.len() < 16)
-    {
+    let mut pending = crate::events::lock_exchange(signals);
+    if pending.contains_key(&owner) || pending.len() < 16 {
         pending.insert(
             owner,
             Position {
@@ -618,21 +628,40 @@ impl Players {
     pub(super) fn reading(&self, previous: &Reading, refresh_position: bool) -> Reading {
         let readings: Vec<_> = self
             .proxies
-            .values()
-            .filter_map(Proxy::reading)
-            .filter(|reading| !reading.stopped)
+            .iter()
+            .filter_map(|(name, proxy)| {
+                proxy.reading().map(|mut reading| {
+                    reading.can_quit = name == "org.mpris.MediaPlayer2.ShellLab";
+                    (name, reading)
+                })
+            })
+            .filter(|(_, reading)| !reading.stopped)
             .collect();
         // Keep the displayed player if it is still playing, and when all
         // players are paused. A newly playing player takes precedence.
         let mut selected = readings
             .iter()
-            .find(|r| r.playing && r.owner == previous.owner)
-            .or_else(|| readings.iter().find(|r| r.playing))
-            .or_else(|| readings.iter().find(|r| r.owner == previous.owner))
+            .find(|(name, r)| {
+                r.playing
+                    && name
+                        .strip_prefix("org.mpris.MediaPlayer2.")
+                        .is_some_and(|app| {
+                            app.split('.')
+                                .next()
+                                .is_some_and(|name| name.eq_ignore_ascii_case("spotify"))
+                        })
+            })
+            .or_else(|| {
+                readings
+                    .iter()
+                    .find(|(_, r)| r.playing && r.owner == previous.owner)
+            })
+            .or_else(|| readings.iter().find(|(_, r)| r.playing))
+            .or_else(|| readings.iter().find(|(_, r)| r.owner == previous.owner))
             .or_else(|| readings.first())
-            .cloned()
+            .map(|(_, reading)| reading.clone())
             .unwrap_or_default();
-        let mut seeks = self.seeks.lock().expect("MPRIS seeks");
+        let mut seeks = crate::events::lock_exchange(&self.seeks);
         let seek = seeks.remove(&selected.owner);
         seeks.clear();
         drop(seeks);
@@ -680,6 +709,53 @@ impl Players {
         let Ok(owner) = CString::new(reading.owner.as_str()) else {
             return false;
         };
+        if let Action::MediaVolume(percent) = action {
+            if !self
+                .proxies
+                .values()
+                .filter_map(Proxy::reading)
+                .any(|current| current.owner == reading.owner && current.volume_percent.is_some())
+            {
+                return false;
+            }
+            let parameters = unsafe {
+                let api = api().unwrap();
+                let children = [
+                    (api.new_string)(PLAYER.as_ptr()),
+                    (api.new_string)(c"Volume".as_ptr()),
+                    (api.new_variant)((api.new_double)(f64::from(percent.min(100)) / 100.)),
+                ];
+                (api.new_tuple)(children.as_ptr(), children.len())
+            };
+            if self
+                .call_with(
+                    &owner,
+                    PLAYER_PATH,
+                    c"org.freedesktop.DBus.Properties",
+                    c"Set",
+                    parameters,
+                )
+                .is_none()
+            {
+                eprintln!("MPRIS volume control failed");
+            }
+            return false;
+        }
+        if action == Action::MediaQuit {
+            if reading.can_quit
+                && self
+                    .proxies
+                    .get("org.mpris.MediaPlayer2.ShellLab")
+                    .and_then(Proxy::reading)
+                    .is_some_and(|current| current.owner == reading.owner)
+                && self
+                    .call(&owner, PLAYER_PATH, c"org.mpris.MediaPlayer2", c"Quit")
+                    .is_none()
+            {
+                eprintln!("MPRIS quit failed");
+            }
+            return false;
+        }
         if let Action::Seek(value) = action {
             // A queued drag or key action must still refer to the current track.
             let Some(current) = self

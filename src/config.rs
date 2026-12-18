@@ -4,6 +4,38 @@ use palette::Palette;
 use serde::Deserialize;
 use std::fs;
 pub type Color = [f32; 4];
+/// User interface zoom, independent of Wayland's output/buffer scale.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Scale(f32);
+impl Default for Scale {
+    fn default() -> Self {
+        Self(1.)
+    }
+}
+impl Scale {
+    pub fn factor(self) -> f32 {
+        self.0
+    }
+    pub fn pixels(self, value: u32) -> u32 {
+        (value as f32 * self.0).round() as u32
+    }
+    pub fn signed(self, value: i32) -> i32 {
+        (value as f32 * self.0).round() as i32
+    }
+    pub fn base(self, value: f32) -> f32 {
+        value / self.0
+    }
+}
+impl<'de> Deserialize<'de> for Scale {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let factor = f32::deserialize(d)?;
+        if !(0.5..=2.0).contains(&factor) {
+            return Err(serde::de::Error::custom("scale must be 0.5 to 2.0"));
+        }
+        Ok(Self(factor))
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Theme {
@@ -80,6 +112,8 @@ pub enum Module {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Bar {
+    #[serde(default)]
+    pub scale: Scale,
     pub namespace: Option<String>,
     pub modules: Vec<Module>,
     pub height: u32,
@@ -224,6 +258,10 @@ pub struct Icons {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Layout {
+    #[serde(default)]
+    pub scale: Scale,
+    pub music_scale: Option<Scale>,
+    pub editor_scale: Option<Scale>,
     pub app_id: Option<String>,
     pub window_title: Option<String>,
     pub namespace: Option<String>,
@@ -273,9 +311,15 @@ fn identifier(value: &Option<String>) -> bool {
 }
 impl Layout {
     pub fn dimensions(&self) -> (i32, i32) {
-        (self.width as i32, self.height as i32)
+        (
+            self.scale.pixels(self.width) as i32,
+            self.scale.pixels(self.height) as i32,
+        )
     }
     fn validate(&self, i: usize) -> Result<(), String> {
+        if i != 10 && (self.music_scale.is_some() || self.editor_scale.is_some()) {
+            return Err("music_scale and editor_scale belong to playground.toml".into());
+        }
         if self.position == Position::Bar && !(4..=6).contains(&i) {
             return Err("position = bar requires clock, media or tray".into());
         }
@@ -544,4 +588,43 @@ fn window_identity_validation() {
     let config = Config::fixture();
     assert_eq!(config.views.len(), 11);
     assert_eq!(config.views[4].0.app_id.as_deref(), Some("hyprshell.clock"));
+}
+
+#[test]
+fn independent_app_scale_settings_validate_and_preserve_base_geometry() {
+    let load = |factor: &str| {
+        Config::load(|name| {
+            let source = fs::read_to_string(format!("tests/defaults/{name}.toml"))
+                .map_err(|e| e.to_string())?;
+            Ok(match name {
+                "bar" => format!("scale = 1.25\n{source}"),
+                "wallpaper" => format!("scale = {factor}\n{source}"),
+                "playground" => {
+                    format!("scale = 1.1\nmusic_scale = 1.4\neditor_scale = 0.8\n{source}")
+                }
+                _ => source,
+            })
+        })
+    };
+    let base = Config::fixture();
+    let scaled = load("1.5").unwrap();
+    assert_eq!(
+        scaled.bar.scale.pixels(scaled.bar.height),
+        (base.bar.height as f32 * 1.25).round() as u32
+    );
+    assert_eq!(scaled.bar.height, base.bar.height);
+    assert_eq!(
+        scaled.views[1].0.dimensions(),
+        (
+            (base.views[1].0.width as f32 * 1.5).round() as i32,
+            (base.views[1].0.height as f32 * 1.5).round() as i32,
+        )
+    );
+    assert_eq!(scaled.views[1].0.item_width, base.views[1].0.item_width);
+    assert_eq!(scaled.views[0].0.scale, Scale::default());
+    assert_eq!(scaled.views[10].0.music_scale, Some(Scale(1.4)));
+    assert_eq!(scaled.views[10].0.editor_scale, Some(Scale(0.8)));
+    for invalid in ["0", "-1", "2.1", "nan", "inf", "'large'"] {
+        assert!(load(invalid).is_err(), "accepted {invalid}");
+    }
 }

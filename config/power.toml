@@ -1,3 +1,4 @@
+scale = 1.0 # proportional UI zoom (0.5–2.0)
 # Logical pixels. See README.md for placement and sizing.
 width = 540
 height = 296

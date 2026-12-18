@@ -160,7 +160,7 @@ impl Feed {
                 Err(_) => break,
             }
         }
-        self.shared.latest.lock().expect("music import").take()
+        crate::events::lock_exchange(&self.shared.latest).take()
     }
 }
 impl Drop for Feed {
@@ -173,7 +173,7 @@ impl Drop for Feed {
     }
 }
 fn publish(shared: &Shared, mut wake: &UnixStream, update: Update) {
-    let mut latest = shared.latest.lock().expect("music import");
+    let mut latest = crate::events::lock_exchange(&shared.latest);
     if let (Some(Update::Progress { done: previous, .. }), Update::Progress { done, .. }) =
         (&*latest, &update)
         && previous > done

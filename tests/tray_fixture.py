@@ -259,8 +259,8 @@ def exercise(address, external, command):
                 watcher_connection.close()
 
 
-def live_exercise(address, directory, check_tooltip=False):
-    """Render registered tray icons on an isolated non-reserving Intel bar."""
+def live_exercise(address, directory, check_tooltip=False, check_toggle=False):
+    """Render registered tray icons on an isolated non-reserving bar."""
     root = Path(__file__).resolve().parent.parent
     working = Path(directory).resolve() / "live"
     working.mkdir()
@@ -318,6 +318,39 @@ def live_exercise(address, directory, check_tooltip=False):
                 assert time.monotonic() < deadline, layers
                 time.sleep(.05)
             print("Live isolated tray bar", matching[0].strip(), flush=True)
+            if check_toggle:
+                def bars():
+                    monitors = json.loads(subprocess.check_output(["hyprctl", "-j", "layers"], text=True))
+                    return {name: entry["address"] for name, monitor in monitors.items()
+                            for entries in monitor["levels"].values() for entry in entries
+                            if entry["namespace"] == namespace and entry["pid"] == process.pid}
+
+                monitors = json.loads(subprocess.check_output(["hyprctl", "-j", "monitors"], text=True))
+                focused = next(monitor["name"] for monitor in monitors if monitor["focused"])
+                expected = {monitor["name"] for monitor in monitors}
+                deadline = time.monotonic() + 3
+                before = bars()
+                while set(before) != expected:
+                    assert time.monotonic() < deadline, before
+                    time.sleep(.05)
+                    before = bars()
+                subprocess.run([str(binary), "--toggle-bar"], cwd=working, env=env, check=True)
+                read_until(f"Bar hidden on {focused}")
+                deadline = time.monotonic() + 3
+                other = {name: layer for name, layer in before.items() if name != focused}
+                while bars() != other:
+                    assert time.monotonic() < deadline, bars()
+                    time.sleep(.05)
+                subprocess.run([str(binary), "--toggle-bar"], cwd=working, env=env, check=True)
+                read_until(f"Bar restored on {focused}")
+                read_until("frame bar")
+                deadline = time.monotonic() + 3
+                while set(bars()) != expected:
+                    assert time.monotonic() < deadline, bars()
+                    time.sleep(.05)
+                assert all(bars()[name] == layer for name, layer in other.items())
+                assert process.poll() is None
+                print(f"Bar toggle verified on {focused}; {len(other)} other bar(s) retained", flush=True)
             if check_tooltip:
                 def layer_by_name(name):
                     monitors = json.loads(subprocess.check_output(["hyprctl", "-j", "layers"], text=True))
@@ -396,8 +429,9 @@ if __name__ == "__main__":
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) as daemon:
             try:
                 assert daemon.stdout.readline().decode().split(",")[0].strip() == address
-                if sys.argv[1:] in (["--live"], ["--live-tooltip"]):
-                    live_exercise(address, directory, check_tooltip=sys.argv[1:] == ["--live-tooltip"])
+                if sys.argv[1:] in (["--live"], ["--live-tooltip"], ["--live-toggle"]):
+                    live_exercise(address, directory, check_tooltip=sys.argv[1:] == ["--live-tooltip"],
+                                  check_toggle=sys.argv[1:] == ["--live-toggle"])
                 else:
                     exercise(address, external, command)
             finally:

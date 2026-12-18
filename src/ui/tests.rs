@@ -566,7 +566,7 @@ fn live_title_animation_is_shared_and_panel_receives_new_track_immediately() {
     assert!(model.snapshot().deadline().is_some());
     reading.playing = false;
     assert!(model.update_media(reading, 0, true));
-    render_bars(&model, "Paused");
+    render_bars(&model, "Another song");
     assert!(model.snapshot().deadline().is_none());
     assert!(model.update_media(crate::media::Reading::default(), 0, true));
     for width in [1440., 2560.] {
@@ -1301,7 +1301,12 @@ fn live_media_font_is_used_for_measurement_ellipsis_and_paint() {
     let measure = |text: &str, size: f32, font: &str, _: bool| {
         if text != "[" && text != "]" {
             assert_eq!(font, "Noto Sans Mono");
-            assert_eq!(size, 18.);
+            let expected = if matches!(text, "▶" | "Ⅱ") {
+                18. * 0.78
+            } else {
+                18.
+            };
+            assert_eq!(size, expected);
         }
         text.chars().count() as f32 * size * 0.6
     };
@@ -1404,10 +1409,7 @@ fn sound_popup_survives_tray_refresh() {
 fn live_wallpaper_output_targets_and_pending_state() {
     let config = Config::fixture();
     let mut model = MockProvider::default();
-    model.set_wallpapers(
-        vec!["assets/wallpapers/00.webp".into()],
-        "1 wallpaper".into(),
-    );
+    model.set_wallpapers(vec!["assets/wallpapers/00.webp".into()], String::new());
     let state = model.wallpaper_state().unwrap();
     state.outputs = vec!["DP-1".into(), "DP-2".into()];
     let scene = |model: &MockProvider| {
@@ -1420,6 +1422,11 @@ fn live_wallpaper_output_targets_and_pending_state() {
         .preview(1, 820., 384.)
     };
     let available = scene(&model);
+    assert!(!available.paint.iter().any(|paint| matches!(paint, Paint::Label(_, text, _, _) if text.is_empty() || text.contains("wallpaper"))));
+    model.wallpaper_state().unwrap().status = "Cannot apply wallpaper".into();
+    assert!(scene(&model).paint.iter().any(
+        |paint| matches!(paint, Paint::Label(_, text, _, _) if text == "Cannot apply wallpaper")
+    ));
     for action in [
         Action::WallpaperOutput(0),
         Action::WallpaperOutput(1),
@@ -1428,7 +1435,10 @@ fn live_wallpaper_output_targets_and_pending_state() {
     ] {
         assert!(available.hits.iter().any(|(_, target)| *target == action));
     }
-    model.wallpaper_state().unwrap().pending = true;
+    let state = model.wallpaper_state().unwrap();
+    state.status.clear();
+    state.pending = true;
+    assert!(!scene(&model).paint.iter().any(|paint| matches!(paint, Paint::Label(_, text, _, _) if text.is_empty() || text.contains("wallpaper"))));
     assert!(
         !scene(&model)
             .hits

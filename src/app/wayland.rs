@@ -66,6 +66,7 @@ handler!(wl_registry, WlRegistry, (), |a, r, e, _id, q| {
                 g.output_names.remove(&name);
                 a.surfaces.remove(&name);
                 g.closed.remove(&name);
+                a.hidden_bars.remove(&name);
                 if a.focus == Some(name) {
                     a.focus = None
                 }
@@ -205,14 +206,14 @@ handler!(layer, ZwlrLayerSurfaceV1, Id, |a, o, e, id, _q| {
             }
             if *id >= PREVIEW {
                 s.width = if width == 0 {
-                    a.config.views[(*id - PREVIEW) as usize].0.width as i32
+                    a.config.views[(*id - PREVIEW) as usize].0.dimensions().0
                 } else {
                     width as i32
                 };
                 s.height = if height == 0 {
-                    s.requested_tray_height
-                        .unwrap_or(a.config.views[(*id - PREVIEW) as usize].0.height)
-                        as i32
+                    s.requested_tray_height.unwrap_or_else(|| {
+                        a.config.views[(*id - PREVIEW) as usize].0.dimensions().1 as u32
+                    }) as i32
                 } else {
                     height as i32
                 };
@@ -222,7 +223,7 @@ handler!(layer, ZwlrLayerSurfaceV1, Id, |a, o, e, id, _q| {
             }
             s.width = if width == 0 { 1024 } else { width as i32 };
             s.height = if height == 0 {
-                a.config.bar.height as i32
+                a.config.bar.scale.pixels(a.config.bar.height) as i32
             } else {
                 height as i32
             };
@@ -415,9 +416,9 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
                 if let Some(player) = &mut a.music_player {
                     player.right_click(
                         action,
-                        a.pointer_xy.0,
-                        a.pointer_xy.1,
-                        surface.height as f32,
+                        surface.ui_scale.base(a.pointer_xy.0),
+                        surface.ui_scale.base(a.pointer_xy.1),
+                        surface.ui_scale.base(surface.height as f32),
                     );
                 }
                 surface.pressed = None;
@@ -488,9 +489,9 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
                         && s.scene.hit(a.pointer_xy.0, a.pointer_xy.1)
                             == Some(Action::Music(crate::music::Action::Scrollbar))
                         && player.start_scrollbar_drag(
-                            a.pointer_xy.1,
-                            s.width as f32,
-                            s.height as f32,
+                            s.ui_scale.base(a.pointer_xy.1),
+                            s.ui_scale.base(s.width as f32),
+                            s.ui_scale.base(s.height as f32),
                         )
                     {
                         s.pressed = None;
@@ -512,8 +513,19 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
                         a.suppress_hover[(id - PREVIEW) as usize] = false;
                     }
                     a.model.point_at(s.hover);
-                    s.pressed = s.hover
+                    s.pressed = s.hover;
+                    if let Some(
+                        action @ (Action::MediaVolume(_)
+                        | Action::Music(crate::music::Action::Volume(_))),
+                    ) = s.pressed
+                    {
+                        a.dispatch(action);
+                    }
                 } else if let Some(action) = s.pressed.take()
+                    && !matches!(
+                        action,
+                        Action::MediaVolume(_) | Action::Music(crate::music::Action::Volume(_))
+                    )
                     && Some(action) == s.scene.hit(a.pointer_xy.0, a.pointer_xy.1)
                 {
                     if matches!(s.role, Role::Bar(_)) {

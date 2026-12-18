@@ -145,7 +145,7 @@ impl Feed {
                 }
             }
         }
-        self.shared.latest.lock().expect("audio snapshot").take()
+        crate::events::lock_exchange(&self.shared.latest).take()
     }
     pub fn request(&self, intent: Intent) {
         if self.requests.try_send(intent).is_ok() {
@@ -163,11 +163,68 @@ impl Drop for Feed {
     }
 }
 fn publish(shared: &Shared, wake: &mut UnixStream, snapshot: Snapshot) {
-    *shared.latest.lock().expect("audio snapshot") = Some(snapshot);
+    *crate::events::lock_exchange(&shared.latest) = Some(snapshot);
     loop {
         match wake.write(&[1]) {
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             _ => break,
+        }
+    }
+}
+
+/// The music worker owns the desired gain and receives confirmed changes
+/// from its own PulseAudio stream, including changes made in pavucontrol.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct StreamTarget {
+    pub pid: u32,
+    pub generation: u64,
+    pub revision: u64,
+    pub percent: u16,
+}
+struct StreamShared {
+    target: Mutex<Option<StreamTarget>>,
+    stopped: AtomicBool,
+}
+pub(crate) struct StreamVolume {
+    shared: Arc<StreamShared>,
+    mainloop: Arc<pulse::Mainloop>,
+    worker: Option<std::thread::JoinHandle<()>>,
+}
+impl StreamVolume {
+    pub fn start(report: impl Fn(StreamTarget, u16) + Send + 'static) -> io::Result<Self> {
+        let shared = Arc::new(StreamShared {
+            target: Mutex::new(None),
+            stopped: AtomicBool::new(false),
+        });
+        let mainloop = Arc::new(pulse::Mainloop::new()?);
+        let worker = {
+            let shared = shared.clone();
+            let mainloop = mainloop.clone();
+            std::thread::Builder::new()
+                .name("music-volume".into())
+                .spawn(move || pulse::serve_stream(mainloop, &shared, report))?
+        };
+        Ok(Self {
+            shared,
+            mainloop,
+            worker: Some(worker),
+        })
+    }
+    pub fn target(&self, target: Option<StreamTarget>) {
+        *crate::events::lock_exchange(&self.shared.target) = target;
+        self.mainloop.wake();
+        if let Some(worker) = &self.worker {
+            worker.thread().unpark();
+        }
+    }
+}
+impl Drop for StreamVolume {
+    fn drop(&mut self) {
+        self.shared.stopped.store(true, Ordering::Release);
+        self.mainloop.wake();
+        if let Some(worker) = self.worker.take() {
+            worker.thread().unpark();
+            let _ = worker.join();
         }
     }
 }

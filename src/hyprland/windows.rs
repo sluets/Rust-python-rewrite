@@ -417,6 +417,101 @@ pub fn focus_application(desktop_id: &str, startup_class: Option<&str>) -> io::R
     Ok(true)
 }
 
+/// Config reloads request size changes asynchronously. Coalesce repeated
+/// edits by window class and keep compositor requests in order.
+#[derive(Default)]
+pub(crate) struct ResizeQueue {
+    shared: std::sync::Arc<std::sync::Mutex<ResizeState>>,
+}
+#[derive(Default)]
+struct ResizeState {
+    running: bool,
+    pending: HashMap<String, (i32, i32)>,
+}
+impl ResizeQueue {
+    pub fn request(&self, windows: Vec<(String, (i32, i32))>) {
+        if windows.is_empty() {
+            return;
+        }
+        let mut state = crate::events::lock_exchange(&self.shared);
+        state.pending.extend(windows);
+        if state.running {
+            return;
+        }
+        state.running = true;
+        let shared = self.shared.clone();
+        if let Err(error) = std::thread::Builder::new()
+            .name("window-scale".into())
+            .spawn(move || {
+                loop {
+                    let requests = {
+                        let mut state = crate::events::lock_exchange(&shared);
+                        if state.pending.is_empty() {
+                            state.running = false;
+                            break;
+                        }
+                        std::mem::take(&mut state.pending)
+                    };
+                    if let Err(error) = resize_own_windows(requests) {
+                        eprintln!("Window scale resize: {error}");
+                    }
+                }
+            })
+        {
+            state.running = false;
+            eprintln!("Window scale worker unavailable: {error}");
+        }
+    }
+}
+
+fn resize_own_windows(requests: HashMap<String, (i32, i32)>) -> io::Result<()> {
+    let Ok(socket) = command_socket() else {
+        return Ok(());
+    };
+    #[derive(Deserialize)]
+    struct ResizeClient {
+        address: String,
+        pid: i64,
+        class: String,
+        mapped: bool,
+        hidden: bool,
+        floating: bool,
+        fullscreen: i32,
+    }
+    let clients: Vec<ResizeClient> = serde_json::from_str(&snapshot_at(&socket, Query::Clients)?)?;
+    let pid = i64::from(std::process::id());
+    for client in clients {
+        if !client.mapped
+            || client.hidden
+            || !client.floating
+            || client.fullscreen != 0
+            || client.pid != pid
+        {
+            continue;
+        }
+        let Some(&(width, height)) = requests.get(&client.class) else {
+            continue;
+        };
+        let Some(address) = client
+            .address
+            .strip_prefix("0x")
+            .and_then(|value| u64::from_str_radix(value, 16).ok())
+            .filter(|value| *value != 0)
+        else {
+            continue;
+        };
+        if let Err(error) = dispatch(
+            &socket,
+            &format!(
+                "/dispatch hl.dsp.window.resize({{ x = {width}, y = {height}, relative = false, window = \"address:0x{address:x}\" }})"
+            ),
+        ) {
+            eprintln!("Could not resize {}: {error}", client.class);
+        }
+    }
+    Ok(())
+}
+
 /// Focus the resident shell's own window without matching another process
 /// that happens to use the same application ID.
 pub fn focus_own_window(app_id: &str) -> io::Result<()> {

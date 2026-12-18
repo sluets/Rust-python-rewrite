@@ -102,6 +102,40 @@ pub fn snapshot(query: Query) -> io::Result<String> {
     snapshot_at(&command_socket()?, query)
 }
 
+/// Resolve the focused display once, when the user requests a bar toggle.
+pub fn focused_output() -> io::Result<String> {
+    focused_output_from(&snapshot(Query::Monitors)?)
+}
+
+fn focused_output_from(monitors: &str) -> io::Result<String> {
+    #[derive(serde::Deserialize)]
+    struct Monitor {
+        name: String,
+        #[serde(default)]
+        focused: bool,
+    }
+    let monitors: Vec<Monitor> = serde_json::from_str(monitors)?;
+    monitors
+        .into_iter()
+        .find(|monitor| monitor.focused)
+        .map(|monitor| monitor.name)
+        .filter(|name| !name.is_empty() && name.len() <= 256 && !name.chars().any(char::is_control))
+        .ok_or_else(|| io::Error::other("No focused Hyprland output"))
+}
+
+#[test]
+fn bar_toggle_targets_the_focused_output() {
+    assert_eq!(
+        focused_output_from(
+            r#"[{"name":"DP-1","focused":false},{"name":"HDMI-A-1","focused":true}]"#
+        )
+        .unwrap(),
+        "HDMI-A-1"
+    );
+    assert!(focused_output_from(r#"[{"name":"DP-1","focused":false}]"#).is_err());
+    assert!(focused_output_from("[]").is_err());
+}
+
 /// One explicit pointer action may need global coordinates for an external
 /// StatusNotifierItem menu. This query runs on the tray worker, never idle.
 pub fn cursor_position() -> io::Result<(i32, i32)> {

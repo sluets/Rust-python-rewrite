@@ -176,11 +176,12 @@ impl App {
         let layout = &self.config.views[6].0;
         let placement = anchor.placement_for(
             &self.config.bar,
-            width,
-            layout.tooltip_x_offset.unwrap_or(0),
-            layout.tooltip_y_offset.unwrap_or(6),
+            layout.scale.pixels(width),
+            layout.scale.signed(layout.tooltip_x_offset.unwrap_or(0)),
+            layout.scale.signed(layout.tooltip_y_offset.unwrap_or(6)),
         );
-        let text_width = (placement.width as f32 - 2. * PADDING - icon_space).max(1.);
+        let text_width =
+            (layout.scale.base(placement.width as f32) - 2. * PADDING - icon_space).max(1.);
         let lines = fit_lines(&data.body, text_width, 3, |line| {
             renderer.measure(line, body_size, &theme.font, false)
         });
@@ -191,7 +192,7 @@ impl App {
         let display = Display {
             anchor,
             placement,
-            height: height.ceil() as u32,
+            height: layout.scale.pixels(height.ceil() as u32),
             item,
             revision: entry.icon_revision,
             data,

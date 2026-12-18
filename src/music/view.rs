@@ -1,4 +1,4 @@
-//! Compact music library and playlist tabs with track context menus.
+//! Compact searchable music library and playback controls.
 use super::*;
 use crate::{
     config::{Color, Theme},
@@ -8,19 +8,11 @@ use crate::{
 };
 
 const ROW: f32 = 26.;
-const TOP: f32 = 78.;
-const FOOT: f32 = 48.;
-pub(super) const TAB_HEIGHT: f32 = 40.;
-const TAB_WIDTH: f32 = 128.;
+const TOP: f32 = 43.;
+const FOOT: f32 = 82.;
 const MENU_ROW: f32 = 30.;
 pub(super) fn capacity(height: f32) -> usize {
     (((height - TOP - FOOT - 8.) / ROW).floor() as usize).max(1)
-}
-pub(super) fn tab_capacity(width: f32) -> usize {
-    (((width - 308.) / TAB_WIDTH).floor() as usize).max(1)
-}
-pub(super) fn menu_capacity(height: f32) -> usize {
-    (((height - 20.) / MENU_ROW).floor() as usize).clamp(1, 12)
 }
 
 pub(super) struct Scrollbar {
@@ -152,69 +144,12 @@ impl Player {
             size: (theme.size as f32).clamp(14., 22.),
         };
         let bottom = h - FOOT;
-        d.button(
-            Rect(10., 8., 88., 28.),
-            "Library",
-            Action::Mode(Mode::Library),
-            self.mode == Mode::Library,
-            true,
-        );
-        d.button(
-            Rect(104., 8., 100., 28.),
-            &format!("Queue · {}", self.saved.queue.len()),
-            Action::Mode(Mode::Queue),
-            self.mode == Mode::Queue,
-            true,
-        );
-        let tabs = tab_capacity(w);
-        let first = self
-            .playlist_first
-            .min(self.saved.playlists.len().saturating_sub(tabs));
-        for (i, list) in self
-            .saved
-            .playlists
-            .iter()
-            .skip(first)
-            .take(tabs)
-            .enumerate()
-        {
-            d.button(
-                Rect(210. + i as f32 * TAB_WIDTH, 8., TAB_WIDTH - 6., 28.),
-                &list.name,
-                Action::Mode(Mode::Playlist(list.id)),
-                self.mode == Mode::Playlist(list.id),
-                true,
-            );
-        }
-        if self.saved.playlists.len() > tabs {
-            d.button(
-                Rect(w - 103., 8., 25., 28.),
-                "‹",
-                Action::TabScroll(first.saturating_sub(1)),
-                false,
-                first > 0,
-            );
-            d.button(
-                Rect(w - 73., 8., 25., 28.),
-                "›",
-                Action::TabScroll(first + 1),
-                false,
-                first + tabs < self.saved.playlists.len(),
-            );
-        }
-        d.button(
-            Rect(w - 41., 8., 31., 28.),
-            "+",
-            Action::NewPlaylist,
-            false,
-            true,
-        );
-        let field = Rect(10., 43., (w - 245.).max(1.), 29.);
+        let field = Rect(10., 8., (w - 245.).max(1.), 29.);
         d.entry(
             field,
             &self.search,
             "Search music",
-            focused && self.name.is_none() && self.context.is_none(),
+            focused && self.context.is_none(),
         );
         d.scene.hits.push((field, UiAction::Music(Action::Search)));
         let count = self.rows.iter().filter(|row| row.track().is_some()).count();
@@ -226,13 +161,13 @@ impl Player {
             format!("{count} tracks")
         };
         d.center(
-            Rect(w - 232., 43., 142., 29.),
+            Rect(w - 232., 8., 142., 29.),
             &indicator,
             d.size * 0.75,
             theme.secondary,
         );
         d.button(
-            Rect(w - 88., 43., 78., 29.),
+            Rect(w - 88., 8., 78., 29.),
             if self.importing {
                 "Importing"
             } else {
@@ -269,7 +204,7 @@ impl Player {
                         theme.secondary,
                     );
                 }
-                Row::Track { path, position } => {
+                Row::Track { path } => {
                     let selected = self.selected == Some(index);
                     let button = d.scene.button(
                         bounds,
@@ -286,23 +221,16 @@ impl Player {
                             if selected { 1. } else { 0. },
                         );
                     }
-                    let fallback;
-                    let track = match self.track(path) {
-                        Some(track) => track,
-                        None => {
-                            fallback = catalog::metadata(path);
-                            &fallback
-                        }
+                    let Some(track) = self.track(path) else {
+                        continue;
                     };
-                    let available = self.track(path).is_some();
-                    let color = if available {
-                        theme.foreground
-                    } else {
-                        theme.secondary
-                    };
-                    let artist = if self.mode == Mode::Queue
-                        && position.is_some()
-                        && *position == self.saved.queue_cursor
+                    let color = theme.foreground;
+                    let artist = if self.resident()
+                        && self
+                            .saved
+                            .queue_cursor
+                            .and_then(|i| self.saved.queue.get(i))
+                            == Some(path)
                     {
                         format!("▸ {}", track.artist)
                     } else {
@@ -367,94 +295,135 @@ impl Player {
             theme.panel,
             5.,
         );
-        if !self.status.is_empty() {
-            d.text(
-                Rect(20., bottom + 2., (w * 0.34).max(1.), 34.),
-                &self.status,
-                d.size * 0.71,
-                theme.secondary,
-            );
-        }
         let center = w / 2.;
-        for (offset, icon) in [(-70., "‹‹"), (30., "››")] {
-            d.center(
-                Rect(center + offset, bottom + 1., 40., 36.),
-                icon,
-                d.size,
-                theme.secondary,
+        let volume = match pointer.pressed {
+            Some(UiAction::Music(Action::Volume(value))) => u16::from(value),
+            _ => (self.playback_state.volume * 100.).round().clamp(0., 200.) as u16,
+        };
+        d.center(
+            Rect(18., bottom + 36., 72., 34.),
+            &format!("Vol {volume}%"),
+            d.size * 0.73,
+            theme.foreground,
+        );
+        let volume_width = (center - 172.).clamp(1., 160.);
+        let volume_track = Rect(94., bottom + 38., volume_width, 32.);
+        let bar_y = volume_track.1 + volume_track.3 / 2.;
+        let fraction = f32::from(volume.min(100)) / 100.;
+        let thumb_x = volume_track.0 + volume_track.2 * (0.025 + 0.95 * fraction);
+        d.scene.shape(
+            Rect(volume_track.0, bar_y - 2., volume_track.2, 4.),
+            theme.background,
+            theme.background,
+            2.,
+        );
+        d.scene.shape(
+            Rect(volume_track.0, bar_y - 2., thumb_x - volume_track.0, 4.),
+            theme.accent,
+            theme.accent,
+            2.,
+        );
+        d.scene.shape(
+            Rect(thumb_x - 5., bar_y - 5., 10., 10.),
+            theme.foreground,
+            theme.foreground,
+            5.,
+        );
+        d.scene
+            .sliders
+            .push((volume_track, volume_track, 100, |value| {
+                UiAction::Music(Action::Volume(value))
+            }));
+        let playing_title = self
+            .playback_state
+            .track
+            .as_ref()
+            .filter(|_| self.resident())
+            .map(|track| {
+                if track.artist.is_empty() {
+                    track.title.clone()
+                } else {
+                    format!("{} - {}", track.artist, track.title)
+                }
+            })
+            .unwrap_or_default();
+        let footer_text = if playing_title.is_empty() {
+            &self.status
+        } else {
+            &playing_title
+        };
+        if !footer_text.is_empty() {
+            d.text(
+                Rect(18., bottom + 2., (w - 246.).max(1.), 32.),
+                footer_text,
+                d.size * 0.8,
+                theme.foreground,
             );
         }
         let available = self
             .selected_track()
-            .is_some_and(|(path, _)| self.track(path).is_some());
+            .is_some_and(|path| self.track(path).is_some())
+            || !self.saved.queue.is_empty();
+        let playing = self.playing();
+        for (offset, icon, action, enabled) in [
+            (-72., "‹‹", Action::Previous, self.playback_state.previous),
+            (
+                -36.,
+                if playing { "Ⅱ" } else { "▶︎" },
+                Action::Transport,
+                available,
+            ),
+            (0., "››", Action::Next, self.playback_state.next),
+            (36., "■", Action::Stop, self.resident()),
+        ] {
+            d.button(
+                Rect(center + offset, bottom + 37., 34., 32.),
+                icon,
+                action,
+                false,
+                enabled,
+            );
+        }
         d.button(
-            Rect(center - 20., bottom + 3., 40., 32.),
-            "▶︎",
-            Action::PlaySelection,
-            false,
-            available,
-        );
-        d.button(
-            Rect(w - 310., bottom + 3., 90., 32.),
+            Rect(w - 104., bottom + 37., 86., 32.),
             "Shuffle",
             Action::Shuffle,
             self.saved.shuffle,
             true,
         );
-        d.scene.shape(
-            Rect(w - 204., bottom + 19., 138., 3.),
-            theme.background,
-            theme.background,
-            1.,
-        );
+        let position = self.playback_state.position_at(Instant::now());
+        let progress = Rect(w - 204., bottom + 19., 138., 3.);
+        d.scene
+            .shape(progress, theme.background, theme.background, 1.);
+        if let Some(length) = self
+            .playback_state
+            .track
+            .as_ref()
+            .and_then(|track| track.length)
+            .filter(|length| *length > 0)
+        {
+            let fraction = (position as f32 / length as f32).clamp(0., 1.);
+            d.scene.shape(
+                Rect(progress.0, progress.1, progress.2 * fraction, progress.3),
+                theme.accent,
+                theme.accent,
+                1.,
+            );
+            if self.playback_state.status != playback::Status::Stopped {
+                let track = Rect(progress.0, bottom + 4., progress.2, 32.);
+                d.scene.sliders.push((track, track, 100, |value| {
+                    UiAction::Music(Action::Seek(value))
+                }));
+            }
+        }
         d.center(
             Rect(w - 60., bottom + 2., 48., 34.),
-            "00:00",
+            &crate::media::format_time(position),
             d.size * 0.73,
             theme.secondary,
         );
         if let Some(menu) = &self.context {
-            let mut items = Vec::<(String, Action, bool)>::new();
-            match menu.kind {
-                MenuKind::Track => {
-                    let selected = self.selected_track();
-                    let available = selected.is_some_and(|(path, _)| self.track(path).is_some());
-                    items.push(("Play from here".into(), Action::PlaySelection, available));
-                    items.push(("Add to queue".into(), Action::AddQueue, available));
-                    items.push(("Add to playlist  ›".into(), Action::AddPlaylist, available));
-                    if self.mode != Mode::Library {
-                        let pos = selected.and_then(|(_, index)| index);
-                        let total = self.active_tracks().map_or(0, <[String]>::len);
-                        items.push((
-                            "Move up".into(),
-                            Action::Move(-1),
-                            pos.is_some_and(|index| index > 0),
-                        ));
-                        items.push((
-                            "Move down".into(),
-                            Action::Move(1),
-                            pos.is_some_and(|index| index + 1 < total),
-                        ));
-                        items.push(("Remove track".into(), Action::Remove, pos.is_some()));
-                    }
-                }
-                MenuKind::Playlist => {
-                    items.push(("Rename playlist".into(), Action::RenamePlaylist, true));
-                    items.push(("Delete playlist".into(), Action::DeletePlaylist, true));
-                }
-                MenuKind::Destinations => {
-                    items.extend(
-                        self.saved
-                            .playlists
-                            .iter()
-                            .map(|list| (list.name.clone(), Action::Destination(list.id), true)),
-                    );
-                    items.push(("New playlist…".into(), Action::NewDestination, true));
-                }
-            }
-            let capacity = menu_capacity(h);
-            let first = menu.first.min(items.len().saturating_sub(capacity));
-            let height = items.len().min(capacity) as f32 * MENU_ROW + 8.;
+            let height = MENU_ROW + 8.;
             let mw = 220f32.min((w - 12.).max(1.));
             let mx = menu.x.clamp(6., (w - mw - 6.).max(6.));
             let my = menu.y.clamp(6., (h - height - 6.).max(6.));
@@ -469,80 +438,10 @@ impl Player {
                 1.,
                 theme.accent,
             ));
-            for (index, (label, action, enabled)) in
-                items.iter().skip(first).take(capacity).enumerate()
-            {
-                d.menu_item(
-                    Rect(
-                        mx + 4.,
-                        my + 4. + index as f32 * MENU_ROW,
-                        mw - 8.,
-                        MENU_ROW,
-                    ),
-                    label,
-                    *action,
-                    *enabled,
-                );
-            }
-        }
-        if self.name.is_some() || self.confirm_delete {
-            let mw = 350f32.min((w - 12.).max(1.));
-            let mx = (w - mw) * 0.5;
-            let my = (h - 142.) * 0.5;
-            d.scene
-                .hits
-                .push((Rect(0., 0., w, h), UiAction::Music(Action::Cancel)));
-            d.scene.paint.push(Paint::Box(
-                Rect(mx, my, mw, 142.),
-                theme.background,
-                theme.background,
-                8.,
-                1.,
-                theme.accent,
-            ));
-            if let Some(name) = &self.name {
-                d.text(
-                    Rect(mx + 12., my + 8., mw - 24., 27.),
-                    if name.id.is_some() {
-                        "Rename playlist"
-                    } else {
-                        "New playlist"
-                    },
-                    d.size * 0.85,
-                    theme.foreground,
-                );
-                let field = Rect(mx + 12., my + 40., mw - 24., 33.);
-                d.entry(field, &name.editor, "Playlist name", focused);
-                d.scene
-                    .hits
-                    .push((field, UiAction::Music(Action::NameField)));
-                d.button(
-                    Rect(mx + 12., my + 91., (mw - 30.) / 2., 34.),
-                    "Save",
-                    Action::CommitName,
-                    false,
-                    true,
-                );
-            } else {
-                d.text(
-                    Rect(mx + 12., my + 20., mw - 24., 44.),
-                    "Delete this playlist?",
-                    d.size * 0.85,
-                    theme.foreground,
-                );
-                d.button(
-                    Rect(mx + 12., my + 91., (mw - 30.) / 2., 34.),
-                    "Delete",
-                    Action::ConfirmDelete,
-                    false,
-                    true,
-                );
-            }
-            d.button(
-                Rect(mx + mw / 2. + 3., my + 91., (mw - 30.) / 2., 34.),
-                "Cancel",
-                Action::Cancel,
-                false,
+            d.menu_item(
+                Rect(mx + 4., my + 4., mw - 8., MENU_ROW),
+                "Play from here",
+                Action::PlaySelection,
                 true,
             );
         }

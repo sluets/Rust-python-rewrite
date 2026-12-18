@@ -1,3 +1,4 @@
+scale = 1.0 # proportional UI zoom (0.5–2.0)
 width = 392
 height = 440
 # Fixed at the right bar edge on the clicked monitor. Use "window" for an xdg window.
