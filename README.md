@@ -1,6 +1,6 @@
 # Shell Lab · Rev 0.2-dev16
 
-Native GUI experiment for Arch Linux and Hyprland. The opt-in live bar uses live workspaces, local time, MPRIS playback, native StatusNotifier menus and audio controls. The native notification daemon, application launcher, window switcher and wallpaper picker run as separate modes. The graphical demo can run alongside the Python shell. Two reserving bars can stack.
+Native GUI experiment for Arch Linux and Hyprland. The opt-in live bar uses live workspaces, local time, MPRIS playback, native StatusNotifier menus and audio controls. The native notification daemon, application launcher, window switcher, wallpaper picker and power menu run as separate modes. The graphical demo can run alongside the Python shell. Two reserving bars can stack.
 
 The live bar uses the registered `nm-applet` and `blueman` StatusNotifier icons in its Wi-Fi and Bluetooth positions when those items are available. Left- or right-click opens the application's native menu directly beneath its icon. When either item is unavailable, its original glyph and Kitty/nmtui or `blueman-manager` shortcut remain available. Left-click Volume opens a native dropdown with the current output volume, mute and default output device selection. Right-click Volume or use the mixer button to open `pavucontrol`. The audio dropdown follows PulseAudio-compatible server events. The optional installed utilities run independently of the bar, with launch failures reported in the terminal. Demo buttons remain simulated.
 
@@ -22,6 +22,16 @@ Each command prints the compositor's JSON response and exits without opening a w
 Every live bar lists all regular workspaces across all outputs in the same order. All bars highlight the workspace on the globally focused monitor, matching the Python bar. Left-click a regular workspace label to focus it through Hyprland's Lua dispatcher. The highlight updates from Hyprland events, whether you switch by clicking or using a shortcut. Special workspaces appear as indicators and still use your Hyprland shortcuts.
 
 The live clock shows local time and updates at each minute boundary. Left-click it to open the calendar with today's date highlighted. Right-click toggles the date beside the time. The existing month arrows let you browse other months. Use `./run.sh --app bar` or `./run.sh --demo` for the fixed demo date and simulated workspaces. Set `reserve_space = false` in an isolated test config if you do not want the test bar to reserve space alongside an existing bar.
+
+## Restarting the running shell
+
+The repository's `start-rust-shell.sh` starts the Rust bar and notification daemon from its own checkout, with no hard-coded repository path. The laptop Hyprland configuration invokes it at session startup. The same helper can be used on the home PC by adding this to the existing startup event:
+
+```lua
+hl.exec_cmd(os.getenv("HOME") .. "/Rust-python-rewrite/start-rust-shell.sh")
+```
+
+It launches only missing services in the current Hyprland session and keeps logs and cache files in target/. After rebuilding, use `./restart.sh` from the repository to restart both, or `./restart.sh bar` / `./restart.sh notifications` for one service. The helper targets only this repository's selected processes in the active Hyprland session, waits for them to exit and launches the replacement from the compositor. No rebuild is performed by the restart command. Logs remain in the repository's target directory.
 
 ## Live media
 
@@ -58,9 +68,31 @@ hl.bind(mainMod .. " + W", hl.dsp.exec_cmd(
 
 Use the corresponding repository path at home. `./run.sh --app wallpaper` and the playground retain the original simulated gallery.
 
+## Live power menu
+
+Run `./run.sh --app power-menu` for the four real power controls. The optional `"power"` module in config/bar.toml opens the same controls from the live bar. The existing `--app power` command and demo retain the simulated six-button grid.
+
+- **Shutdown** starts `hyprshutdown --post-cmd "systemctl poweroff"` with a shutdown label.
+- **Reboot** starts `hyprshutdown --post-cmd "systemctl reboot"` with a restart label.
+- **Exit Hyprland** starts `hyprshutdown` with an exit label. TTY and display-manager sessions use the same command.
+- **Screen Off** schedules DPMS off after `screen_off_delay_ms = 3000` in config/power.toml. The menu closes immediately after the timer is accepted. Move the pointer away during the delay; mouse motion or keyboard input can wake the displays afterward. The compositor's runtime wake options are enabled for this session when the action runs. No Hyprland configuration files are changed, and hypridle remains independent.
+
+Use the already installed hyprshutdown on both machines. If starting it fails, the menu displays the error. Power actions run on a request worker and the GUI waits for completion via a wake socket. The Screen Off delay is a compositor-owned one-shot timer. Saving an updated delay in the range 1–60000 milliseconds applies to the next request.
+
+Example laptop keybind:
+
+```lua
+hl.bind(mainMod .. " + Escape", hl.dsp.exec_cmd(
+    "~/Rust_rewrite/run.sh --app power-menu",
+    { float = true, center = true, stay_focused = true }
+))
+```
+
+See [hyprshutdown](https://wiki.hypr.land/hypr-ecosystem/user/hyprshutdown/) and [Hyprland dispatchers](https://wiki.hypr.land/configuring/core/dispatchers/) for the underlying commands.
+
 ## Native notification daemon
 
-Run `./run.sh --app notification-daemon` when you are ready to use Shell Lab as the desktop notification service. It listens on the standard session-bus name `org.freedesktop.Notifications` and exits with an error if another daemon owns it. The notification daemon is a separate resident process from the live bar. It opens the native GLES notification overlay only when needed; expiration uses one-shot monotonic deadlines, and the service blocks waiting for D-Bus traffic when idle. Existing startup configuration is left to the user's eventual cutover.
+Run `./run.sh --app notification-daemon` when you are ready to use Shell Lab as the desktop notification service. It listens on the standard session-bus name `org.freedesktop.Notifications` and exits with an error if another daemon owns it. The notification daemon is a separate resident process from the live bar. It opens the native GLES notification overlay only when needed; expiration uses one-shot monotonic deadlines, and the service blocks waiting for D-Bus traffic when idle. The laptop startup now uses the repository's startup helper; other machines can opt in using the same helper.
 
 The notification card follows `config/notifications.toml` for placement, typography, colors and artwork. It displays one current notification, replacing the previous card immediately while preserving an explicitly replaced notification's ID. Clicking a card dismisses it or invokes its default action; action buttons and an explicit close control are available as applicable. The service supports the standard Notify, CloseNotification, GetCapabilities and GetServerInformation methods, with NotificationClosed and ActionInvoked signals. Timeouts are interpreted in milliseconds. Zero and critical notifications remain until dismissed, explicitly closed or superseded. The default timeout is five seconds. Image hints support RGB/RGBA pixel data, local artwork paths and themed icons. Optional body markup, sound, activation tokens and persistent notification history are outside the current implementation. The demo and `--app notifications` still use simulated data.
 
@@ -138,6 +170,8 @@ The playground is a normal xdg toplevel. Hyprland may tile it. Close it with you
 | ./run.sh --app applications | Installed application launcher |
 | ./run.sh --app windows | Live window switcher |
 | ./run.sh --app notification-daemon | Native notification service |
+| ./run.sh --app power-menu | Live power menu |
+| ./run.sh --app power | Simulated power grid |
 | ./test.sh | Formatting, check, strict Clippy, release tests and release build |
 | ./test.sh --offscreen | Also exercise the GUI and tray tint on a Mesa surfaceless EGL pbuffer |
 | ./test.sh --mpris | Also run the three isolated private-player control tests |
@@ -347,7 +381,7 @@ Run `./run.sh --app launcher` for a single test, or use the Launcher switch in t
 
 ## Live configuration
 
-Start with this revision’s config folder. Keep your original copies. Keep the new clock, media, tray and burst files. When carrying forward bar.toml add "tray" to modules if desired. Use the new power and playground heights to fit the extra rows. Run `./run.sh --check-config` to validate the 13 main files and active palette without a Wayland connection. During use, saving a file or renaming one into config triggers a 120 ms debounce. The entire candidate must validate. Errors go to stderr, leaving the previous UI and mock state intact. Keep the directory itself in place.
+Start with this revision’s config folder. Keep your original copies. Keep the new clock, media, tray and burst files. When carrying forward bar.toml add "tray" to modules if desired. Use the new power and playground heights to fit the extra rows. Run `./run.sh --check-config` to validate the 13 main files and active palette without a Wayland connection. During use, saving a file or renaming one into config triggers a 120 ms debounce. The entire candidate must validate. Errors go to stderr, leaving the previous active configuration and UI intact. Reload only reads TOML files; older running binaries may reject newly introduced options until restarted, and the edited files remain on disk. Keep the directory itself in place.
 
 Edit layout keys above [style] in per-app files. Every [style] section can override individual theme.toml keys. Remove or comment out an override to restore inheritance. Colors use quoted RRGGBB or RRGGBBAA, alpha last. For example, try these lines in the existing launcher [style] section.
 
@@ -369,7 +403,7 @@ The hover and selected colors default to secondary and accent. Global keys inclu
 | launcher.toml | Rows 1–6, search_height 24–120, item dimensions for rows, minimum 240×32. [icons] enabled and size 12–96, capped to fit |
 | wallpaper.toml | Columns 1–8 and rows 1–6, item dimensions for thumbnails, minimum 80×48 |
 | notifications.toml | show_art, text block dimensions minimum 120×40, artwork side follows item_height |
-| power.toml | Six buttons in two rows, each at least 90×72 |
+| power.toml | Six demo buttons or four live actions in two rows; screen_off_delay_ms controls the live display-off delay |
 | calculator.toml | Minimum content size 280×360 |
 | timer.toml | Minimum content size 320×260 |
 | playground.toml | Cards at least 140×140, switch_height 32–130. Use position = "window". |
@@ -430,6 +464,6 @@ Rev 0.2-dev16 is the accepted current live-bar visual baseline. The end-of-day c
 2. Repeat on the Radeon desktop. Inspect `hyprctl layers` for exactly one hyprshell-bar per enabled monitor. Confirm tiled windows stop below the bar. Toggle reserve_space to compare the work area. Change the module order and height live.
 3. Disconnect and reconnect each display. Check both-off recovery separately. Compare idle CPU, RSS and PSS under matched conditions. No performance targets have been certified.
 
-Rev 0.2 adds opt-in desktop features while keeping the demo available. Single-seat mouse and keyboard. Launcher and gallery navigation is implemented. Visible controls support keyboard traversal in focused windows. Full layout trees, remaining power actions and production service cutover remain open. Narrow layouts clip labels. Extreme font sizes can clip samples. Cursor shape depends on compositor support. Older compositors without preferred scale or fractional protocols have limited scaling support. No GPU reset recovery or overnight validation yet.
+Rev 0.2 adds opt-in desktop features while keeping the demo available. Single-seat mouse and keyboard. Launcher and gallery navigation is implemented. Visible controls support keyboard traversal in focused windows. Full layout trees and production service cutover remain open. Narrow layouts clip labels. Extreme font sizes can clip samples. Cursor shape depends on compositor support. Older compositors without preferred scale or fractional protocols have limited scaling support. No GPU reset recovery or overnight validation yet.
 
 The original active planning documents are preserved under docs/rev0b for context. Historical links there refer to the separate baseline archive. Python code and private assets are intentionally excluded.

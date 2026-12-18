@@ -158,6 +158,7 @@ struct App {
     workspace_feed: Option<crate::hyprland::workspaces::Feed>,
     window_switcher: Option<crate::hyprland::windows::Switcher>,
     wallpaper_picker: Option<crate::wallpaper::Picker>,
+    power_feed: Option<crate::power::Feed>,
     desktop_launcher: Option<crate::desktop::Catalog>,
     menu_anchors: [Option<bar_menu::Anchor>; 10],
     pointer_xy: (f32, f32),

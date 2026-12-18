@@ -84,6 +84,20 @@ fn socket_path(runtime: &Path, instance: &Path) -> io::Result<PathBuf> {
     Ok(runtime.join("hypr").join(instance).join(".socket.sock"))
 }
 
+/// Execute a fixed Lua request through the compositor command socket.
+pub fn eval(script: &str) -> io::Result<()> {
+    let response = send(
+        &command_socket()?,
+        format!("/eval {script}").as_bytes(),
+        4096,
+    )?;
+    if response.trim() == "ok" {
+        Ok(())
+    } else {
+        Err(io::Error::other(response))
+    }
+}
+
 pub fn snapshot(query: Query) -> io::Result<String> {
     snapshot_at(&command_socket()?, query)
 }

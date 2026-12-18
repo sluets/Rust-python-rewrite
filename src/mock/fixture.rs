@@ -73,6 +73,7 @@ impl Default for Snapshot {
             .into_iter()
             .map(|(a, b)| (a.into(), b.into()))
             .collect(),
+            live_power: None,
             power: [
                 ("⏻", "Power off"),
                 ("↻", "Reboot"),

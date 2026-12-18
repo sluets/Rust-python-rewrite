@@ -20,6 +20,10 @@ impl View<'_> {
             .then_some(self.model.window_move_destination.as_deref())
             .flatten();
         let installed = i == 0 && self.model.launcher_source == LauncherSource::Installed;
+        let live_power = (i == 3).then_some(self.model.live_power.as_ref()).flatten();
+        let power_footer = live_power
+            .filter(|state| !state.status.is_empty())
+            .map_or(0., |_| 28. + g);
         let wallpaper = (i == 1)
             .then_some(self.model.live_wallpaper.as_ref())
             .flatten();
@@ -51,7 +55,7 @@ impl View<'_> {
                 rows as f32 * (b + g) - g + wallpaper_header + wallpaper_footer,
             ),
             2 => (art + a + if l.show_close { 36. } else { 0. }, b),
-            _ => (3. * a + 2. * g, 2. * b + g),
+            _ => (3. * a + 2. * g, 2. * b + g + power_footer),
         };
         let canvas = Canvas::new(l, w, h, width, height + head);
         let unit = canvas.scale;
@@ -421,6 +425,43 @@ impl View<'_> {
                     size * 0.76,
                     accent,
                 );
+            }
+            3 if live_power.is_some() => {
+                let state = live_power.expect("live power state");
+                let cell_width = (width - g) / 2.;
+                for (index, choice) in crate::power::Choice::ALL.into_iter().enumerate() {
+                    let x = (cell_width + g) * (index % 2) as f32;
+                    let y = (b + g) * (index / 2) as f32;
+                    let tile = r(x, y, cell_width, b);
+                    let button = s.control(
+                        tile,
+                        Action::LivePower(choice),
+                        self.pointer(),
+                        false,
+                        !state.pending,
+                    );
+                    button.panel(&mut s, t, [panel, t.background], radius, 2. * unit);
+                    s.label(
+                        r(x, y + b * 0.05, cell_width, b * 0.55),
+                        choice.icon(),
+                        size * 2.,
+                        button.tint(t, muted),
+                    );
+                    s.label(
+                        r(x, y + b * 0.56, cell_width, b * 0.4),
+                        choice.label(),
+                        size * 0.88,
+                        button.tint(t, fg),
+                    );
+                }
+                if power_footer > 0. {
+                    s.label(
+                        r(0., height - 28., width, 28.),
+                        &state.status,
+                        size * 0.82,
+                        fg,
+                    );
+                }
             }
             _ => {
                 for (j, (icon, name)) in self.model.power.iter().enumerate() {

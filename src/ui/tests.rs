@@ -1167,3 +1167,60 @@ fn live_wallpaper_output_targets_and_pending_state() {
             .any(|(_, action)| matches!(action, Action::Choose(1, _) | Action::WallpaperOutput(_)))
     );
 }
+
+#[test]
+fn live_power_menu_exposes_only_the_four_agreed_actions() {
+    use crate::power::Choice;
+    let config = Config::fixture();
+    let mut model = MockProvider::default();
+    let draw = |model: &MockProvider| {
+        View {
+            model: model.snapshot(),
+            config: &config,
+            hover: None,
+            pressed: None,
+        }
+        .preview(3, 540., 296.)
+    };
+    let demo = draw(&model);
+    assert_eq!(
+        demo.hits
+            .iter()
+            .filter(|(_, action)| matches!(action, Action::Choose(3, _)))
+            .count(),
+        6
+    );
+    assert!(
+        !demo
+            .hits
+            .iter()
+            .any(|(_, action)| matches!(action, Action::LivePower(_)))
+    );
+    model.enable_live_power();
+    let live = draw(&model);
+    let choices: Vec<_> = live
+        .hits
+        .iter()
+        .filter_map(|(_, action)| {
+            if let Action::LivePower(choice) = action {
+                Some(*choice)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(choices, Choice::ALL);
+    assert!(
+        !live
+            .hits
+            .iter()
+            .any(|(_, action)| matches!(action, Action::Choose(3, _)))
+    );
+    model.power_state().unwrap().pending = true;
+    assert!(
+        !draw(&model)
+            .hits
+            .iter()
+            .any(|(_, action)| matches!(action, Action::LivePower(_)))
+    );
+}

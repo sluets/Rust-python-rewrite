@@ -36,6 +36,10 @@ The opt-in wallpaper picker builds a read-only catalog from `~/Pictures/Wallpape
 
 Wayland registry and output-name events provide the list of possible display targets. The default selection applies to all displays, and a specific output is retained by name across enumeration changes. The wallpaper worker runs an existing awww command for each accepted selection and returns completion through a wake socket. The request carries a copy of the validated wallpaper.toml awww settings so live reload affects the next selection, including transition, scaling and crop options. A pending request disables new apply actions. Click applies while retaining the gallery; keyboard Enter closes only on success. Failed requests leave the picker open. The awww daemon remains responsible for image display, transitions and persisted per-output wallpaper restoration. Hyprland window IPC reuses the existing live picker and moves it to the focused regular workspace, using the same validated window identity and destination logic as the window switcher.
 
+## Live power menu
+
+The opt-in live power menu and the power module in the live bar share four typed intents. A request worker invokes the existing hyprshutdown executable for session exit, or passes a fixed systemctl post-command for reboot or shutdown. The demo retains six simulated actions. The menu prevents additional requests while a request is pending, closes on successful submission and displays errors on failure. Screen Off sends a bounded native Hyprland Lua IPC request to enable runtime mouse/key DPMS wake and schedule a one-shot timer at the configured delay. The compositor owns that timer after the picker closes, and the existing user Hyprland configuration files stay read-only. The worker publishes results through a socket and has no service polling loop.
+
 ## GUI implementation and RC2 source organization
 
 Paint::Flow fits text in physical bounds using cached Cosmic Text measurements. Layout breaks long words at grapheme boundaries and limits lines to the available height. Hit regions remain independent of text flow.

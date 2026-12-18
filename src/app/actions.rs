@@ -163,6 +163,30 @@ impl App {
         }
     }
     pub(super) fn dispatch(&mut self, action: Action) {
+        if let Action::LivePower(choice) = action {
+            if let Some(feed) = &self.power_feed
+                && self.model.snapshot().open[3]
+                && let Some(state) = self.model.power_state()
+                && !state.pending
+            {
+                let delay = self.config.views[3]
+                    .0
+                    .screen_off_delay_ms
+                    .unwrap_or(crate::power::DEFAULT_SCREEN_OFF_DELAY_MS);
+                state.pending = feed.request(choice, delay);
+                state.status = if state.pending {
+                    format!("{}…", choice.label())
+                } else {
+                    "Power action unavailable".into()
+                };
+                if let Some(surface) = self.surfaces.get_mut(&(PREVIEW + 3)) {
+                    surface.pressed = None;
+                    surface.nav = None;
+                    surface.frames.dirty = true;
+                }
+            }
+            return;
+        }
         if let Some(picker) = &self.wallpaper_picker
             && matches!(
                 action,

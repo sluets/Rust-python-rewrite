@@ -8,6 +8,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut switch_windows = false;
     let mut installed_apps = false;
     let mut live_wallpaper = false;
+    let mut live_power = false;
     let mut bookmark_database = None;
     let mut standalone = None;
     let mut log_memory = false;
@@ -23,6 +24,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 switch_windows = false;
                 installed_apps = false;
                 live_wallpaper = false;
+                live_power = false;
                 theme_editor = false;
                 standalone = None;
                 bars = true;
@@ -35,6 +37,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 switch_windows = false;
                 installed_apps = false;
                 live_wallpaper = false;
+                live_power = false;
                 match args.next().as_deref() {
                     Some("notification-daemon") => {
                         notification_daemon = true;
@@ -54,6 +57,12 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                         lab = false;
                         switch_windows = mode == "windows";
                         installed_apps = mode == "applications";
+                    }
+                    Some("power-menu") => {
+                        standalone = Some(3);
+                        live_power = true;
+                        bars = false;
+                        lab = false;
                     }
                     Some("wallpapers") => {
                         standalone = Some(1);
@@ -113,7 +122,9 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 println!("shell-lab --hyprland-monitors | --hyprland-workspaces");
                 println!("shell-lab --app live-bar");
                 println!("shell-lab --app notification-daemon");
-                println!("shell-lab --app windows | --app applications | --app wallpapers");
+                println!(
+                    "shell-lab --app windows | --app applications | --app wallpapers | --app power-menu"
+                );
                 println!("shell-lab --app applications [--firefox-bookmarks PATH]");
                 return Ok(());
             }
@@ -161,6 +172,12 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("Wallpaper picker: {status}");
         model.set_wallpapers(picker.previews(), status);
         Some(picker)
+    } else {
+        None
+    };
+    let power_feed = if live_power || live_workspaces {
+        model.enable_live_power();
+        Some(crate::power::Feed::start()?)
     } else {
         None
     };
@@ -236,6 +253,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         window_switcher,
         desktop_launcher,
         wallpaper_picker,
+        power_feed,
         debug,
         menu_anchors: [None; 10],
         pointer_xy: (0., 0.),
@@ -291,6 +309,26 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut media_progress_deadline: Option<std::time::Instant> = None;
     let application_move = loop {
         queue.dispatch_pending(&mut app)?;
+        if let Some(result) = app.power_feed.as_mut().and_then(|feed| feed.take())
+            && let Some(state) = app.model.power_state()
+        {
+            state.pending = false;
+            match result {
+                Ok(()) => {
+                    state.status.clear();
+                    if app.model.snapshot().open[3] {
+                        app.dispatch(Action::Close(3));
+                    }
+                }
+                Err(error) => {
+                    eprintln!("{error}");
+                    state.status = error;
+                    if let Some(surface) = app.surfaces.get_mut(&(PREVIEW + 3)) {
+                        surface.frames.dirty = true;
+                    }
+                }
+            }
+        }
         if let Some(picker) = app.wallpaper_picker.as_mut() {
             if let Some(state) = app.model.wallpaper_state() {
                 let mut outputs: Vec<_> = app.globals.output_names.values().cloned().collect();
@@ -613,6 +651,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .as_ref()
                     .map_or(-1, crate::notifications::Feed::fd),
                 audio: app.audio_feed.as_ref().map_or(-1, crate::audio::Feed::fd),
+                power: app.power_feed.as_ref().map_or(-1, crate::power::Feed::fd),
                 wallpaper: app
                     .wallpaper_picker
                     .as_ref()

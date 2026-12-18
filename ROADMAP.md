@@ -56,10 +56,13 @@
 - [x] Expose validated live-reloading awww transition and image scaling options in wallpaper.toml.
 - [x] Add a live-reloading signed bar text Y offset for optical alignment.
 - [ ] Verify applying real wallpapers, multi-output selection and awww restoration on both systems. Intel user reported the picker and configured transitions working as expected; home thumbnail and multi-output retests pending.
-- [ ] Wire power actions and remaining confirmed launcher parity. Retain mock mode.
-- [ ] Before production cutover — matched benchmarks, regression ledger, overnight zero-output and stress tests, rollback rehearsal and optional startup integration.
+- [x] Implement the four agreed live power actions, using hyprshutdown for both machines and a configurable three-second DPMS delay with input wake. Retain mock mode.
+- [ ] Verify actual power actions and display wake on both systems at a safe time.
+- [ ] Complete remaining confirmed launcher parity.
+- [x] Laptop cutover to Rust bar and notification daemon with user-owned Hyprland Lua configuration and idempotent startup. Live reload, monitor state and service ownership verified.
+- [ ] Verify next-login startup and physical monitor hotplug on the laptop, then complete home PC cutover, matched benchmarks, overnight zero-output and stress tests and rollback rehearsal.
 
-Current checkpoint — Rev 0.2-dev16, source commit 26b8019 (18 December 2026). Native notifications, direct tray menus and the sound dropdown are implemented. The user approved the live tray layout and notification replacement appearance. The wallpaper picker is integrated with awww. Next service is power actions, with remaining live wallpaper, audio, tray compatibility, media, hardware and soak verification. The old Rev 1–8 order is superseded. See the [verification ledger](FEATURES.md) and [historical issues](docs/rev0b/KNOWN_ISSUES_AND_FIXES.md) for prior requirements and evidence.
+Current checkpoint — Rev 0.2-dev16, source commit 06f056d (18 December 2026). Native notifications, direct tray menus and the sound dropdown are implemented. The user approved the live tray layout and notification replacement appearance. The wallpaper picker is integrated with awww. The four-option power menu is implemented. Remaining work includes live power, wallpaper, audio, tray compatibility, media, launcher parity, hardware and soak verification. The old Rev 1–8 order is superseded. See the [verification ledger](FEATURES.md) and [historical issues](docs/rev0b/KNOWN_ISSUES_AND_FIXES.md) for prior requirements and evidence.
 
 ## Deferred tray overflow idea
 
