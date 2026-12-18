@@ -84,6 +84,15 @@ impl App {
             }
             return;
         }
+        if id == PREVIEW + 3
+            && self.model.snapshot().live_power.is_some()
+            && matches!(key, Key::Left | Key::Right | Key::Up | Key::Down)
+        {
+            s.nav = s.scene.traverse(s.nav, matches!(key, Key::Left | Key::Up));
+            s.frames.dirty = true;
+            s.hover = None;
+            return;
+        }
         if id == PREVIEW + 6
             && self.model.snapshot().live_tray.is_some()
             && !(self.model.snapshot().sound_open

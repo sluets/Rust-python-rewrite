@@ -193,3 +193,12 @@ fn bar_text_y_offset_is_signed_and_optional() {
     }
     assert!(edited("bar", "height = 38", "height = 38\ntext_y_offset = 101").is_err());
 }
+
+#[test]
+fn screen_off_delay_is_scoped_to_power_config() {
+    assert_eq!(Config::fixture().views[3].0.screen_off_delay_ms, None);
+    let config = edited("power", "[style]", "screen_off_delay_ms = 4500\n[style]").unwrap();
+    assert_eq!(config.views[3].0.screen_off_delay_ms, Some(4500));
+    assert!(edited("power", "[style]", "screen_off_delay_ms = 0\n[style]").is_err());
+    assert!(edited("media", "[style]", "screen_off_delay_ms = 4500\n[style]").is_err());
+}

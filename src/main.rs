@@ -18,6 +18,7 @@ mod mock;
 mod motion;
 mod notifications;
 mod pacing;
+mod power;
 mod render;
 mod state;
 mod tools;

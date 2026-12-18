@@ -230,6 +230,7 @@ pub struct Layout {
     pub icons: Option<Icons>,
     pub tray: Option<TrayStyle>,
     pub awww: Option<crate::wallpaper::Settings>,
+    pub screen_off_delay_ms: Option<u32>,
     pub width: u32,
     pub height: u32,
     pub padding: u32,
@@ -283,6 +284,12 @@ impl Layout {
             3..=9 => true,
             _ => matches!(self.switch_height, Some(32..=130)) && self.position == Position::Window,
         };
+        if self
+            .screen_off_delay_ms
+            .is_some_and(|delay| i != 3 || !(1..=60_000).contains(&delay))
+        {
+            return Err("screen_off_delay_ms belongs to power.toml and must be 1–60000".into());
+        }
         if let Some(awww) = &self.awww {
             if i != 1 {
                 return Err("awww settings belong to wallpaper.toml".into());

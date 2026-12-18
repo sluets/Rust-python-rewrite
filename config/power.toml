@@ -9,6 +9,8 @@ title = false
 show_close = false
 item_width = 164
 item_height = 128
+# Wait after Screen Off before turning off the displays.
+screen_off_delay_ms = 3000
 
 
 [style]

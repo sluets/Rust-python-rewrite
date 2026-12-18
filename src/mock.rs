@@ -259,6 +259,12 @@ impl MockProvider {
         self.0.rounding.finish();
         self.0.alpha.finish();
     }
+    pub fn enable_live_power(&mut self) {
+        self.0.live_power = Some(Default::default());
+    }
+    pub fn power_state(&mut self) -> Option<&mut crate::power::ViewState> {
+        self.0.live_power.as_mut()
+    }
     pub fn set_wallpapers(&mut self, previews: Vec<String>, status: String) {
         self.0.wallpapers = previews;
         self.0.first_wall_row = 0;
@@ -516,6 +522,7 @@ impl MockProvider {
             | SoundScroll(_) => return,
             Clock => state.date ^= true,
             Power => state.open[3] ^= true,
+            LivePower(_) => return,
             Toggle(i) => {
                 state.open[i] ^= true;
                 if i == 7 && state.open[i] && !state.empty {

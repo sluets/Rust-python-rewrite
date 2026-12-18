@@ -1,5 +1,21 @@
 # Changelog
 
+## Portable Rust shell startup · 18 December 2026
+
+Track start-rust-shell.sh alongside restart.sh. Resolve the checkout automatically so both laptop and home Hyprland startup commands can point to the same helper. The active laptop config uses the new path. Idempotent live invocation verified.
+
+## Shell restart helper · 18 December 2026
+
+Add restart.sh to restart both resident Rust shell services, or select one, through the current-session startup helper.
+
+## Intel laptop shell cutover · 18 December 2026
+
+Replace the local Quickshell-managed Hyprland configuration with user-owned modules based on the installed default. Preserve 51 keybindings, active appearance and animation values, and the HDMI-only monitor policy; add Rust power and window-switcher shortcuts. Remove obsolete Quickshell idle hooks and start the Rust bar and notification daemon idempotently. Validated configuration, live reload, monitor state and D-Bus ownership. This is the laptop's local configuration; its backup is retained in the ignored project-local archive.
+
+## Live power menu · 18 December 2026
+
+Add four live power controls using hyprshutdown for graceful exit, shutdown and reboot, and native Hyprland IPC for delayed Screen Off with mouse and keyboard wake. Configurable three-second delay, typed worker requests, and error display. Preserve the six-action simulated demo. All 167 executed regression checks passed, including simulated power routing. Live compositor API and no-op timer checks passed.
+
 ## Bar-wide text alignment · 18 December 2026
 
 Add a live-reloading signed text_y_offset in bar.toml, with a one-pixel upward correction in the shipped configuration based on the user’s screenshot. Preserve independently centered image icons and button geometry. All 163 executed regression checks passed.
