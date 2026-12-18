@@ -255,6 +255,10 @@ pub struct Layout {
     #[serde(default)]
     pub search_height: Option<u32>,
     #[serde(default)]
+    pub show_descriptions: Option<bool>,
+    #[serde(default)]
+    pub icon_text_padding: Option<u32>,
+    #[serde(default)]
     pub show_art: Option<bool>,
     #[serde(default)]
     pub switch_height: Option<u32>,
@@ -333,6 +337,10 @@ impl Layout {
             || self.columns.is_some() != (i == 1)
             || self.rows.is_some() != (i < 2)
             || self.search_height.is_some() != (i == 0)
+            || (i != 0 && self.show_descriptions.is_some())
+            || self
+                .icon_text_padding
+                .is_some_and(|padding| i != 0 || padding > 96)
             || self.show_art.is_some() != (i == 2)
             || self.switch_height.is_some() != (i == 10)
             || !(200..=3840).contains(&self.width)

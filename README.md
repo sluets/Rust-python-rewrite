@@ -411,7 +411,7 @@ The hover and selected colors default to secondary and accent. Global keys inclu
 | theme.toml | Active working copy including colors, typography, animation and frame defaults |
 | themes/*.toml | Complete reusable presets |
 | bar.toml | Reorder or remove unique modules. Space absorbs slack. Height up to 100, margin 0–100. gap, workspace_gap, workspace_padding, module_padding and edge_padding accept 0–60. reserve_space defaults to true in the shipped file. Two reserving bars can stack. |
-| launcher.toml | Rows 1–6, search_height 24–120, item dimensions for rows, minimum 240×32. [icons] enabled and size 12–96, capped to fit |
+| launcher.toml | Rows 1–6, search_height 24–120, item dimensions for rows, minimum 240×32. show_descriptions toggles app descriptions and expands names when false. icon_text_padding sets the spacing between icons and left-aligned app names (0–96, default 12). [icons] enabled and size 12–96, capped to fit |
 | wallpaper.toml | Columns 1–8 and rows 1–6, item dimensions for thumbnails, minimum 80×48 |
 | notifications.toml | show_art, text block dimensions minimum 120×40, artwork side follows item_height |
 | power.toml | Six demo buttons or four live actions in two rows; screen_off_delay_ms controls the live display-off delay |

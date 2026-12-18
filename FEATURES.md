@@ -1,5 +1,15 @@
 # Verification ledger
 
+## Launcher name alignment and icon spacing · 18 December 2026
+
+Application names are left-aligned with single-line fitting and adjustable `icon_text_padding` (0–96 logical pixels, default 12). The existing description preference is preserved. The launcher scene regression verifies left-label rendering, increased padding, expanded name width with descriptions hidden and unchanged click targets. Formatting, locked all-target checks, strict Clippy and all 171 ordinary release tests passed. Live visual feedback is pending.
+
+## Optional launcher descriptions · 18 December 2026
+
+The user requested a live-reloading launcher description toggle to try a simpler layout. `show_descriptions = false` in launcher.toml hides application descriptions and expands the app name area. The default is true, existing descriptions remain searchable, and the window switcher retains its workspace and class details.
+
+**Verification** — Formatting, locked all-target checks, strict Clippy and all 171 ordinary release tests passed. The launcher scene regression checks that hiding descriptions expands the name area while preserving row hit targets. Live visual feedback is pending.
+
 ## Filtered music queues, shuffle and scrolling · 18 December 2026
 
 Double-click a track, press Enter or use Play to prepare the playback queue from the current filtered track list, beginning at the selected track. Shuffle persists across sessions and randomizes newly prepared queues with the selected track first. Queue edits preserve the playback cursor. The library and playlist lists have a draggable scrollbar with click-to-jump navigation. The user confirmed that album artwork belongs in the bar's media dropdown; the music player keeps its compact text layout. Audio output and the player's MPRIS service are deferred.

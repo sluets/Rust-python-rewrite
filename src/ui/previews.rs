@@ -208,24 +208,38 @@ impl View<'_> {
                         s.shape(tile, tint, tint, 7. * unit);
                         s.label(tile, if marked { "✓" } else { &letter }, size, t.background);
                     }
+                    let show_description = l.show_descriptions.unwrap_or(true) && !web;
                     let (title_fraction, detail_start, detail_width) = if windows {
                         (0.67, 0.68, 0.29)
-                    } else if web {
+                    } else if !show_description {
                         (0.97, 0., 0.)
                     } else {
                         (0.57, 0.58, 0.4)
                     };
-                    s.paint.push(Paint::Flow(
-                        r(d + 14., y, a * title_fraction - d - 14., b),
-                        if demo && kind == "Timer" {
-                            "Timer".into()
-                        } else {
-                            app.clone()
-                        },
-                        size,
-                        fg,
-                        !installed,
-                    ));
+                    let title = if demo && kind == "Timer" {
+                        "Timer".into()
+                    } else {
+                        app.clone()
+                    };
+                    let title_end = a * title_fraction;
+                    if windows {
+                        s.paint.push(Paint::Flow(
+                            r(d + 14., y, title_end - d - 14., b),
+                            title,
+                            size,
+                            fg,
+                            true,
+                        ));
+                    } else {
+                        let title_start = (10. + d + l.icon_text_padding.unwrap_or(12) as f32)
+                            .min(title_end - 1.);
+                        s.paint.push(Paint::LeftLabel(
+                            r(title_start, y, title_end - title_start, b),
+                            title,
+                            size,
+                            fg,
+                        ));
+                    }
                     if windows && let Some((workspace, class)) = kind.split_once('\n') {
                         s.paragraph(
                             r(a * detail_start, y, a * detail_width, b * 0.5),
@@ -239,7 +253,7 @@ impl View<'_> {
                             size * 0.77,
                             muted,
                         );
-                    } else if !web {
+                    } else if windows || show_description {
                         s.paint.push(Paint::Flow(
                             r(a * detail_start, y, a * detail_width, b),
                             if demo && kind == "Timer" {
