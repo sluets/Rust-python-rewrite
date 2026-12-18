@@ -233,6 +233,7 @@ impl Drop for Feed {
         self.shared.stopped.store(true, Ordering::Release);
         self.context.wake();
         if let Some(worker) = self.worker.take() {
+            worker.thread().unpark();
             let _ = worker.join();
         }
     }

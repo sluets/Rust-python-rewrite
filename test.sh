@@ -34,6 +34,9 @@ for option in "$@"; do
             timeout -k 1s 20s python3 -IB tests/tray_fixture.py cargo test --locked --release -- --ignored --exact tray::private_tray_round_trip --nocapture
             timeout -k 1s 20s python3 -IB tests/tray_fixture.py --external cargo test --locked --release -- --ignored --exact tray::private_tray_round_trip --nocapture
             ;;
+        --recovery)
+            timeout -k 1s 30s python3 -IB tests/recovery_fixture.py cargo test --locked --release -- --ignored --exact media::private_session_bus_recovery --nocapture
+            ;;
         *)
             echo "Unknown test option: $option" >&2
             exit 2

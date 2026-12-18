@@ -3,6 +3,7 @@
 use super::*;
 use crate::desktop::icons::Icons;
 pub(super) use crate::media::gio::Context;
+use crate::media::gio::SessionConnection;
 use libloading::Library;
 use std::{
     ffi::{CStr, CString, c_char, c_int, c_void},
@@ -50,8 +51,6 @@ macro_rules! api {
     };
 }
 api! {
-    bus: "g_bus_get_sync" => unsafe extern "C" fn(c_int, Handle, *mut Handle) -> Handle,
-    unref: "g_object_unref" => unsafe extern "C" fn(Handle),
     node: "g_dbus_node_info_new_for_xml" => unsafe extern "C" fn(Str, *mut Handle) -> Handle,
     interface: "g_dbus_node_info_lookup_interface" => unsafe extern "C" fn(Handle, Str) -> Handle,
     node_unref: "g_dbus_node_info_unref" => unsafe extern "C" fn(Handle),
@@ -61,7 +60,6 @@ api! {
     emit: "g_dbus_connection_emit_signal" => unsafe extern "C" fn(Handle, Str, Str, Str, Str, Handle, *mut Handle) -> c_int,
     reply: "g_dbus_method_invocation_return_value" => unsafe extern "C" fn(Handle, Handle),
     reply_error: "g_dbus_method_invocation_return_dbus_error" => unsafe extern "C" fn(Handle, Str, Str),
-    closed: "g_dbus_connection_is_closed" => unsafe extern "C" fn(Handle) -> c_int,
     variant_unref: "g_variant_unref" => unsafe extern "C" fn(Handle),
     child: "g_variant_get_child_value" => unsafe extern "C" fn(Handle, usize) -> Handle,
     children: "g_variant_n_children" => unsafe extern "C" fn(Handle) -> usize,
@@ -152,14 +150,12 @@ impl Drop for Variant {
 pub(super) fn send_timer_notice(summary: &str, body: &str) -> io::Result<()> {
     let summary = CString::new(summary)?;
     let body = CString::new(body)?;
+    let session = SessionConnection::connect()
+        .ok_or_else(|| io::Error::other("Could not connect to the session bus"))?;
     // SAFETY: the connection and variant reply are owned here. The floating
     // Notify tuple and child variants are consumed by the synchronous call.
     unsafe {
         let a = api();
-        let connection = (a.bus)(2, ptr::null_mut(), ptr::null_mut());
-        if connection.is_null() {
-            return Err(io::Error::other("Could not connect to the session bus"));
-        }
         let fields = [
             (a.new_string)(c"Shell Lab Timer".as_ptr()),
             (a.new_uint)(0),
@@ -171,7 +167,7 @@ pub(super) fn send_timer_notice(summary: &str, body: &str) -> io::Result<()> {
             (a.new_int)(0),
         ];
         let result = Variant::owned((a.call)(
-            connection,
+            session.raw(),
             NAME.as_ptr(),
             PATH.as_ptr(),
             NAME.as_ptr(),
@@ -183,7 +179,6 @@ pub(super) fn send_timer_notice(summary: &str, body: &str) -> io::Result<()> {
             ptr::null_mut(),
             ptr::null_mut(),
         ));
-        (a.unref)(connection);
         result
             .map(|_| ())
             .ok_or_else(|| io::Error::other("Notification service did not accept the timer notice"))
@@ -191,15 +186,15 @@ pub(super) fn send_timer_notice(summary: &str, body: &str) -> io::Result<()> {
 }
 
 struct Server<'a> {
-    current: Current,
+    current: &'a mut Current,
     icons: Icons,
     shared: &'a Shared,
-    wake: UnixStream,
+    wake: &'a mut UnixStream,
     connection: Handle,
 }
 impl Server<'_> {
     fn snapshot(&mut self) {
-        publish(self.shared, &mut self.wake, &self.current.notice);
+        publish(self.shared, self.wake, &self.current.notice);
     }
     fn signal_closed(&self, id: u32, reason: u32) {
         // Floating tuples and their children are consumed by GIO.
@@ -453,29 +448,69 @@ fn wait(context: &Context, deadline: Option<Instant>) {
 pub(super) fn serve(
     context: Arc<Context>,
     shared: &Shared,
-    wake: UnixStream,
+    mut wake: UnixStream,
     intents: mpsc::Receiver<Intent>,
     ready: mpsc::SyncSender<io::Result<()>>,
 ) {
     let _guard = context.enter();
-    // G_BUS_TYPE_SESSION = 2. No service activation or system-bus ownership.
-    let connection = unsafe { (api().bus)(2, ptr::null_mut(), ptr::null_mut()) };
-    if connection.is_null() {
-        let _ = ready.send(Err(io::Error::other(
-            "Could not connect to the session bus",
-        )));
-        return;
+    let mut ready = Some(ready);
+    let mut current = Current::default();
+    let mut unavailable = false;
+    while !shared.stopped.load(Ordering::Acquire) {
+        let result = SessionConnection::connect()
+            .ok_or_else(|| io::Error::other("Could not connect to the session bus"))
+            .and_then(|session| {
+                serve_connection(
+                    &context,
+                    shared,
+                    &mut wake,
+                    &intents,
+                    &mut ready,
+                    &mut current,
+                    &session,
+                )
+            });
+        if let Some(startup) = ready.take() {
+            let _ = startup.send(result);
+            return;
+        }
+        if shared.stopped.load(Ordering::Acquire) {
+            break;
+        }
+        if current.notice.take().is_some() {
+            current.deadline = None;
+            publish(shared, &mut wake, &None);
+        }
+        if !unavailable || result.is_ok() {
+            eprintln!(
+                "Notification service disconnected; retrying: {}",
+                result
+                    .err()
+                    .map_or_else(|| "session bus closed".into(), |error| error.to_string())
+            );
+            unavailable = true;
+        }
+        for _ in intents.try_iter() {}
+        std::thread::park_timeout(Duration::from_secs(1));
     }
+}
+
+fn serve_connection(
+    context: &Context,
+    shared: &Shared,
+    wake: &mut UnixStream,
+    intents: &mpsc::Receiver<Intent>,
+    ready: &mut Option<mpsc::SyncSender<io::Result<()>>>,
+    current: &mut Current,
+    session: &SessionConnection,
+) -> io::Result<()> {
+    let connection = session.raw();
     let node = unsafe { (api().node)(XML.as_ptr(), ptr::null_mut()) };
     if node.is_null() {
-        unsafe {
-            (api().unref)(connection);
-        }
-        let _ = ready.send(Err(io::Error::other("Invalid notification introspection")));
-        return;
+        return Err(io::Error::other("Invalid notification introspection"));
     }
     let mut server = Server {
-        current: Current::default(),
+        current,
         icons: Icons::open(),
         shared,
         wake,
@@ -500,24 +535,31 @@ pub(super) fn serve(
     };
     let owned = registration != 0 && bus_name(connection, true) == Some(1);
     if owned {
-        let _ = ready.send(Ok(()));
-        while !shared.stopped.load(Ordering::Acquire) && unsafe { (api().closed)(connection) == 0 }
-        {
+        if let Some(startup) = ready.take() {
+            let _ = startup.send(Ok(()));
+        }
+        while !shared.stopped.load(Ordering::Acquire) && !session.closed() {
             server.expire();
             for intent in intents.try_iter() {
                 server.intent(intent);
             }
-            wait(&context, server.current.deadline);
+            wait(context, server.current.deadline);
         }
-        bus_name(connection, false);
-    } else {
-        let _ = ready.send(Err(io::Error::other("Could not own org.freedesktop.Notifications (another notification daemon may be running)")));
+        if !session.closed() {
+            bus_name(connection, false);
+        }
     }
     unsafe {
         if registration != 0 {
             (api().unregister)(connection, registration);
         }
         (api().node_unref)(node);
-        (api().unref)(connection);
+    }
+    if owned {
+        Ok(())
+    } else {
+        Err(io::Error::other(
+            "Could not own org.freedesktop.Notifications (another notification daemon may be running)",
+        ))
     }
 }

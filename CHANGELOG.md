@@ -1,5 +1,9 @@
 # Changelog
 
+## Reliability round 1 — session-bus recovery · 18 December 2026
+
+Replace shared bus connections with private connections for native tray, notifications and timer delivery. Retry interrupted MPRIS, tray and notification connections, reset stale snapshots and preserve action identity across bus restarts. Add the combined private recovery fixture and interruptible worker shutdown. All 180 executed regression checks passed.
+
 ## Launcher name alignment and icon spacing · 18 December 2026
 
 Left-align app names and add live-reloading `icon_text_padding` to launcher.toml. All 171 ordinary release tests passed.

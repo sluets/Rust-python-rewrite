@@ -4,7 +4,7 @@ use super::*;
 use crate::{
     desktop::icons::Icons,
     images::{Pixels, Source},
-    media::gio::Context,
+    media::gio::{Context, SessionConnection},
 };
 use libloading::Library;
 use std::{
@@ -68,9 +68,7 @@ macro_rules! api {
     };
 }
 api! {
-    bus: "g_bus_get_sync" => unsafe extern "C" fn(c_int, Handle, *mut Handle) -> Handle,
     unique: "g_dbus_connection_get_unique_name" => unsafe extern "C" fn(Handle) -> Str,
-    unref: "g_object_unref" => unsafe extern "C" fn(Handle),
     node: "g_dbus_node_info_new_for_xml" => unsafe extern "C" fn(Str, *mut Handle) -> Handle,
     interface: "g_dbus_node_info_lookup_interface" => unsafe extern "C" fn(Handle, Str) -> Handle,
     node_unref: "g_dbus_node_info_unref" => unsafe extern "C" fn(Handle),
@@ -82,7 +80,6 @@ api! {
     emit: "g_dbus_connection_emit_signal" => unsafe extern "C" fn(Handle, Str, Str, Str, Str, Handle, *mut Handle) -> c_int,
     reply: "g_dbus_method_invocation_return_value" => unsafe extern "C" fn(Handle, Handle),
     reply_error: "g_dbus_method_invocation_return_dbus_error" => unsafe extern "C" fn(Handle, Str, Str),
-    closed: "g_dbus_connection_is_closed" => unsafe extern "C" fn(Handle) -> c_int,
     variant_unref: "g_variant_unref" => unsafe extern "C" fn(Handle),
     is_type: "g_variant_is_of_type" => unsafe extern "C" fn(Handle, Str) -> c_int,
     child: "g_variant_get_child_value" => unsafe extern "C" fn(Handle, usize) -> Handle,
@@ -1078,18 +1075,39 @@ pub(super) fn serve(
     intents: mpsc::Receiver<Intent>,
 ) {
     let _guard = context.enter();
-    let connection = unsafe { (api().bus)(2, ptr::null_mut(), ptr::null_mut()) };
-    if connection.is_null() {
-        eprintln!("StatusNotifier session bus unavailable");
-        return;
+    let mut ids = (0, 0);
+    let mut unavailable = false;
+    while !shared.stopped.load(Ordering::Acquire) {
+        if let Some(session) = SessionConnection::connect() {
+            serve_connection(&context, shared, &mut wake, &intents, &session, &mut ids);
+            if shared.stopped.load(Ordering::Acquire) {
+                break;
+            }
+            publish(shared, &mut wake, Snapshot::default());
+            unavailable = false;
+        }
+        if !unavailable {
+            eprintln!("StatusNotifier session bus unavailable; retrying");
+            unavailable = true;
+        }
+        for _ in intents.try_iter() {}
+        std::thread::park_timeout(std::time::Duration::from_secs(1));
     }
+}
+
+fn serve_connection(
+    context: &Context,
+    shared: &Shared,
+    wake: &mut UnixStream,
+    intents: &mpsc::Receiver<Intent>,
+    session: &SessionConnection,
+    ids: &mut (u64, u64),
+) {
+    let connection = session.raw();
     let unique = text(unsafe { (api().unique)(connection) });
     let host_name = format!("org.kde.StatusNotifierHost-{}", std::process::id());
     let node = unsafe { (api().node)(XML.as_ptr(), ptr::null_mut()) };
     if node.is_null() {
-        unsafe {
-            (api().unref)(connection);
-        }
         eprintln!("StatusNotifier introspection invalid");
         return;
     }
@@ -1103,8 +1121,8 @@ pub(super) fn serve(
         discovery_dirty: false,
         changed: false,
         menu_dirty: false,
-        next_id: 0,
-        next_menu: 0,
+        next_id: ids.0,
+        next_menu: ids.1,
         context_ack: None,
         entries: Vec::new(),
         hosts: BTreeMap::new(),
@@ -1159,8 +1177,7 @@ pub(super) fn serve(
     })
     .collect();
     if registration != 0 && request_name(connection, &host.host_name) {
-        while !shared.stopped.load(Ordering::Acquire) && unsafe { (api().closed)(connection) == 0 }
-        {
+        while !shared.stopped.load(Ordering::Acquire) && !session.closed() {
             if host.watcher_dirty {
                 host.ensure_watcher();
             }
@@ -1169,18 +1186,23 @@ pub(super) fn serve(
             }
             host.refresh_items();
             host.refresh_menu();
+            if session.closed() {
+                break;
+            }
             for intent in intents.try_iter() {
                 host.intent(intent);
             }
             if std::mem::take(&mut host.changed) {
-                publish(shared, &mut wake, host.snapshot());
+                publish(shared, wake, host.snapshot());
             }
             context.iterate();
         }
-        if host.own_watcher {
-            release_name(connection, WATCHER);
+        if !session.closed() {
+            if host.own_watcher {
+                release_name(connection, WATCHER);
+            }
+            release_name(connection, &host.host_name);
         }
-        release_name(connection, &host.host_name);
     } else {
         eprintln!("Could not register StatusNotifier host");
     }
@@ -1192,6 +1214,6 @@ pub(super) fn serve(
             (api().unregister)(connection, registration);
         }
         (api().node_unref)(node);
-        (api().unref)(connection);
     }
+    *ids = (host.next_id, host.next_menu);
 }
