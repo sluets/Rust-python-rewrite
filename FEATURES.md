@@ -1,5 +1,11 @@
 # Verification ledger
 
+## Reliability audit validation · 18 December 2026
+
+The user requested confirmation of the six candidates from the earlier Grok audit before implementation. Isolated failure probes on the Intel laptop reproduced a swap-error panic, image-worker initialization panic under a real file descriptor limit, conditional poisoned-snapshot panic, and a 2.002-second picker shutdown wait for a two-second fake wallpaper helper. A disconnected image request yielded no result. Interrupting and restoring isolated D-Bus instances left MPRIS disconnected and terminated the tray and notification probe processes with SIGTERM. C and Rust PulseAudio/GDBus layout probes agreed, and the scanned native symbols resolved. No natural EGL failure, ordinary mutex-poison trigger or FFI ABI mismatch was reproduced. See [the roadmap validation results](ROADMAP.md#validation-results--18-december-2026) for the evidence and pending decisions. No production source changes or fixes were made.
+
+**Baseline verification** — The unchanged production source subsequently passed formatting, locked all-target checks, strict Clippy, release build, configuration validation, 171 ordinary tests, two Intel Mesa offscreen tests and six private service tests. The existing fixtures verified normal player lifecycle, notifications, tray ownership/attachment and zero idle property polling.
+
 ## Launcher name alignment and icon spacing · 18 December 2026
 
 Application names are left-aligned with single-line fitting and adjustable `icon_text_padding` (0–96 logical pixels, default 12). The existing description preference is preserved. The launcher scene regression verifies left-label rendering, increased padding, expanded name width with descriptions hidden and unchanged click targets. Formatting, locked all-target checks, strict Clippy and all 171 ordinary release tests passed. Live visual feedback is pending.
