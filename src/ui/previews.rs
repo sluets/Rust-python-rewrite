@@ -564,28 +564,43 @@ impl View<'_> {
         let primary = self.model.notification_text.primary.text();
         let secondary = self.model.notification_text.secondary.text();
         let show_secondary = !notice.body.is_empty() || !secondary.is_empty();
-        scene.paragraph(
-            canvas.rect(
-                inset,
-                0.,
-                text_width,
-                if show_secondary {
-                    card_height * 0.58
-                } else {
-                    card_height
-                },
-            ),
-            primary,
-            size,
-            theme.foreground,
-        );
-        if show_secondary {
+        // Equal treatment of artist and title is specific to music
+        // notifications; other applications retain their message hierarchy.
+        if notice.app_name == "Shell Lab Music" && show_secondary {
+            let line_height = card_height * 0.5;
+            for (index, text) in [primary, secondary].into_iter().enumerate() {
+                scene.paint.push(Paint::Flow(
+                    canvas.rect(inset, index as f32 * line_height, text_width, line_height),
+                    text.into(),
+                    size,
+                    theme.foreground,
+                    false,
+                ));
+            }
+        } else {
             scene.paragraph(
-                canvas.rect(inset, card_height * 0.58, text_width, card_height * 0.42),
-                secondary,
-                size * 0.76,
-                theme.accent,
+                canvas.rect(
+                    inset,
+                    0.,
+                    text_width,
+                    if show_secondary {
+                        card_height * 0.58
+                    } else {
+                        card_height
+                    },
+                ),
+                primary,
+                size,
+                theme.foreground,
             );
+            if show_secondary {
+                scene.paragraph(
+                    canvas.rect(inset, card_height * 0.58, text_width, card_height * 0.42),
+                    secondary,
+                    size * 0.76,
+                    theme.accent,
+                );
+            }
         }
         for (slot, (index, (_, label))) in notice
             .actions

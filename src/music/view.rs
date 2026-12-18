@@ -92,6 +92,41 @@ impl Draw<'_> {
             },
         );
     }
+    fn icon(&mut self, bounds: Rect, glyph: &str, action: Action, selected: bool, enabled: bool) {
+        let button = self.scene.control(
+            bounds,
+            UiAction::Music(action),
+            self.pointer,
+            selected,
+            enabled,
+        );
+        if button.hot {
+            self.scene
+                .shape(bounds, self.theme.background, self.theme.background, 5.);
+        }
+        let color = if selected {
+            self.theme.accent
+        } else if enabled {
+            self.theme.foreground
+        } else {
+            let mut color = self.theme.secondary;
+            color[3] *= 0.5;
+            color
+        };
+        self.icon_glyph(bounds, glyph, color);
+    }
+
+    fn icon_glyph(&mut self, bounds: Rect, glyph: &str, color: Color) {
+        self.scene.paint.push(Paint::StyledLabel(
+            bounds,
+            glyph.into(),
+            self.size * 1.25,
+            color,
+            "JetBrainsMono Nerd Font".into(),
+            false,
+        ));
+    }
+
     fn entry(&mut self, bounds: Rect, editor: &Editor, placeholder: &str, focused: bool) {
         self.scene
             .shape(bounds, self.theme.panel, self.theme.panel, 6.);
@@ -295,19 +330,67 @@ impl Player {
             theme.panel,
             5.,
         );
-        let center = w / 2.;
+        // Flat icon controls occupy the left group. The remaining width
+        // belongs to track metadata and the timeline.
+        let available = self
+            .selected_track()
+            .is_some_and(|path| self.track(path).is_some())
+            || !self.saved.queue.is_empty();
+        let playing = self.playing();
+        let paused = self.playback_state.status == playback::Status::Paused;
+        for (index, (glyph, action, selected, enabled)) in [
+            ("\u{f040a}", Action::Play, playing, available && !playing),
+            ("\u{f03e4}", Action::Pause, paused, playing),
+            ("\u{f04db}", Action::Stop, false, self.resident()),
+            (
+                "\u{f045f}",
+                Action::Previous,
+                false,
+                self.playback_state.previous,
+            ),
+            ("\u{f0211}", Action::Next, false, self.playback_state.next),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            d.icon(
+                Rect(18. + index as f32 * 44., bottom + 3., 40., 32.),
+                glyph,
+                action,
+                selected,
+                enabled,
+            );
+        }
+        d.icon(
+            Rect(18., bottom + 37., 40., 32.),
+            "\u{f0458}",
+            Action::Repeat,
+            self.saved.repeat,
+            true,
+        );
+        d.icon(
+            Rect(62., bottom + 37., 40., 32.),
+            "\u{f049d}",
+            Action::Shuffle,
+            self.saved.shuffle,
+            true,
+        );
         let volume = match pointer.pressed {
             Some(UiAction::Music(Action::Volume(value))) => u16::from(value),
             _ => (self.playback_state.volume * 100.).round().clamp(0., 200.) as u16,
         };
-        d.center(
-            Rect(18., bottom + 36., 72., 34.),
-            &format!("Vol {volume}%"),
-            d.size * 0.73,
+        let speaker = match volume {
+            0 => "\u{f075f}",
+            1..=33 => "\u{f057f}",
+            34..=66 => "\u{f0580}",
+            _ => "\u{f057e}",
+        };
+        d.icon_glyph(
+            Rect(106., bottom + 37., 36., 32.),
+            speaker,
             theme.foreground,
         );
-        let volume_width = (center - 172.).clamp(1., 160.);
-        let volume_track = Rect(94., bottom + 38., volume_width, 32.);
+        let volume_track = Rect(146., bottom + 37., 102., 32.);
         let bar_y = volume_track.1 + volume_track.3 / 2.;
         let fraction = f32::from(volume.min(100)) / 100.;
         let thumb_x = volume_track.0 + volume_track.2 * (0.025 + 0.95 * fraction);
@@ -334,67 +417,30 @@ impl Player {
             .push((volume_track, volume_track, 100, |value| {
                 UiAction::Music(Action::Volume(value))
             }));
-        let playing_title = self
-            .playback_state
-            .track
-            .as_ref()
-            .filter(|_| self.resident())
-            .map(|track| {
-                if track.artist.is_empty() {
-                    track.title.clone()
-                } else {
-                    format!("{} - {}", track.artist, track.title)
-                }
-            })
-            .unwrap_or_default();
-        let footer_text = if playing_title.is_empty() {
+
+        let timeline = Rect(272., bottom + 37., (w - 344.).max(1.), 32.);
+        let progress = Rect(
+            timeline.0 + timeline.2 * 0.025,
+            bar_y - 2.,
+            timeline.2 * 0.95,
+            4.,
+        );
+        let footer_text = if self.title.text().is_empty() {
             &self.status
         } else {
-            &playing_title
+            self.title.text()
         };
         if !footer_text.is_empty() {
             d.text(
-                Rect(18., bottom + 2., (w - 246.).max(1.), 32.),
+                Rect(progress.0, bottom + 3., (w - progress.0 - 18.).max(1.), 32.),
                 footer_text,
-                d.size * 0.8,
+                d.size * 0.82,
                 theme.foreground,
             );
         }
-        let available = self
-            .selected_track()
-            .is_some_and(|path| self.track(path).is_some())
-            || !self.saved.queue.is_empty();
-        let playing = self.playing();
-        for (offset, icon, action, enabled) in [
-            (-72., "‹‹", Action::Previous, self.playback_state.previous),
-            (
-                -36.,
-                if playing { "Ⅱ" } else { "▶︎" },
-                Action::Transport,
-                available,
-            ),
-            (0., "››", Action::Next, self.playback_state.next),
-            (36., "■", Action::Stop, self.resident()),
-        ] {
-            d.button(
-                Rect(center + offset, bottom + 37., 34., 32.),
-                icon,
-                action,
-                false,
-                enabled,
-            );
-        }
-        d.button(
-            Rect(w - 104., bottom + 37., 86., 32.),
-            "Shuffle",
-            Action::Shuffle,
-            self.saved.shuffle,
-            true,
-        );
-        let position = self.playback_state.position_at(Instant::now());
-        let progress = Rect(w - 204., bottom + 19., 138., 3.);
+        let mut position = self.playback_state.position_at(Instant::now());
         d.scene
-            .shape(progress, theme.background, theme.background, 1.);
+            .shape(progress, theme.background, theme.background, 2.);
         if let Some(length) = self
             .playback_state
             .track
@@ -402,25 +448,27 @@ impl Player {
             .and_then(|track| track.length)
             .filter(|length| *length > 0)
         {
+            if let Some(UiAction::Music(Action::Seek(value))) = pointer.pressed {
+                position = length.saturating_mul(u64::from(value)) / 100;
+            }
             let fraction = (position as f32 / length as f32).clamp(0., 1.);
             d.scene.shape(
                 Rect(progress.0, progress.1, progress.2 * fraction, progress.3),
                 theme.accent,
                 theme.accent,
-                1.,
+                2.,
             );
             if self.playback_state.status != playback::Status::Stopped {
-                let track = Rect(progress.0, bottom + 4., progress.2, 32.);
-                d.scene.sliders.push((track, track, 100, |value| {
+                d.scene.sliders.push((timeline, timeline, 100, |value| {
                     UiAction::Music(Action::Seek(value))
                 }));
             }
         }
         d.center(
-            Rect(w - 60., bottom + 2., 48., 34.),
+            Rect(w - 68., bottom + 37., 50., 32.),
             &crate::media::format_time(position),
-            d.size * 0.73,
-            theme.secondary,
+            d.size * 0.76,
+            theme.foreground,
         );
         if let Some(menu) = &self.context {
             let height = MENU_ROW + 8.;

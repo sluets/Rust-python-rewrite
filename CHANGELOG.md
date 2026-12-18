@@ -1,5 +1,21 @@
 # Changelog
 
+## Music notification artwork and typography · 18 December 2026
+
+Send the available embedded cover through the desktop notification image-path hint after bounded artwork extraction. Give artist and title matching foreground text size and font on separate lines in music notifications and the media dropdown. All 191 combined checks passed, including artwork delivery and fallback, equal text styling and the previous notification behavior. Restarted the home shell and restored the resident player's playback.
+
+## Song-change music notifications · 18 December 2026
+
+Send artist and title through the active desktop notification daemon on initial playback and song changes, including resident playback with the music window closed. Use asynchronous delivery and the daemon's default timeout, and suppress duplicate notices on pause, resume, seek, volume changes and repeat of the current song. All 191 combined checks passed, including delivery to the private native notification service.
+
+## Live shuffle correction · 18 December 2026
+
+Apply shuffle immediately during playback, preserve the current audio stream and position, use the same randomized order for Next, Previous and EOF, and restore library order from the current track when disabled. Persist the shuffled traversal and migrate older randomized path lists without losing the resume track. All 191 combined checks passed, including six-track silent playback and restoration in a fresh worker.
+
+## Music footer redesign and animated track title · 18 December 2026
+
+Implement the approved icon-only two-row footer with separate transport, repeat-current-track, shuffle and live volume on the left, artist/title and a wide seekable progress bar on the right, and elapsed time at its end. Reuse the 10 ms media/notification text replacement for track changes. Persist the repeat preference and support MPRIS LoopStatus for current-track repeat. All 191 combined checks passed, including actual silent repeat and queue advancement.
+
 ## Stop orphaned music helpers · 18 December 2026
 
 Bind playback and artwork FFmpeg processes to the spawning player's lifetime using Linux parent-death SIGKILL and a pre-exec parent identity check. Both ordinary termination and forced kill removed the actual FFmpeg process and audio stream in isolated live tests. All 191 combined checks passed.

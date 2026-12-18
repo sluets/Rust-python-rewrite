@@ -1,7 +1,7 @@
 //! Project-local ordered playlists and queue. Each save is one SQLite transaction.
 use crate::desktop::{sql_text, sqlite};
 use serde::Deserialize;
-use std::{fmt::Write as _, fs, io, path::Path};
+use std::{fmt::Write as _, fs, io, path::Path, sync::Arc};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Playlist {
@@ -15,6 +15,8 @@ pub(super) struct Session {
     pub queue: Vec<String>,
     pub selected: Option<String>,
     pub shuffle: bool,
+    pub shuffle_order: Option<Arc<[usize]>>,
+    pub repeat: bool,
     pub queue_cursor: Option<usize>,
     pub position_us: u64,
     pub volume_percent: Option<u16>,
@@ -38,12 +40,20 @@ struct SavedVolume {
     percent: u16,
 }
 #[derive(Deserialize)]
+struct SavedRepeat {
+    enabled: u8,
+}
+#[derive(Deserialize)]
+struct SavedShuffleOrder {
+    indices: String,
+}
+#[derive(Deserialize)]
 struct Playback {
     shuffle: u8,
     cursor: Option<usize>,
 }
 
-const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS music_lists(id INTEGER PRIMARY KEY, name TEXT NOT NULL); CREATE TABLE IF NOT EXISTS music_tracks(list_id INTEGER NOT NULL, position INTEGER NOT NULL, path TEXT NOT NULL, PRIMARY KEY(list_id, position)); CREATE TABLE IF NOT EXISTS music_selection(path TEXT NOT NULL); CREATE TABLE IF NOT EXISTS music_playback(shuffle INTEGER NOT NULL, cursor INTEGER); CREATE TABLE IF NOT EXISTS music_resume(position INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS music_volume(percent INTEGER NOT NULL);";
+const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS music_lists(id INTEGER PRIMARY KEY, name TEXT NOT NULL); CREATE TABLE IF NOT EXISTS music_tracks(list_id INTEGER NOT NULL, position INTEGER NOT NULL, path TEXT NOT NULL, PRIMARY KEY(list_id, position)); CREATE TABLE IF NOT EXISTS music_selection(path TEXT NOT NULL); CREATE TABLE IF NOT EXISTS music_playback(shuffle INTEGER NOT NULL, cursor INTEGER); CREATE TABLE IF NOT EXISTS music_resume(position INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS music_volume(percent INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS music_repeat(enabled INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS music_shuffle_order(indices TEXT NOT NULL);";
 
 pub(super) fn load(path: &Path) -> io::Result<Session> {
     match fs::metadata(path) {
@@ -129,6 +139,42 @@ pub(super) fn load(path: &Path) -> io::Result<Session> {
             state.volume_percent = rows.first().map(|row| row.percent.min(200));
         }
     }
+    if !sqlite(
+        path,
+        true,
+        "SELECT name FROM sqlite_schema WHERE type='table' AND name='music_repeat';",
+    )?
+    .is_empty()
+    {
+        let bytes = sqlite(path, true, "SELECT enabled FROM music_repeat LIMIT 1;")?;
+        if !bytes.is_empty() {
+            let rows: Vec<SavedRepeat> =
+                serde_json::from_slice(&bytes).map_err(io::Error::other)?;
+            state.repeat = rows.first().is_some_and(|row| row.enabled != 0);
+        }
+    }
+    if !sqlite(
+        path,
+        true,
+        "SELECT name FROM sqlite_schema WHERE type='table' AND name='music_shuffle_order';",
+    )?
+    .is_empty()
+    {
+        let bytes = sqlite(
+            path,
+            true,
+            "SELECT indices FROM music_shuffle_order LIMIT 1;",
+        )?;
+        if !bytes.is_empty() {
+            let rows: Vec<SavedShuffleOrder> =
+                serde_json::from_slice(&bytes).map_err(io::Error::other)?;
+            if let Some(row) = rows.first() {
+                let order: Vec<usize> =
+                    serde_json::from_str(&row.indices).map_err(io::Error::other)?;
+                state.shuffle_order = Some(order.into());
+            }
+        }
+    }
     Ok(state)
 }
 
@@ -144,7 +190,7 @@ pub(super) fn save(path: &Path, state: &Session) -> io::Result<()> {
         Err(error) => return Err(error),
     }
     let mut sql = format!(
-        "PRAGMA temp_store=MEMORY; PRAGMA journal_mode=PERSIST; BEGIN IMMEDIATE; {SCHEMA} DELETE FROM music_tracks; DELETE FROM music_lists; DELETE FROM music_selection; DELETE FROM music_playback; DELETE FROM music_resume; DELETE FROM music_volume;"
+        "PRAGMA temp_store=MEMORY; PRAGMA journal_mode=PERSIST; BEGIN IMMEDIATE; {SCHEMA} DELETE FROM music_tracks; DELETE FROM music_lists; DELETE FROM music_selection; DELETE FROM music_playback; DELETE FROM music_resume; DELETE FROM music_volume; DELETE FROM music_repeat;"
     );
     let lists = std::iter::once((0, "Queue", &state.queue)).chain(
         state
@@ -169,6 +215,7 @@ pub(super) fn save(path: &Path, state: &Session) -> io::Result<()> {
         }
     }
     append_playback(&mut sql, state);
+    append_shuffle_order(&mut sql, state)?;
     sql.push_str("COMMIT;");
     sqlite(path, false, &sql)?;
     Ok(())
@@ -200,19 +247,42 @@ fn append_playback(sql: &mut String, state: &Session) {
         state.position_us.min(i64::MAX as u64)
     )
     .unwrap();
+    write!(
+        sql,
+        "INSERT INTO music_repeat VALUES({});",
+        u8::from(state.repeat)
+    )
+    .unwrap();
     if let Some(volume) = state.volume_percent {
         write!(sql, "INSERT INTO music_volume VALUES({});", volume.min(200)).unwrap();
     }
 }
 
-pub(super) fn save_playback(path: &Path, state: &Session) -> io::Result<()> {
+fn append_shuffle_order(sql: &mut String, state: &Session) -> io::Result<()> {
+    sql.push_str("DELETE FROM music_shuffle_order;");
+    if let Some(order) = &state.shuffle_order {
+        let indices = serde_json::to_string(order.as_ref()).map_err(io::Error::other)?;
+        write!(
+            sql,
+            "INSERT INTO music_shuffle_order VALUES({});",
+            sql_text(&indices)
+        )
+        .unwrap();
+    }
+    Ok(())
+}
+
+pub(super) fn save_playback(path: &Path, state: &Session, order_changed: bool) -> io::Result<()> {
     if !path.is_file() {
         return save(path, state);
     }
     let mut sql = format!(
-        "PRAGMA temp_store=MEMORY; PRAGMA journal_mode=PERSIST; BEGIN IMMEDIATE; {SCHEMA} DELETE FROM music_selection; DELETE FROM music_playback; DELETE FROM music_resume; DELETE FROM music_volume;"
+        "PRAGMA temp_store=MEMORY; PRAGMA journal_mode=PERSIST; BEGIN IMMEDIATE; {SCHEMA} DELETE FROM music_selection; DELETE FROM music_playback; DELETE FROM music_resume; DELETE FROM music_volume; DELETE FROM music_repeat;"
     );
     append_playback(&mut sql, state);
+    if order_changed {
+        append_shuffle_order(&mut sql, state)?;
+    }
     sql.push_str("COMMIT;");
     sqlite(path, false, &sql)?;
     Ok(())

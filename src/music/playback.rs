@@ -5,6 +5,7 @@ mod gio;
 
 use crate::{events::lock_exchange, media::gio::Context};
 use std::{
+    hash::BuildHasher,
     io::{self, Read, Write},
     os::{fd::AsRawFd, unix::net::UnixStream},
     path::{Path, PathBuf},
@@ -46,6 +47,8 @@ pub(super) struct Snapshot {
     pub next: bool,
     pub previous: bool,
     pub shuffle: bool,
+    pub shuffle_order: Arc<[usize]>,
+    pub repeat: bool,
     pub volume: f64,
     pub error: Option<String>,
     pub quit_requested: bool,
@@ -81,6 +84,8 @@ pub(super) enum Command {
         position: u64,
         start: bool,
         shuffle: bool,
+        shuffle_order: Arc<[usize]>,
+        repeat: bool,
     },
     Toggle,
     Play,
@@ -92,6 +97,7 @@ pub(super) enum Command {
     SetPosition(String, i64),
     Volume(f64),
     Shuffle(bool),
+    Repeat(bool),
     Quit,
 }
 #[derive(Clone, Copy)]
@@ -107,6 +113,7 @@ enum Event {
 struct Engine {
     queue: Vec<Option<Track>>,
     state: Snapshot,
+    last_notified: Option<(PathBuf, String, String)>,
     audio: Option<gio::Child>,
     mixer: Option<crate::audio::StreamVolume>,
     volume_revision: u64,
@@ -135,6 +142,7 @@ impl Engine {
                 volume: 1.,
                 ..Default::default()
             },
+            last_notified: None,
             audio: None,
             mixer,
             volume_revision: 0,
@@ -147,6 +155,34 @@ impl Engine {
             events,
             quitting: false,
         }
+    }
+    fn track_notice(&mut self) -> Option<(&Track, Option<&Path>)> {
+        if self.state.status == Status::Stopped {
+            self.last_notified = None;
+            return None;
+        }
+        // Artwork extraction already has a bounded deadline and publishes
+        // completion via GIO. Wait for it so one notification carries the
+        // correct cover, or falls back cleanly when there is no artwork.
+        if self.state.status != Status::Playing || self.art.is_some() {
+            return None;
+        }
+        let track = self.state.track.as_ref()?;
+        if self
+            .last_notified
+            .as_ref()
+            .is_some_and(|(path, artist, title)| {
+                *path == track.path && *artist == track.artist && *title == track.title
+            })
+        {
+            return None;
+        }
+        self.last_notified = Some((
+            track.path.clone(),
+            track.artist.clone(),
+            track.title.clone(),
+        ));
+        Some((track, self.state.artwork.as_deref()))
     }
     fn stop_audio(&mut self) {
         if let Some(mixer) = &self.mixer {
@@ -189,10 +225,72 @@ impl Engine {
             .is_some_and(|track| track.path.is_file())
     }
     fn next_from(&self, cursor: usize) -> Option<usize> {
-        (cursor.saturating_add(1)..self.queue.len()).find(|&index| self.available(index))
+        if self.state.shuffle {
+            let position = self
+                .state
+                .shuffle_order
+                .iter()
+                .position(|&index| index == cursor)?;
+            self.state.shuffle_order[position + 1..]
+                .iter()
+                .copied()
+                .find(|&index| self.available(index))
+        } else {
+            (cursor.saturating_add(1)..self.queue.len()).find(|&index| self.available(index))
+        }
     }
     fn previous_from(&self, cursor: usize) -> Option<usize> {
-        (0..cursor).rev().find(|&index| self.available(index))
+        if self.state.shuffle {
+            let position = self
+                .state
+                .shuffle_order
+                .iter()
+                .position(|&index| index == cursor)?;
+            self.state.shuffle_order[..position]
+                .iter()
+                .rev()
+                .copied()
+                .find(|&index| self.available(index))
+        } else {
+            (0..cursor).rev().find(|&index| self.available(index))
+        }
+    }
+    fn new_shuffle_order(&self, cursor: Option<usize>) -> Arc<[usize]> {
+        let mut order: Vec<_> = (0..self.queue.len()).collect();
+        let start = if let Some(cursor) = cursor.filter(|&index| index < order.len()) {
+            order.swap(0, cursor);
+            1
+        } else {
+            0
+        };
+        let random = std::collections::hash_map::RandomState::new();
+        for index in (start + 1..order.len()).rev() {
+            let other = start + (random.hash_one(index) % (index + 1 - start) as u64) as usize;
+            order.swap(index, other);
+        }
+        order.into()
+    }
+    fn valid_shuffle_order(&self, order: &[usize]) -> bool {
+        if order.len() != self.queue.len() {
+            return false;
+        }
+        let mut seen = vec![false; self.queue.len()];
+        order.iter().all(|&index| {
+            seen.get_mut(index)
+                .is_some_and(|seen| !std::mem::replace(seen, true))
+        })
+    }
+    fn set_shuffle(&mut self, shuffle: bool) {
+        if self.state.shuffle == shuffle {
+            return;
+        }
+        self.state.shuffle = shuffle;
+        self.state.shuffle_order = if shuffle {
+            self.new_shuffle_order(self.state.cursor)
+        } else {
+            Arc::default()
+        };
+        self.capabilities();
     }
     fn capabilities(&mut self) {
         self.state.next = self.state.cursor.and_then(|i| self.next_from(i)).is_some();
@@ -302,7 +400,17 @@ impl Engine {
             .state
             .cursor
             .filter(|i| self.available(*i))
-            .or_else(|| (0..self.queue.len()).find(|&i| self.available(i)));
+            .or_else(|| {
+                if self.state.shuffle {
+                    self.state
+                        .shuffle_order
+                        .iter()
+                        .copied()
+                        .find(|&i| self.available(i))
+                } else {
+                    (0..self.queue.len()).find(|&i| self.available(i))
+                }
+            });
         if cursor != self.state.cursor {
             self.select(cursor, 0);
         }
@@ -409,10 +517,33 @@ impl Engine {
                 position,
                 start,
                 shuffle,
+                shuffle_order,
+                repeat,
             } => {
                 let old_track = self.state.track.clone();
+                // An import refresh supplies metadata for the same library
+                // selection. Keep the worker's latest traversal if GUI
+                // publication has not caught up with a recent shuffle toggle.
+                let refreshing =
+                    !start && self.state.revision != 0 && self.queue.len() == tracks.len();
+                let shuffle = if refreshing {
+                    self.state.shuffle
+                } else {
+                    shuffle
+                };
+                let repeat = if refreshing {
+                    self.state.repeat
+                } else {
+                    repeat
+                };
+                let shuffle_order = if refreshing {
+                    self.state.shuffle_order.clone()
+                } else {
+                    shuffle_order
+                };
                 self.state.revision = revision;
                 self.state.shuffle = shuffle;
+                self.state.repeat = repeat;
                 self.queue = tracks;
                 let mut cursor = cursor.filter(|i| *i < self.queue.len());
                 if !start
@@ -430,6 +561,15 @@ impl Engine {
                         cursor = Some(index);
                     }
                 }
+                self.state.shuffle_order = if shuffle {
+                    if !start && self.valid_shuffle_order(&shuffle_order) {
+                        shuffle_order
+                    } else {
+                        self.new_shuffle_order(cursor)
+                    }
+                } else {
+                    Arc::default()
+                };
                 let track = cursor
                     .and_then(|i| self.queue.get(i))
                     .and_then(Option::as_ref);
@@ -501,7 +641,8 @@ impl Engine {
                 }
             }
             Command::Volume(_) => (),
-            Command::Shuffle(shuffle) => self.state.shuffle = shuffle,
+            Command::Shuffle(shuffle) => self.set_shuffle(shuffle),
+            Command::Repeat(repeat) => self.state.repeat = repeat,
             Command::Quit => {
                 self.pause();
                 self.state.status = Status::Stopped;
@@ -517,7 +658,11 @@ impl Engine {
                 self.stop_audio();
                 self.state.started = None;
                 if success {
-                    let next = self.state.cursor.and_then(|i| self.next_from(i));
+                    let next = if self.state.repeat {
+                        self.state.cursor
+                    } else {
+                        self.state.cursor.and_then(|i| self.next_from(i))
+                    };
                     if next.is_some() {
                         self.move_to(next);
                     } else {
@@ -625,6 +770,14 @@ impl Feed {
                         let _ = notify.write(&[1]);
                         if let Some(server) = server.as_mut() {
                             server.update(&engine.state, seeked);
+                        }
+                        // Coalesce rapid control commands to the track that
+                        // actually remains playing. A missing notification
+                        // service never pauses or delays audio.
+                        if let Some((track, artwork)) = engine.track_notice()
+                            && let Some(server) = server.as_ref()
+                        {
+                            server.notify_track(track, artwork);
                         }
                     }
                     if engine.quitting || worker_stop.load(Ordering::Acquire) {
@@ -785,6 +938,7 @@ fn private_local_playback() {
             length: Some(4_000_000),
         }),
     ];
+    let mut notices = crate::notifications::Feed::start().unwrap();
     let mut playback = Feed::start(root.join("cache")).unwrap();
     let mut bar = media::Feed::start().unwrap();
     assert!(playback.send(Command::Queue {
@@ -793,7 +947,9 @@ fn private_local_playback() {
         cursor: Some(0),
         position: 0,
         start: true,
-        shuffle: false
+        shuffle: false,
+        shuffle_order: Arc::default(),
+        repeat: false,
     }));
     let mut first = wait(|| {
         bar.take()
@@ -804,6 +960,19 @@ fn private_local_playback() {
     assert!(Path::new(first.artwork.as_ref().unwrap()).is_file());
     assert!(first.toggle && first.next && first.can_seek);
     assert!(first.can_quit);
+    let first_notice = wait(|| notices.take().unwrap().flatten());
+    assert_eq!(first_notice.app_name, "Shell Lab Music");
+    assert_eq!(first_notice.summary, "Test Artist");
+    assert_eq!(first_notice.body, "First local");
+    assert!(
+        matches!(&first_notice.icon, Some(crate::notifications::Icon::File(path))
+        if Some(path) == first.artwork.as_ref() && Path::new(path).is_file())
+    );
+    assert!(first_notice.actions.is_empty());
+    notices.request(crate::notifications::Intent::Dismiss(
+        first_notice.generation,
+    ));
+    wait(|| notices.take().unwrap().filter(Option::is_none));
     let index = stream_at("44100Hz", "First local", 100);
     bar.request(&first, Action::MediaVolume(37));
     wait(|| bar.take().filter(|r| r.volume_percent == Some(37)));
@@ -847,15 +1016,30 @@ fn private_local_playback() {
     bar.request(&first, Action::Media);
     first = wait(|| bar.take().filter(|r| r.title == "First local" && r.playing));
     stream_at("44100Hz", "First local", 61);
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(
+        notices.take().unwrap().is_none(),
+        "pause, seek, resume or volume repeated the notice"
+    );
     bar.request(&first, Action::Track(1));
     let second = wait(|| {
         bar.take()
             .filter(|r| r.title == "Second local" && r.playing)
     });
     assert!(second.previous);
+    let notice = wait(|| notices.take().unwrap().flatten());
+    assert_eq!(notice.summary, "Test Artist");
+    assert_eq!(notice.body, "Second local");
+    assert_ne!(notice.generation, first_notice.generation);
+    assert!(
+        !matches!(&notice.icon, Some(crate::notifications::Icon::File(path))
+        if Some(path) == first.artwork.as_ref())
+    );
     stream_at("48000Hz", "Second local", 61);
     bar.request(&second, Action::Track(-1));
     first = wait(|| bar.take().filter(|r| r.title == "First local" && r.playing));
+    let notice = wait(|| notices.take().unwrap().flatten());
+    assert_eq!(notice.body, "First local");
     println!("spotify ready");
     let spotify = wait(|| {
         bar.take()
@@ -864,19 +1048,130 @@ fn private_local_playback() {
     assert_ne!(spotify.owner, first.owner);
     println!("spotify selected");
     first = wait(|| bar.take().filter(|r| r.title == "First local" && r.playing));
+    assert!(playback.send(Command::Repeat(true)));
+    wait(|| playback.take().filter(|s| s.repeat));
+    let previous_track = first.track_id.clone();
+    bar.request(&first, Action::Seek(250));
+    first = wait(|| {
+        bar.take()
+            .filter(|r| r.title == "First local" && r.playing && r.track_id != previous_track)
+    });
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(
+        notices.take().unwrap().is_none(),
+        "repeat sent another notice for the same song"
+    );
+    println!("repeat restarted the same track");
+    assert!(playback.send(Command::Repeat(false)));
+    wait(|| playback.take().filter(|s| !s.repeat));
     bar.request(&first, Action::Seek(250));
     let second = wait(|| {
         bar.take()
             .filter(|r| r.title == "Second local" && r.playing)
     });
+    let notice = wait(|| notices.take().unwrap().flatten());
+    assert_eq!(notice.body, "Second local");
+    assert_eq!(notice.summary, "Test Artist");
+    println!(
+        "verified notifications on initial playback, manual navigation and automatic advancement"
+    );
     println!("automatic queue advancement");
     bar.request(&second, Action::Seek(250));
     wait(|| playback.take().filter(|s| s.status == Status::Stopped));
     wait(|| bar.take().filter(|r| r.owner.is_empty()));
-    assert!(playback.send(Command::Play));
+    // Use the same silent media for six distinct queue entries. Toggling
+    // shuffle during playback must change traversal without restarting audio.
+    let tracks: Vec<_> = (0..6)
+        .map(|index| {
+            Some(Track {
+                path: root.join("first.mp3"),
+                title: format!("Shuffle track {index}"),
+                artist: "Test Artist".into(),
+                album: "Album".into(),
+                length: Some(12_000_000),
+            })
+        })
+        .collect();
+    let saved_tracks = tracks.clone();
+    assert!(playback.send(Command::Queue {
+        revision: 2,
+        tracks,
+        cursor: Some(3),
+        position: 0,
+        start: true,
+        shuffle: false,
+        shuffle_order: Arc::default(),
+        repeat: false,
+    }));
+    let initial = wait(|| {
+        playback
+            .take()
+            .filter(|s| s.revision == 2 && s.status == Status::Playing)
+    });
+    assert_eq!(initial.cursor, Some(3));
+    assert!(playback.send(Command::Shuffle(true)));
+    let shuffled = wait(|| playback.take().filter(|s| s.shuffle));
+    assert_eq!(shuffled.cursor, initial.cursor);
+    assert_eq!(shuffled.track_id, initial.track_id);
+    assert_eq!(shuffled.started, initial.started);
+    let order = shuffled.shuffle_order.clone();
+    assert_eq!(order[0], 3);
+    let mut sorted = order.to_vec();
+    sorted.sort_unstable();
+    assert_eq!(sorted, (0..6).collect::<Vec<_>>());
+    assert!(playback.send(Command::Next));
+    let following = wait(|| playback.take().filter(|s| s.cursor == Some(order[1])));
+    assert_eq!(following.shuffle_order, order);
+    assert!(playback.send(Command::Previous));
+    wait(|| playback.take().filter(|s| s.cursor == Some(3)));
+    assert!(playback.send(Command::Next));
+    let following = wait(|| playback.take().filter(|s| s.cursor == Some(order[1])));
+    // EOF follows the same randomized order rather than the library index.
+    assert!(playback.send(Command::SetPosition(following.object_path(), 11_900_000)));
+    let third = wait(|| playback.take().filter(|s| s.cursor == Some(order[2])));
+    assert_eq!(third.shuffle_order, order);
+    assert!(playback.send(Command::Shuffle(false)));
+    let sequential = wait(|| playback.take().filter(|s| !s.shuffle));
+    assert_eq!(sequential.cursor, third.cursor);
+    assert_eq!(sequential.track_id, third.track_id);
+    assert_eq!(sequential.started, third.started);
+    assert!(sequential.shuffle_order.is_empty());
+    if order[2] < 5 {
+        assert!(playback.send(Command::Next));
+        wait(|| playback.take().filter(|s| s.cursor == Some(order[2] + 1)));
+    } else {
+        assert!(playback.send(Command::Previous));
+        wait(|| playback.take().filter(|s| s.cursor == Some(4)));
+    }
+    println!("live shuffle traversal {order:?}; sequential order restored");
     let reading = wait(|| bar.take().filter(|r| r.playing && r.can_quit));
     bar.request(&reading, Action::MediaQuit);
     wait(|| playback.take().filter(|s| s.quit_requested));
     wait(|| bar.take().filter(|r| r.owner.is_empty()));
-    println!("local playback complete");
+    drop(playback);
+
+    // Restore the saved permutation into a fresh worker at the recorded
+    // cursor; the next track must remain the next track in that permutation.
+    let mut resumed = Feed::start(root.join("cache")).unwrap();
+    assert!(resumed.send(Command::Queue {
+        revision: 1,
+        tracks: saved_tracks,
+        cursor: Some(order[1]),
+        position: 350_000,
+        start: false,
+        shuffle: true,
+        shuffle_order: order.clone(),
+        repeat: false,
+    }));
+    let restored = wait(|| resumed.take().filter(|s| s.revision == 1));
+    assert_eq!(restored.cursor, Some(order[1]));
+    assert_eq!(restored.shuffle_order, order);
+    assert_eq!(restored.position, 350_000);
+    assert!(resumed.send(Command::Play));
+    wait(|| resumed.take().filter(|s| s.status == Status::Playing));
+    assert!(resumed.send(Command::Next));
+    wait(|| resumed.take().filter(|s| s.cursor == Some(order[2])));
+    assert!(resumed.send(Command::Quit));
+    wait(|| resumed.take().filter(|s| s.quit_requested));
+    println!("saved shuffle traversal restored; local playback complete");
 }

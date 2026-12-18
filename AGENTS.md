@@ -6,6 +6,7 @@
 - Delete only inside the repository directory. Never delete anything outside it.
 - Write only inside the current repository directory (`~/Rust-python-rewrite/` on the home PC and `~/Rust_rewrite/` on the laptop). Treat every other path as read-only, including `/tmp` and user-wide configuration and caches. This applies to commands, tools, and their side effects, including temporary files and build output. Check where a tool writes before running it.
 - Keep work visible to the user. Leave any terminal windows opened for the task visible. Show the commands and their output in the session when a visible terminal is unavailable, and share progress during long runs. Surface errors as they happen.
+- For live testing of a changed build, stop affected resident Rust shell processes before rebuilding and restart them after verification. Use the repository startup/restart helpers for the bar and notification daemon, and gracefully Quit the resident music player before reopening it so the new binary loads and playback state is saved.
 
 ## Development guidelines
 

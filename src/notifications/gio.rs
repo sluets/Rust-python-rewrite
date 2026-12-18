@@ -57,6 +57,8 @@ api! {
     register: "g_dbus_connection_register_object" => unsafe extern "C" fn(Handle, Str, Handle, *const VTable, Handle, Option<unsafe extern "C" fn(Handle)>, *mut Handle) -> u32,
     unregister: "g_dbus_connection_unregister_object" => unsafe extern "C" fn(Handle, u32) -> c_int,
     call: "g_dbus_connection_call_sync" => unsafe extern "C" fn(Handle, Str, Str, Str, Str, Handle, Handle, c_int, c_int, Handle, *mut Handle) -> Handle,
+    call_async: "g_dbus_connection_call" => unsafe extern "C" fn(Handle, Str, Str, Str, Str, Handle, Handle, c_int, c_int, Handle, Option<unsafe extern "C" fn(Handle, Handle, Handle)>, Handle),
+    call_finish: "g_dbus_connection_call_finish" => unsafe extern "C" fn(Handle, Handle, *mut Handle) -> Handle,
     emit: "g_dbus_connection_emit_signal" => unsafe extern "C" fn(Handle, Str, Str, Str, Str, Handle, *mut Handle) -> c_int,
     reply: "g_dbus_method_invocation_return_value" => unsafe extern "C" fn(Handle, Handle),
     reply_error: "g_dbus_method_invocation_return_dbus_error" => unsafe extern "C" fn(Handle, Str, Str),
@@ -74,6 +76,8 @@ api! {
     new_uint: "g_variant_new_uint32" => unsafe extern "C" fn(u32) -> Handle,
     new_int: "g_variant_new_int32" => unsafe extern "C" fn(i32) -> Handle,
     new_array: "g_variant_new_array" => unsafe extern "C" fn(Str, *const Handle, usize) -> Handle,
+    new_variant: "g_variant_new_variant" => unsafe extern "C" fn(Handle) -> Handle,
+    new_entry: "g_variant_new_dict_entry" => unsafe extern "C" fn(Handle, Handle) -> Handle,
     new_tuple: "g_variant_new_tuple" => unsafe extern "C" fn(*const Handle, usize) -> Handle,
     new_strv: "g_variant_new_strv" => unsafe extern "C" fn(*const Str, isize) -> Handle,
     timeout_source: "g_timeout_source_new" => unsafe extern "C" fn(u32) -> Handle,
@@ -146,33 +150,66 @@ impl Drop for Variant {
     }
 }
 
-/// Send through the existing notification service on a caller-owned worker.
-pub(super) fn send_timer_notice(summary: &str, body: &str) -> io::Result<()> {
+/// Build the standard Notify message for our own applications.
+fn notice_parameters(
+    app: &CStr,
+    icon: &CStr,
+    summary: &str,
+    body: &str,
+    timeout: i32,
+    artwork: Option<&str>,
+) -> io::Result<Handle> {
     let summary = CString::new(summary)?;
     let body = CString::new(body)?;
-    let session = SessionConnection::connect()
-        .ok_or_else(|| io::Error::other("Could not connect to the session bus"))?;
-    // SAFETY: the connection and variant reply are owned here. The floating
-    // Notify tuple and child variants are consumed by the synchronous call.
+    let artwork = artwork.map(CString::new).transpose()?;
+    // GVariant copies each string and the tuple consumes the floating children.
     unsafe {
         let a = api();
+        let hints = if let Some(artwork) = artwork {
+            let entry = (a.new_entry)(
+                (a.new_string)(c"image-path".as_ptr()),
+                (a.new_variant)((a.new_string)(artwork.as_ptr())),
+            );
+            (a.new_array)(c"{sv}".as_ptr(), &entry, 1)
+        } else {
+            (a.new_array)(c"{sv}".as_ptr(), ptr::null(), 0)
+        };
         let fields = [
-            (a.new_string)(c"Shell Lab Timer".as_ptr()),
+            (a.new_string)(app.as_ptr()),
             (a.new_uint)(0),
-            (a.new_string)(c"appointment-soon".as_ptr()),
+            (a.new_string)(icon.as_ptr()),
             (a.new_string)(summary.as_ptr()),
             (a.new_string)(body.as_ptr()),
             (a.new_strv)(ptr::null(), 0),
-            (a.new_array)(c"{sv}".as_ptr(), ptr::null(), 0),
-            (a.new_int)(0),
+            hints,
+            (a.new_int)(timeout),
         ];
-        let result = Variant::owned((a.call)(
+        Ok((a.new_tuple)(fields.as_ptr(), fields.len()))
+    }
+}
+
+/// Send through the existing notification service on a caller-owned worker.
+pub(super) fn send_timer_notice(summary: &str, body: &str) -> io::Result<()> {
+    let session = SessionConnection::connect()
+        .ok_or_else(|| io::Error::other("Could not connect to the session bus"))?;
+    let parameters = notice_parameters(
+        c"Shell Lab Timer",
+        c"appointment-soon",
+        summary,
+        body,
+        0,
+        None,
+    )?;
+    // SAFETY: the connection and variant reply are owned here. The floating
+    // tuple is consumed by the synchronous call.
+    unsafe {
+        let result = Variant::owned((api().call)(
             session.raw(),
             NAME.as_ptr(),
             PATH.as_ptr(),
             NAME.as_ptr(),
             c"Notify".as_ptr(),
-            (a.new_tuple)(fields.as_ptr(), fields.len()),
+            parameters,
             ptr::null_mut(),
             1,
             2000,
@@ -183,6 +220,52 @@ pub(super) fn send_timer_notice(summary: &str, body: &str) -> io::Result<()> {
             .map(|_| ())
             .ok_or_else(|| io::Error::other("Notification service did not accept the timer notice"))
     }
+}
+
+unsafe extern "C" fn music_notice_done(source: Handle, result: Handle, _: Handle) {
+    // SAFETY: GIO owns the connection and result until this completion.
+    let reply = Variant::owned(unsafe { (api().call_finish)(source, result, ptr::null_mut()) });
+    if reply.is_none() {
+        eprintln!("Music notification delivery: notification service unavailable");
+    }
+}
+
+/// The playback worker already owns a private GIO connection and context.
+/// Send without blocking the audio event loop, using the daemon's default
+/// expiration, the current album artwork, and a themed fallback icon.
+pub(super) fn send_music_notice(
+    session: &SessionConnection,
+    artist: &str,
+    title: &str,
+    artwork: Option<&str>,
+) -> io::Result<()> {
+    let parameters = notice_parameters(
+        c"Shell Lab Music",
+        c"audio-x-generic",
+        artist,
+        title,
+        -1,
+        artwork,
+    )?;
+    // SAFETY: GIO retains the connection for the asynchronous call and
+    // consumes the floating parameters. No callback data is borrowed.
+    unsafe {
+        (api().call_async)(
+            session.raw(),
+            NAME.as_ptr(),
+            PATH.as_ptr(),
+            NAME.as_ptr(),
+            c"Notify".as_ptr(),
+            parameters,
+            ptr::null_mut(),
+            1,
+            2000,
+            ptr::null_mut(),
+            Some(music_notice_done),
+            ptr::null_mut(),
+        );
+    }
+    Ok(())
 }
 
 struct Server<'a> {
@@ -356,6 +439,7 @@ unsafe extern "C" fn method(
                 .collect();
             let incoming = Incoming {
                 replaces: params.child(1).uint(),
+                app_name: params.child(0).string(),
                 summary: params.child(3).string(),
                 body: params.child(4).string(),
                 icon: server.icon(&hints, params.child(2).string()),

@@ -21,10 +21,20 @@ pub(crate) fn send_timer_notice(summary: &str, body: &str) -> io::Result<()> {
     gio::send_timer_notice(summary, body)
 }
 
+pub(crate) fn send_music_notice(
+    session: &crate::media::gio::SessionConnection,
+    artist: &str,
+    title: &str,
+    artwork: Option<&str>,
+) -> io::Result<()> {
+    gio::send_music_notice(session, artist, title, artwork)
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Notice {
     pub id: u32,
     pub generation: u64,
+    pub app_name: String,
     pub summary: String,
     pub body: String,
     pub icon: Option<Icon>,
@@ -79,6 +89,7 @@ impl NotificationText {
 
 pub(super) struct Incoming {
     replaces: u32,
+    app_name: String,
     summary: String,
     body: String,
     icon: Option<Icon>,
@@ -130,6 +141,7 @@ impl Current {
         self.notice = Some(Notice {
             id,
             generation: self.generation,
+            app_name: incoming.app_name,
             summary: incoming.summary,
             body: incoming.body,
             icon: incoming.icon,
@@ -246,6 +258,7 @@ mod tests {
         Incoming {
             replaces,
             timeout,
+            app_name: "Fixture".into(),
             summary: "Summary".into(),
             body: "Body".into(),
             icon: None,

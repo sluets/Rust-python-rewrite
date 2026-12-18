@@ -166,6 +166,7 @@ with tempfile.TemporaryDirectory(dir=ROOT / "tests", prefix="music-playback-") a
     config.write_text("""<busconfig><type>session</type><listen>unix:abstract=shell-lab-music-fixture</listen><auth>EXTERNAL</auth>
     <policy context="default"><allow send_destination="*"/><allow receive_sender="*"/>
     <allow own="org.mpris.MediaPlayer2.ShellLab"/><allow own="org.mpris.MediaPlayer2.spotify"/>
+    <allow own="org.freedesktop.Notifications"/>
     </policy></busconfig>""")
     address = "unix:path=" + str(folder / "bus")
     with subprocess.Popen([

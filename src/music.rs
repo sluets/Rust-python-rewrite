@@ -10,7 +10,7 @@ use crate::input::{Editor, Key};
 use catalog::Track;
 use std::{
     collections::HashMap,
-    hash::{BuildHasher, DefaultHasher, Hash, Hasher},
+    hash::{DefaultHasher, Hash, Hasher},
     io,
     os::{
         fd::AsRawFd,
@@ -19,6 +19,7 @@ use std::{
         unix::net::{SocketAddr, UnixDatagram},
     },
     path::PathBuf,
+    sync::Arc,
     time::{Duration, Instant},
 };
 use storage::Session;
@@ -34,13 +35,15 @@ pub enum Action {
     Refresh,
     DismissMenu,
     PlaySelection,
-    Transport,
+    Play,
+    Pause,
     Previous,
     Next,
     Stop,
     Seek(u8),
     Volume(u8),
     Shuffle,
+    Repeat,
     Scrollbar,
 }
 #[derive(Clone, Debug)]
@@ -68,6 +71,7 @@ pub struct Player {
     instance: UnixDatagram,
     playback: Option<playback::Feed>,
     playback_state: playback::Snapshot,
+    title: crate::motion::TextReplacement,
     queue_revision: u64,
     playback_pending: bool,
     tracks: Vec<Track>,
@@ -152,7 +156,7 @@ impl Player {
     }
     fn load(root: PathBuf, database: PathBuf, instance: UnixDatagram) -> io::Result<Self> {
         instance.set_nonblocking(true)?;
-        let saved = storage::load(&database)?;
+        let mut saved = storage::load(&database)?;
         let index_path = database.with_extension("index.sqlite3");
         let cached = match import::load(&index_path) {
             Ok(cached) => cached,
@@ -164,11 +168,37 @@ impl Player {
         let initial_volume = f64::from(saved.volume_percent.unwrap_or(100)) / 100.;
         let needs_import = cached.is_none();
         let tracks = cached.unwrap_or_default();
-        let lookup = tracks
+        let lookup: HashMap<_, _> = tracks
             .iter()
             .enumerate()
             .map(|(i, track)| (track.path.clone(), i))
             .collect();
+        // Older players stored shuffled paths directly in the queue. Restore
+        // the library order while keeping the resume cursor on the same path.
+        if saved.shuffle_order.is_none() {
+            let before = saved.clone();
+            let current = saved
+                .queue_cursor
+                .and_then(|index| saved.queue.get(index))
+                .cloned();
+            saved.queue.sort_by(|a, b| {
+                lookup
+                    .get(a)
+                    .copied()
+                    .unwrap_or(usize::MAX)
+                    .cmp(&lookup.get(b).copied().unwrap_or(usize::MAX))
+                    .then_with(|| a.cmp(b))
+            });
+            saved.queue_cursor = current
+                .and_then(|path| saved.queue.iter().position(|candidate| *candidate == path));
+            saved.shuffle_order = Some(Arc::default());
+            if !saved.queue.is_empty()
+                && let Err(error) = storage::save(&database, &saved)
+            {
+                eprintln!("Music shuffle migration: {error}");
+                saved = before;
+            }
+        }
         eprintln!("Music library: {} cached tracks", tracks.len());
         let mut player = Self {
             root,
@@ -179,6 +209,7 @@ impl Player {
                 volume: initial_volume,
                 ..Default::default()
             },
+            title: Default::default(),
             queue_revision: 0,
             playback_pending: false,
             tracks,
@@ -261,6 +292,8 @@ impl Player {
             position: self.saved.position_us,
             start,
             shuffle: self.saved.shuffle,
+            shuffle_order: self.saved.shuffle_order.clone().unwrap_or_default(),
+            repeat: self.saved.repeat,
         }) {
             self.queue_revision = revision;
             self.playback_pending = start || self.playback_pending;
@@ -277,7 +310,7 @@ impl Player {
             self.status = "Playback worker unavailable".into();
         }
     }
-    pub fn take_playback(&mut self, height: f32) -> bool {
+    pub fn take_playback(&mut self, height: f32, animate: bool) -> bool {
         let Some(feed) = self.playback.as_mut() else {
             return false;
         };
@@ -288,6 +321,7 @@ impl Player {
                 self.playback_state.status = playback::Status::Stopped;
                 self.playback_state.started = None;
                 self.status = "Playback worker disconnected".into();
+                self.retarget_title(false, Instant::now());
                 return true;
             }
             return false;
@@ -300,16 +334,23 @@ impl Player {
         self.update_playback_selection(&snapshot, height);
         let position = snapshot.position_at(Instant::now());
         let volume = (snapshot.volume * 100.).round().clamp(0., 200.) as u16;
-        let changed = self.saved.selected != previous_selection
+        let order_changed = self.saved.shuffle_order.as_ref() != Some(&snapshot.shuffle_order);
+        let changed = order_changed
+            || self.saved.selected != previous_selection
             || self.saved.queue_cursor != snapshot.cursor
             || self.saved.position_us != position
             || self.saved.shuffle != snapshot.shuffle
+            || self.saved.repeat != snapshot.repeat
             || self.saved.volume_percent != Some(volume);
         self.saved.queue_cursor = snapshot.cursor;
         self.saved.position_us = position;
         self.saved.shuffle = snapshot.shuffle;
+        self.saved.shuffle_order = Some(snapshot.shuffle_order.clone());
+        self.saved.repeat = snapshot.repeat;
         self.saved.volume_percent = Some(volume);
-        if changed && let Err(error) = storage::save_playback(&self.database, &self.saved) {
+        if changed
+            && let Err(error) = storage::save_playback(&self.database, &self.saved, order_changed)
+        {
             eprintln!("Music resume state: {error}");
         }
         if let Some(error) = &snapshot.error {
@@ -321,7 +362,41 @@ impl Player {
             self.status.clear();
         }
         self.playback_state = snapshot;
+        self.retarget_title(animate, Instant::now());
         true
+    }
+
+    fn retarget_title(&mut self, animate: bool, now: Instant) {
+        let title = self
+            .playback_state
+            .track
+            .as_ref()
+            .filter(|_| self.playback_state.status != playback::Status::Stopped)
+            .map(|track| {
+                if track.artist.is_empty() {
+                    track.title.clone()
+                } else {
+                    format!("{} - {}", track.artist, track.title)
+                }
+            })
+            .unwrap_or_default();
+        let animate = animate && !self.title.text().is_empty() && !title.is_empty();
+        self.title.retarget(title, animate, now);
+    }
+
+    pub fn title_deadline(&self) -> Option<Instant> {
+        self.title.deadline()
+    }
+
+    pub fn advance_title(&mut self, now: Instant, animate: bool) -> bool {
+        if self.title.deadline().is_none() {
+            return false;
+        }
+        if !animate {
+            self.retarget_title(false, now);
+            return true;
+        }
+        self.title.advance(now)
     }
 
     fn update_playback_selection(&mut self, snapshot: &playback::Snapshot, height: f32) {
@@ -475,7 +550,16 @@ impl Player {
         if let Some(path) = self.selected_key() {
             self.saved.selected = Some(path);
         }
-        if let Err(error) = storage::save(&self.database, &self.saved) {
+        let save = if start || before.queue != self.saved.queue {
+            storage::save(&self.database, &self.saved)
+        } else {
+            storage::save_playback(
+                &self.database,
+                &self.saved,
+                before.shuffle_order != self.saved.shuffle_order,
+            )
+        };
+        if let Err(error) = save {
             self.saved = before;
             self.status = format!("Could not save: {error}");
             eprintln!("Music playback selection: {error}");
@@ -487,8 +571,13 @@ impl Player {
             || before.queue_cursor != self.saved.queue_cursor
         {
             self.sync_queue(start);
-        } else if before.shuffle != self.saved.shuffle {
-            self.playback_command(playback::Command::Shuffle(self.saved.shuffle));
+        } else {
+            if before.shuffle != self.saved.shuffle {
+                self.playback_command(playback::Command::Shuffle(self.saved.shuffle));
+            }
+            if before.repeat != self.saved.repeat {
+                self.playback_command(playback::Command::Repeat(self.saved.repeat));
+            }
         }
         true
     }
@@ -520,20 +609,12 @@ impl Player {
                 queue.push(path.to_owned());
             }
         }
-        let Some(mut cursor) = cursor else {
+        let Some(cursor) = cursor else {
             return;
         };
-        if self.saved.shuffle {
-            queue.swap(0, cursor);
-            let random = std::collections::hash_map::RandomState::new();
-            for index in (2..queue.len()).rev() {
-                let other = 1 + (random.hash_one(index) % index as u64) as usize;
-                queue.swap(index, other);
-            }
-            cursor = 0;
-        }
         let before = self.saved.clone();
         self.saved.queue = queue;
+        self.saved.shuffle_order = Some(Arc::default());
         self.saved.queue_cursor = Some(cursor);
         self.saved.position_us = 0;
         self.save_playback_edit(before, "", true);
@@ -612,7 +693,7 @@ impl Player {
                 self.last_click = None;
                 self.prepare_playback();
             }
-            Action::Transport => {
+            Action::Play => {
                 if self.saved.queue.is_empty()
                     || (self.playback_state.status == playback::Status::Stopped
                         && self.selected_track().is_some_and(|path| {
@@ -624,9 +705,10 @@ impl Player {
                 {
                     self.prepare_playback();
                 } else {
-                    self.playback_command(playback::Command::Toggle);
+                    self.playback_command(playback::Command::Play);
                 }
             }
+            Action::Pause => self.playback_command(playback::Command::Pause),
             Action::Previous => self.playback_command(playback::Command::Previous),
             Action::Next => self.playback_command(playback::Command::Next),
             Action::Stop => self.playback_command(playback::Command::Stop),
@@ -650,12 +732,18 @@ impl Player {
             Action::Shuffle => {
                 let before = self.saved.clone();
                 self.saved.shuffle = !self.saved.shuffle;
+                self.saved.shuffle_order = Some(Arc::default());
                 let message = if self.saved.shuffle {
                     "Shuffle on"
                 } else {
                     "Shuffle off"
                 };
                 self.save_edit(before, message);
+            }
+            Action::Repeat => {
+                let before = self.saved.clone();
+                self.saved.repeat = !self.saved.repeat;
+                self.save_edit(before, "");
             }
             Action::Search | Action::DismissMenu => (),
             Action::Refresh => self.start_import(),
@@ -780,16 +868,11 @@ fn filtered_playback_queue_shuffle_and_scrollbar_use_visible_results() {
     player.click(Action::Shuffle, height);
     player.click(Action::PlaySelection, height);
     assert!(player.saved.shuffle);
-    assert_eq!(player.saved.queue_cursor, Some(0));
-    assert_eq!(player.saved.queue[0], expected[1]);
-    let mut actual = player.saved.queue.clone();
-    actual.sort();
-    let mut expected_sorted = expected.clone();
-    expected_sorted.sort();
-    assert_eq!(actual, expected_sorted);
+    assert_eq!(player.saved.queue_cursor, Some(1));
+    assert_eq!(player.saved.queue, expected);
     let restored = storage::load(&database).unwrap();
-    assert_eq!(restored.queue, player.saved.queue);
-    assert_eq!(restored.queue_cursor, Some(0));
+    assert_eq!(restored.queue, expected);
+    assert_eq!(restored.queue_cursor, Some(1));
     assert!(restored.shuffle);
     // A playback publication selects the new visible library row, while
     // the active playback order remains the snapshot of the original search.
@@ -813,6 +896,7 @@ fn filtered_playback_queue_shuffle_and_scrollbar_use_visible_results() {
     assert_eq!(player.selected_track(), Some(next_path.as_str()));
     player.saved.queue_cursor = next.cursor;
     player.playback_state = next;
+    player.retarget_title(false, Instant::now());
     let config = crate::config::Config::fixture();
     let scene = player.scene(
         945.,
@@ -830,6 +914,54 @@ fn filtered_playback_queue_shuffle_and_scrollbar_use_visible_results() {
             .iter()
             .any(|(_, _, _, action)| action(61) == crate::state::Action::Music(Action::Volume(61)))
     );
+    let repeat_hit = scene
+        .hits
+        .iter()
+        .find(|(_, action)| *action == crate::state::Action::Music(Action::Repeat))
+        .unwrap()
+        .0;
+    let progress = scene
+        .sliders
+        .iter()
+        .find(|(_, _, _, action)| action(0) == crate::state::Action::Music(Action::Seek(0)))
+        .unwrap()
+        .0;
+    assert!(repeat_hit.0 < progress.0 && progress.2 > 500.);
+    assert!(
+        scene
+            .hits
+            .iter()
+            .any(|(_, action)| *action == crate::state::Action::Music(Action::Pause))
+    );
+    player.click(Action::Repeat, height);
+    assert!(player.saved.repeat);
+    let repeat_scene = player.scene(
+        945.,
+        502.,
+        &config.theme,
+        crate::widgets::Pointer::default(),
+        true,
+    );
+    assert!(repeat_scene.paint.iter().any(|paint| matches!(paint,
+        crate::widgets::Paint::StyledLabel(_, glyph, _, color, _, _) if glyph == "\u{f0458}" && *color == config.theme.accent
+    )));
+    // Track changes reuse the bar/notification replacement timing and
+    // settle immediately when the window is hidden or animation is disabled.
+    let now = Instant::now();
+    player.playback_state.track.as_mut().unwrap().artist = "Another Artist".into();
+    player.retarget_title(true, now);
+    assert_eq!(player.title.text(), "Face to Face - Current Song");
+    assert_eq!(
+        player.title_deadline(),
+        Some(now + Duration::from_millis(10))
+    );
+    assert!(player.advance_title(now + Duration::from_millis(10), true));
+    assert!(player.title.text().starts_with('A'));
+    player.playback_state.track.as_mut().unwrap().title = "New Title".into();
+    player.retarget_title(true, now + Duration::from_millis(10));
+    assert!(player.advance_title(now + Duration::from_millis(20), false));
+    assert_eq!(player.title.text(), "Another Artist - New Title");
+    assert!(player.title_deadline().is_none());
     assert!(scene.hits.iter().all(|(bounds, _)| bounds.0 >= 0.
         && bounds.1 >= 0.
         && bounds.0 + bounds.2 <= 945.
@@ -851,7 +983,11 @@ fn filtered_playback_queue_shuffle_and_scrollbar_use_visible_results() {
     });
     storage::save(&database, &player.saved).unwrap();
     player.saved.volume_percent = Some(61);
-    storage::save_playback(&database, &player.saved).unwrap();
+    player.saved.shuffle_order = Some(Arc::from([1, 2, 0]));
+    storage::save_playback(&database, &player.saved, true).unwrap();
+    assert_eq!(storage::load(&database).unwrap(), player.saved);
+    player.saved.volume_percent = Some(42);
+    storage::save_playback(&database, &player.saved, false).unwrap();
     assert_eq!(storage::load(&database).unwrap(), player.saved);
     // Starting from an unfiltered library includes every track.
     player.click(Action::PlaySelection, height);
@@ -884,6 +1020,27 @@ fn filtered_playback_queue_shuffle_and_scrollbar_use_visible_results() {
     assert_eq!(player.first, 0);
     assert!(player.end_scrollbar_drag());
     assert!(!player.drag_scrollbar(bar.track.1, width, height));
+    // A legacy shuffled path list is migrated to library order without
+    // changing the resumed track or its position.
+    let root = player.root.clone();
+    let mut legacy = player.saved.clone();
+    legacy.queue = vec![
+        expected[2].clone(),
+        expected[0].clone(),
+        expected[1].clone(),
+    ];
+    legacy.queue_cursor = Some(0);
+    legacy.position_us = 42_000_000;
+    legacy.shuffle = true;
+    legacy.shuffle_order = None;
+    storage::save(&database, &legacy).unwrap();
     drop(player);
+    let migrated = Player::load(root, database.clone(), UnixDatagram::unbound().unwrap()).unwrap();
+    assert_eq!(migrated.saved.queue, expected);
+    assert_eq!(migrated.saved.queue_cursor, Some(2));
+    assert_eq!(migrated.saved.position_us, 42_000_000);
+    assert!(migrated.saved.shuffle_order.as_ref().unwrap().is_empty());
+    assert_eq!(storage::load(&database).unwrap(), migrated.saved);
+    drop(migrated);
     fs::remove_dir_all(directory).unwrap();
 }

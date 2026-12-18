@@ -44,6 +44,7 @@ const XML: &CStr = c"<node>
 <property name='PlaybackStatus' type='s' access='read'/>
 <property name='Rate' type='d' access='readwrite'/>
 <property name='Shuffle' type='b' access='readwrite'/>
+<property name='LoopStatus' type='s' access='readwrite'/>
 <property name='Metadata' type='a{sv}' access='read'/>
 <property name='Volume' type='d' access='readwrite'/>
 <property name='Position' type='x' access='read'/>
@@ -213,6 +214,7 @@ fn property(s: &Snapshot, interface: &CStr, name: &CStr) -> Handle {
         b"Volume" => double(s.volume),
         b"Position" => integer(s.position_at(Instant::now())),
         b"Shuffle" => boolean(s.shuffle),
+        b"LoopStatus" => string(if s.repeat { "Track" } else { "None" }),
         b"CanControl" => boolean(true),
         b"CanPlay" | b"CanPause" => boolean(s.track.is_some()),
         b"CanGoNext" => boolean(s.next),
@@ -263,6 +265,14 @@ unsafe extern "C" fn set(
             Command::Volume(value)
         }
         b"Shuffle" => Command::Shuffle(unsafe { (api().get_bool)(value) } != 0),
+        b"LoopStatus" => {
+            let value = unsafe { CStr::from_ptr((api().get_string)(value, ptr::null_mut())) };
+            match value.to_bytes() {
+                b"Track" => Command::Repeat(true),
+                b"None" => Command::Repeat(false),
+                _ => return 0,
+            }
+        }
         b"Rate" => return (unsafe { (api().get_double)(value) } == 1.).into(),
         _ => return 0,
     };
@@ -431,12 +441,34 @@ impl Server {
             )
         };
     }
+    pub(super) fn notify_track(&self, track: &Track, artwork: Option<&Path>) {
+        let artist = if track.artist.is_empty() {
+            "Shell Lab Music"
+        } else {
+            &track.artist
+        };
+        let title = if track.title.is_empty() {
+            "Unknown track"
+        } else {
+            &track.title
+        };
+        let artwork = artwork.map(file_uri);
+        if let Err(error) = crate::notifications::send_music_notice(
+            &self.session,
+            artist,
+            title,
+            artwork.as_deref(),
+        ) {
+            eprintln!("Music notification delivery: {error}");
+        }
+    }
     pub fn update(&mut self, state: &Snapshot, seeked: bool) {
         self.data.state = state.clone();
         let names = [
             "PlaybackStatus",
             "Metadata",
             "Shuffle",
+            "LoopStatus",
             "Volume",
             "CanPlay",
             "CanPause",

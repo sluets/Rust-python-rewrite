@@ -390,8 +390,10 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         {
             surface.frames.dirty = true;
         }
+        let animate_music = app.config.theme.animation_ms != 0 && app.surfaces.contains_key(&0);
         if let Some(player) = app.music_player.as_mut() {
-            let changed = player.take_playback(music_height);
+            let changed = player.take_playback(music_height, animate_music);
+            let changed = player.advance_title(std::time::Instant::now(), animate_music) || changed;
             let open = player.take_open();
             let quitting = player.quit_requested();
             let resident = player.resident();
@@ -811,6 +813,11 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .chain(app.model.snapshot().deadline())
                 .chain(media_progress_deadline)
                 .chain(music_progress_deadline)
+                .chain(
+                    app.music_player
+                        .as_ref()
+                        .and_then(crate::music::Player::title_deadline),
+                )
                 .chain(music_checkpoint_deadline)
                 .chain(app.tooltip.deadline())
                 .chain(app.graphics_deadline())
