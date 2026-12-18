@@ -202,3 +202,20 @@ fn screen_off_delay_is_scoped_to_power_config() {
     assert!(edited("power", "[style]", "screen_off_delay_ms = 0\n[style]").is_err());
     assert!(edited("media", "[style]", "screen_off_delay_ms = 4500\n[style]").is_err());
 }
+
+#[test]
+fn tooltip_offsets_are_optional_and_scoped_to_tray() {
+    let original = Config::fixture();
+    assert_eq!(original.views[6].0.tooltip_x_offset, None);
+    assert_eq!(original.views[6].0.tooltip_y_offset, None);
+    let config = edited(
+        "tray",
+        "[style]",
+        "tooltip_x_offset = -24\ntooltip_y_offset = 12\n[style]",
+    )
+    .unwrap();
+    assert_eq!(config.views[6].0.tooltip_x_offset, Some(-24));
+    assert_eq!(config.views[6].0.tooltip_y_offset, Some(12));
+    assert!(edited("tray", "[style]", "tooltip_x_offset = 16385\n[style]").is_err());
+    assert!(edited("clock", "[style]", "tooltip_y_offset = 12\n[style]").is_err());
+}

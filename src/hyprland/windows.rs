@@ -417,6 +417,23 @@ pub fn focus_application(desktop_id: &str, startup_class: Option<&str>) -> io::R
     Ok(true)
 }
 
+/// Focus the resident shell's own window without matching another process
+/// that happens to use the same application ID.
+pub fn focus_own_window(app_id: &str) -> io::Result<()> {
+    let socket = command_socket()?;
+    let payload = snapshot_at(&socket, Query::Clients)?;
+    let snapshot = client_snapshot(&payload, -1, app_id).map_err(io::Error::other)?;
+    let pid = i64::from(std::process::id());
+    if let Some(window) = snapshot
+        .windows
+        .iter()
+        .find(|window| window.identity.pid == pid && window.class == app_id)
+    {
+        dispatch(&socket, &focus_request(&window.identity))?;
+    }
+    Ok(())
+}
+
 /// Reopening the live wallpaper picker brings its existing window to the
 /// focused regular workspace, preserving its current gallery position.
 pub fn reuse_wallpaper_picker() -> io::Result<bool> {

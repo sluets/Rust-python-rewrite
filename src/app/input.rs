@@ -52,6 +52,11 @@ impl App {
         let Some(s) = self.surfaces.get_mut(&id) else {
             return;
         };
+        if let Some(player) = self.music_player.as_mut() {
+            self.quit |= player.key(key, s.height as f32);
+            s.frames.dirty = true;
+            return;
+        }
         if let Some(editor) = self.editor.as_mut() {
             if editor.typing() {
                 editor.key(key);
@@ -227,6 +232,23 @@ impl App {
         }
     }
     pub(super) fn scroll_view(&mut self, value: f64) {
+        if let Some(player) = self.music_player.as_mut() {
+            if let Some(surface) = self.surfaces.get_mut(&0) {
+                self.wheel += value;
+                let steps = (self.wheel / 10.).trunc() as isize;
+                if steps != 0 {
+                    self.wheel -= steps as f64 * 10.;
+                    player.scroll(
+                        steps,
+                        self.pointer_xy.1,
+                        surface.width as f32,
+                        surface.height as f32,
+                    );
+                    surface.frames.dirty = true;
+                }
+            }
+            return;
+        }
         if let Some(s) = self.focus.and_then(|id| self.surfaces.get_mut(&id)) {
             s.frames.dirty |= s.nav.take().is_some();
         }
@@ -330,6 +352,14 @@ impl App {
     pub(super) fn motion(&mut self, x: f64, y: f64, moved: bool) {
         let moved = moved && (x as f32, y as f32) != self.pointer_xy;
         self.pointer_xy = (x as f32, y as f32);
+        if self.focus == Some(0)
+            && let Some(player) = self.music_player.as_mut()
+            && let Some(surface) = self.surfaces.get_mut(&0)
+            && player.drag_scrollbar(y as f32, surface.width as f32, surface.height as f32)
+        {
+            surface.frames.dirty = true;
+            return;
+        }
         if let Some(id) = self.focus
             && Self::suppressed(self.suppress_hover, id)
         {
@@ -388,6 +418,9 @@ impl App {
     }
     pub(super) fn leave(&mut self) {
         self.wheel = 0.;
+        if let Some(player) = &mut self.music_player {
+            player.end_scrollbar_drag();
+        }
         if let Some(s) = self.focus.take().and_then(|id| self.surfaces.get_mut(&id)) {
             s.hover = None;
             s.pressed = None;

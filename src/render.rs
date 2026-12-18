@@ -663,6 +663,17 @@ impl Renderer {
                         row.1 += height;
                     }
                 }
+                Paint::LeftLabel(r, text, size, color) => {
+                    let r = physical(*r);
+                    let size = size * scale;
+                    let lines = crate::layout::fit_lines(text, r.2, 1, |text| {
+                        self.measure(text, size, font, false)
+                    });
+                    if let Some(text) = lines.first() {
+                        let buffer = self.shape(text, size, font, false);
+                        self.draw_buffer(r, buffer, size, *color, Some(0.));
+                    }
+                }
                 Paint::Label(r, text, size, c) => {
                     self.text(physical(*r), text, size * scale, font, *c, false)
                 }

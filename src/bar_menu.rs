@@ -94,19 +94,28 @@ impl Anchor {
         })
     }
     pub fn placement(self, bar: &Bar, menu: &Layout) -> Placement {
-        let width = menu.width.min(self.bar_width.max(1) as u32);
+        let x_offset = if self.sound_center.is_some() || self.tray_item.is_some() {
+            0
+        } else {
+            menu.x_offset
+        };
+        self.placement_for(bar, menu.width, x_offset, menu.y_offset)
+    }
+    pub fn placement_for(self, bar: &Bar, width: u32, x_offset: i32, y_offset: i32) -> Placement {
+        let width = width.min(self.bar_width.max(1) as u32);
         let room = (self.bar_width - width as i32).max(0);
         // Use the hit only to confirm the module exists. Text changes must never move a menu.
         let natural = if self.from_right { room } else { 0 };
         let position = self
             .sound_center
             .or(self.tray_item.map(|(_, center)| center))
-            .map_or(natural + menu.x_offset, |center| {
+            .map_or(natural, |center| {
                 (center - width as f32 / 2.).round() as i32
-            });
+            })
+            + x_offset;
         let left = bar.margin + position.clamp(0, room);
         // A zero-exclusive-zone overlay already starts below reserved surfaces.
-        let top = menu.y_offset
+        let top = y_offset
             + if bar.reserve_space {
                 0
             } else {
@@ -245,6 +254,26 @@ mod tests {
             c.bar.modules.reverse();
         }
     }
+    #[test]
+    fn tooltip_offsets_shift_centered_anchor_and_clamp_horizontally() {
+        let mut config = Config::fixture();
+        config.bar.margin = 8;
+        config.bar.reserve_space = true;
+        let mut scene = Scene::default();
+        scene
+            .hits
+            .push((Rect(480., 4., 40., 30.), Action::TrayBarItem(9)));
+        let anchor = Anchor::read_tray_item(1, 9, &scene, 1000, 38).unwrap();
+        let base = anchor.placement_for(&config.bar, 200, 0, 6);
+        let shifted = anchor.placement_for(&config.bar, 200, -20, 15);
+        assert_eq!(shifted.left, base.left - 20);
+        assert_eq!(shifted.top, base.top + 9);
+        assert_eq!(anchor.placement_for(&config.bar, 200, -16384, 6).left, 8);
+        assert_eq!(anchor.placement_for(&config.bar, 200, 16384, 6).left, 808);
+        config.bar.reserve_space = false;
+        assert_eq!(anchor.placement_for(&config.bar, 200, 0, -3).top, 43);
+    }
+
     #[test]
     fn only_supported_panels_can_follow_the_bar() {
         let load = |name: &str, x: i32| {

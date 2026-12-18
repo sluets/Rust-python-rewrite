@@ -5,6 +5,7 @@
 #[allow(unsafe_code)]
 mod gio;
 mod state;
+pub(crate) use state::{sql_text, sqlite};
 
 mod bookmarks;
 pub(crate) mod icons;
@@ -129,6 +130,12 @@ fn builtins() -> impl Iterator<Item = Entry> {
             "Utility",
         ),
         ("timer", "Timer", "Shell Lab · Stopwatch and alarm", "Timer"),
+        (
+            "music",
+            "Music Player",
+            "Shell Lab · Music library and playlists",
+            "Music",
+        ),
         (
             "theme",
             "Theme Editor",
@@ -370,7 +377,7 @@ impl Catalog {
                 }
                 if let Some(mode) = entry.builtin {
                     let mut command = Command::new(std::env::current_exe()?);
-                    command.args(["--app", mode]);
+                    command.args(["--app", if mode == "timer" { "live-timer" } else { mode }]);
                     if allow_software {
                         command.arg("--allow-software");
                     }

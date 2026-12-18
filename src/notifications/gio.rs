@@ -74,6 +74,8 @@ api! {
     fixed_array: "g_variant_get_fixed_array" => unsafe extern "C" fn(Handle, *mut usize, usize) -> Handle,
     new_string: "g_variant_new_string" => unsafe extern "C" fn(Str) -> Handle,
     new_uint: "g_variant_new_uint32" => unsafe extern "C" fn(u32) -> Handle,
+    new_int: "g_variant_new_int32" => unsafe extern "C" fn(i32) -> Handle,
+    new_array: "g_variant_new_array" => unsafe extern "C" fn(Str, *const Handle, usize) -> Handle,
     new_tuple: "g_variant_new_tuple" => unsafe extern "C" fn(*const Handle, usize) -> Handle,
     new_strv: "g_variant_new_strv" => unsafe extern "C" fn(*const Str, isize) -> Handle,
     timeout_source: "g_timeout_source_new" => unsafe extern "C" fn(u32) -> Handle,
@@ -143,6 +145,48 @@ impl Variant {
 impl Drop for Variant {
     fn drop(&mut self) {
         unsafe { (api().variant_unref)(self.0) }
+    }
+}
+
+/// Send through the existing notification service on a caller-owned worker.
+pub(super) fn send_timer_notice(summary: &str, body: &str) -> io::Result<()> {
+    let summary = CString::new(summary)?;
+    let body = CString::new(body)?;
+    // SAFETY: the connection and variant reply are owned here. The floating
+    // Notify tuple and child variants are consumed by the synchronous call.
+    unsafe {
+        let a = api();
+        let connection = (a.bus)(2, ptr::null_mut(), ptr::null_mut());
+        if connection.is_null() {
+            return Err(io::Error::other("Could not connect to the session bus"));
+        }
+        let fields = [
+            (a.new_string)(c"Shell Lab Timer".as_ptr()),
+            (a.new_uint)(0),
+            (a.new_string)(c"appointment-soon".as_ptr()),
+            (a.new_string)(summary.as_ptr()),
+            (a.new_string)(body.as_ptr()),
+            (a.new_strv)(ptr::null(), 0),
+            (a.new_array)(c"{sv}".as_ptr(), ptr::null(), 0),
+            (a.new_int)(0),
+        ];
+        let result = Variant::owned((a.call)(
+            connection,
+            NAME.as_ptr(),
+            PATH.as_ptr(),
+            NAME.as_ptr(),
+            c"Notify".as_ptr(),
+            (a.new_tuple)(fields.as_ptr(), fields.len()),
+            ptr::null_mut(),
+            1,
+            2000,
+            ptr::null_mut(),
+            ptr::null_mut(),
+        ));
+        (a.unref)(connection);
+        result
+            .map(|_| ())
+            .ok_or_else(|| io::Error::other("Notification service did not accept the timer notice"))
     }
 }
 

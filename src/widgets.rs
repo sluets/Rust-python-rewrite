@@ -35,6 +35,7 @@ pub enum Paint {
     Box(Rect, Color, Color, f32, f32, Color),
     Flow(Rect, String, f32, Color, bool),
     Label(Rect, String, f32, Color),
+    LeftLabel(Rect, String, f32, Color),
 }
 type Slider = (Rect, Rect, u8, fn(u8) -> Action);
 #[derive(Default)]
@@ -103,12 +104,12 @@ impl Scene {
         theme: &Theme,
         style: Option<&TrayStyle>,
     ) {
+        let tint = match style.map_or(TrayIconColor::Original, |style| style.icon_color) {
+            TrayIconColor::Original => None,
+            TrayIconColor::Monochrome => Some((theme.foreground, theme.background)),
+            TrayIconColor::Accent => Some((theme.accent, theme.background)),
+        };
         if let Some(source) = &item.icon {
-            let tint = match style.map_or(TrayIconColor::Original, |style| style.icon_color) {
-                TrayIconColor::Original => None,
-                TrayIconColor::Monochrome => Some((theme.foreground, theme.background)),
-                TrayIconColor::Accent => Some((theme.accent, theme.background)),
-            };
             self.paint.push(Paint::TraySource(
                 bounds,
                 format!("tray:{}:{}", item.id, item.icon_revision),
@@ -119,6 +120,21 @@ impl Scene {
         } else {
             let initial = item.title.chars().next().unwrap_or('?').to_string();
             self.label(bounds, &initial, bounds.3 * 0.75, theme.foreground);
+        }
+        if let Some(overlay) = &item.overlay {
+            let size = bounds.2.min(bounds.3) * 0.55;
+            self.paint.push(Paint::TraySource(
+                Rect(
+                    bounds.0 + bounds.2 - size,
+                    bounds.1 + bounds.3 - size,
+                    size,
+                    size,
+                ),
+                format!("tray-overlay:{}:{}", item.id, item.icon_revision),
+                overlay.clone(),
+                radius * 0.55,
+                tint,
+            ));
         }
     }
     pub fn paragraph(&mut self, r: Rect, text: &str, size: f32, color: Color) {

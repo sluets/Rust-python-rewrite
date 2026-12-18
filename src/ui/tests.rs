@@ -29,6 +29,46 @@ fn filtered_pointer_and_keyboard_activate_same_original_app() {
     assert!(!model.snapshot().open[0]);
 }
 #[test]
+fn installed_launcher_matches_sample_geometry_and_uses_single_lines() {
+    let config = Config::fixture();
+    let mut model = MockProvider::default();
+    let draw = |model: &MockProvider| {
+        View {
+            config: &config,
+            model: model.snapshot(),
+            hover: None,
+            pressed: None,
+        }
+        .preview(0, 460., 400.)
+    };
+    let sample = draw(&model);
+    let title = "An application with a long name";
+    let detail = "A long description that must fit within one row of the launcher";
+    model.set_installed_apps(
+        vec![(title.into(), detail.into()); 6],
+        vec![None; 6],
+        None,
+        6,
+    );
+    let installed = draw(&model);
+    assert_eq!(installed.hits, sample.hits);
+    assert!(installed.paint.iter().any(|paint| matches!(paint,
+        Paint::Label(_, text, _, _) if text == "Search apps")));
+    for text in [title, detail] {
+        assert!(installed.paint.iter().any(|paint| matches!(paint,
+            Paint::Flow(_, label, _, _, false) if label == text)));
+        assert!(!installed.paint.iter().any(|paint| matches!(paint,
+            Paint::Flow(_, label, _, _, true) if label == text)));
+    }
+    assert!(!installed.paint.iter().any(|paint| matches!(paint,
+        Paint::Label(_, text, _, _) | Paint::Flow(_, text, _, _, _) if text.contains("Ctrl+"))));
+    model.launcher_status("No matching window".into());
+    let error = draw(&model);
+    assert!(error.paint.iter().any(|paint| matches!(paint,
+        Paint::Flow(_, text, _, _, false) if text == "No matching window")));
+}
+
+#[test]
 fn updates_are_scoped_to_affected_views() {
     use SurfaceKind::*;
     assert!(Bar.affected_by(Action::Media));
@@ -653,6 +693,72 @@ fn tray_color_modes_are_configurable_and_keep_hit_geometry() {
 }
 
 #[test]
+fn tray_overlay_draws_in_icon_corner_without_changing_hit_target() {
+    use crate::{
+        images::Source,
+        tray::{Item, Snapshot as TraySnapshot},
+    };
+    let mut config = Config::fixture();
+    config.bar.modules = vec![Module::Tray];
+    config.bar.tray = Some(toml::from_str("icon_size = 20\nicon_color = 'monochrome'").unwrap());
+    let mut model = MockProvider::default();
+    let item = Item {
+        id: 81,
+        app_id: "fixture".into(),
+        title: "Fixture".into(),
+        icon: Some(Source::File("assets/icons/Mail.svg".into())),
+        overlay: Some(Source::File("assets/icons/Timer.svg".into())),
+        tooltip: None,
+        icon_revision: 1,
+        attention: false,
+        passive: false,
+    };
+    model.update_tray(
+        TraySnapshot {
+            items: vec![item.clone()],
+            ..Default::default()
+        },
+        &config.bar.modules,
+    );
+    let draw = |model: &MockProvider| {
+        View {
+            config: &config,
+            model: model.snapshot(),
+            hover: None,
+            pressed: None,
+        }
+        .live_bar(400., 38., None, measure)
+    };
+    let with_overlay = draw(&model);
+    let icons: Vec<_> = with_overlay
+        .paint
+        .iter()
+        .filter_map(|paint| match paint {
+            Paint::TraySource(bounds, key, _, _, tint) => Some((*bounds, key, *tint)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(icons.len(), 2);
+    assert!(icons[1].1.starts_with("tray-overlay:"));
+    assert_eq!(icons[0].2, icons[1].2);
+    let (base, badge) = (icons[0].0, icons[1].0);
+    assert!((base.0 + base.2 - badge.0 - badge.2).abs() < 0.01);
+    assert!((base.1 + base.3 - badge.1 - badge.3).abs() < 0.01);
+    assert!((badge.2 - base.2 * 0.55).abs() < 0.01);
+    model.update_tray(
+        TraySnapshot {
+            items: vec![Item {
+                overlay: None,
+                ..item
+            }],
+            ..Default::default()
+        },
+        &config.bar.modules,
+    );
+    assert_eq!(with_overlay.hits, draw(&model).hits);
+}
+
+#[test]
 fn live_tray_uses_registered_ids_and_native_menu_rows() {
     use crate::{
         images::Source,
@@ -667,6 +773,8 @@ fn live_tray_uses_registered_ids_and_native_menu_rows() {
         app_id: format!("item-{id}"),
         title: format!("Item {id}"),
         icon: Some(Source::File("assets/icons/Mail.svg".into())),
+        overlay: None,
+        tooltip: None,
         icon_revision: 1,
         attention: false,
         passive,
@@ -805,6 +913,131 @@ fn live_tray_uses_registered_ids_and_native_menu_rows() {
 }
 
 #[test]
+fn live_timer_status_survives_closing_its_window() {
+    use crate::tools::Tool;
+    let mut config = Config::fixture();
+    config.bar.modules = vec![Module::Timer];
+    let mut model = MockProvider::default();
+    let draw = |model: &MockProvider| {
+        View {
+            config: &config,
+            model: model.snapshot(),
+            hover: None,
+            pressed: None,
+        }
+        .live_bar(800., 38., None, measure)
+    };
+    assert!(draw(&model).hits.is_empty());
+    for action in [
+        Action::Toggle(9),
+        Action::Time(Tool::Run),
+        Action::Time(Tool::Page(1)),
+        Action::Time(Tool::Watch),
+        Action::Time(Tool::Page(2)),
+        Action::Time(Tool::Arm),
+        Action::Close(9),
+    ] {
+        model.activate(action, 0);
+    }
+    let scene = draw(&model);
+    assert!(!model.snapshot().open[9]);
+    assert!(scene.paint.iter().any(|paint| match paint {
+        Paint::Label(_, text, _, _) | Paint::StyledLabel(_, text, _, _, _, _) => {
+            text.contains("Timer ") && text.contains("SW ") && text.contains("Alarm ")
+        }
+        _ => false,
+    }));
+    let (bounds, action) = scene
+        .hits
+        .iter()
+        .find(|(_, action)| *action == Action::Toggle(9))
+        .unwrap();
+    assert_eq!(
+        scene.hit(bounds.0 + bounds.2 / 2., bounds.1 + bounds.3 / 2.),
+        Some(*action)
+    );
+    model.activate(*action, 0);
+    assert!(model.snapshot().open[9]);
+    assert!(model.snapshot().timer.end.is_some());
+    assert!(model.snapshot().timer.watch.is_some());
+    assert!(model.snapshot().timer.alarm_at.is_some());
+}
+
+#[test]
+fn volume_status_image_matches_dedicated_tray_alignment() {
+    use crate::{
+        images::Source,
+        tray::{Item, Snapshot as TraySnapshot},
+    };
+    let mut config = Config::fixture();
+    config.theme.size = 20;
+    config.bar.modules = vec![Module::Network, Module::Bluetooth, Module::Volume];
+    config.bar.tray = Some(toml::from_str("icon_size = 20\nicon_color = 'monochrome'").unwrap());
+    let mut model = MockProvider::default();
+    model.set_volume_icons(crate::audio::VolumeIcons::fixture("assets/icons/Audio.svg"));
+    model.update_tray(
+        TraySnapshot {
+            items: [(11, "nm-applet"), (12, "blueman")]
+                .map(|(id, app_id)| Item {
+                    id,
+                    app_id: app_id.into(),
+                    title: app_id.into(),
+                    icon: Some(Source::File("assets/icons/Mail.svg".into())),
+                    overlay: None,
+                    tooltip: None,
+                    icon_revision: 1,
+                    attention: false,
+                    passive: false,
+                })
+                .into(),
+            ..Default::default()
+        },
+        &config.bar.modules,
+    );
+    for offset in [-2, 2] {
+        config.bar.text_y_offset = offset;
+        let scene = View {
+            config: &config,
+            model: model.snapshot(),
+            hover: None,
+            pressed: None,
+        }
+        .live_bar(400., 38., None, measure);
+        let icons: Vec<_> = scene
+            .paint
+            .iter()
+            .filter_map(|paint| match paint {
+                Paint::TraySource(bounds, _, _, _, tint) => {
+                    assert_eq!(
+                        *tint,
+                        Some((config.theme.foreground, config.theme.background))
+                    );
+                    Some(bounds)
+                }
+                Paint::TintedImage(bounds, _, _, color, background) => {
+                    assert_eq!(
+                        (*color, *background),
+                        (config.theme.foreground, config.theme.background)
+                    );
+                    Some(bounds)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(icons.len(), 3);
+        for bounds in icons {
+            assert_eq!((bounds.1, bounds.2, bounds.3), (9., 20., 20.));
+        }
+        assert!(
+            scene
+                .hits
+                .iter()
+                .any(|(_, action)| *action == Action::Volume)
+        );
+    }
+}
+
+#[test]
 fn dedicated_network_and_bluetooth_items_are_routed_without_duplicates() {
     use crate::tray::{Item, Menu, Snapshot as TraySnapshot};
     let mut config = Config::fixture();
@@ -819,6 +1052,8 @@ fn dedicated_network_and_bluetooth_items_are_routed_without_duplicates() {
         app_id: app_id.into(),
         title: app_id.into(),
         icon: None,
+        overlay: None,
+        tooltip: None,
         icon_revision: 1,
         attention: false,
         passive: false,

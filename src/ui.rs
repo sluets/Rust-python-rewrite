@@ -14,12 +14,14 @@ use std::fs;
 pub enum SurfaceKind {
     Lab,
     Bar,
+    Tooltip,
     Preview(usize),
 }
 impl SurfaceKind {
     pub fn theme(self, c: &Config) -> &Theme {
         match self {
             Self::Bar => &c.theme,
+            Self::Tooltip => &c.views[6].1,
             Self::Lab => &c.views[10].1,
             Self::Preview(i) => &c.views[i].1,
         }
@@ -32,6 +34,7 @@ impl SurfaceKind {
     ) -> Scene {
         match self {
             Self::Bar => view.bar(w, h, measure),
+            Self::Tooltip => Scene::frame(w, h, self.theme(view.config)),
             Self::Lab => view.lab(w, h),
             Self::Preview(i) => view.preview(i, w, h),
         }
@@ -43,8 +46,8 @@ impl SurfaceKind {
         match action {
             Calc(_) => self == Self::Preview(8),
             Time(_) | Tick => self == Self::Preview(9),
-            Theme(_) | LabPage(_) | ScrollSamples(_) | SampleChoice(_) | RunMotion | Round
-            | Fade | Reset => self == Self::Lab,
+            Music(_) | Theme(_) | LabPage(_) | ScrollSamples(_) | SampleChoice(_) | RunMotion
+            | Round | Fade | Reset => self == Self::Lab,
             Choose(0, _) => self == Self::Lab,
             MoveWindow(_) | FavoriteApp(_) | HideApp(_) | ToggleHiddenApps => false,
             MarkWindow(_) => self == Self::Preview(0),

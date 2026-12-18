@@ -38,7 +38,8 @@ impl DebugOptions {
                     | Paint::StyledLabel(r, ..)
                     | Paint::Box(r, ..)
                     | Paint::Flow(r, ..)
-                    | Paint::Label(r, ..) => *r,
+                    | Paint::Label(r, ..)
+                    | Paint::LeftLabel(r, ..) => *r,
                 };
                 s.paint.push(outline(r, [0.2, 0.85, 1., 0.72]));
             }

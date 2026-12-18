@@ -67,7 +67,31 @@ impl App {
         let g = &self.globals;
         let wl = g.compositor.as_ref().unwrap().create_surface(q, id);
         let slot = id.saturating_sub(PREVIEW) as usize;
-        let (role, width, height) = if id >= PREVIEW
+        let (role, width, height) = if id == TOOLTIP {
+            let display = self.tooltip.display.as_ref().expect("tooltip display");
+            let shell = g.shell.as_ref().expect("layer-shell required");
+            let surface = shell.get_layer_surface(
+                &wl,
+                g.outputs.get(&display.anchor.output),
+                layers::Layer::Overlay,
+                "hyprshell-tray-tooltip".into(),
+                q,
+                id,
+            );
+            surface.set_keyboard_interactivity(layer::KeyboardInteractivity::None);
+            surface.set_anchor(layer::Anchor::Top | layer::Anchor::Left);
+            surface.set_exclusive_zone(0);
+            display.configure(&surface);
+            // Empty input region lets pointer events pass through the tooltip.
+            let region = g.compositor.as_ref().unwrap().create_region(q, ());
+            wl.set_input_region(Some(&region));
+            region.destroy();
+            (
+                Role::Overlay(surface),
+                display.placement.width as i32,
+                display.height as i32,
+            )
+        } else if id >= PREVIEW
             && !(slot == 1 && self.wallpaper_picker.is_some())
             && !(slot == 0
                 && self.model.snapshot().launcher_source != crate::state::LauncherSource::Demo)
@@ -130,7 +154,14 @@ impl App {
                     .expect("xdg-shell required")
                     .get_xdg_surface(&wl, q, id);
             let top = x.get_toplevel(q, id);
-            let (title, key, w, h) = if self.editor.is_some() {
+            let (title, key, w, h) = if self.music_player.is_some() {
+                (
+                    "Music Player",
+                    10,
+                    crate::music::WIDTH,
+                    crate::music::HEIGHT,
+                )
+            } else if self.editor.is_some() {
                 ("Theme editor", 10, 880, 668)
             } else if id == 0 {
                 {
@@ -142,7 +173,11 @@ impl App {
                 let (w, h) = self.config.views[i].0.dimensions();
                 (NAMES[i], i, w, h)
             };
-            if self.editor.is_some() {
+            if self.music_player.is_some() {
+                top.set_title(title.into());
+                top.set_app_id(crate::music::APP_ID.into());
+                top.set_min_size(780, 540);
+            } else if self.editor.is_some() {
                 top.set_title(title.into());
                 top.set_app_id("hyprshell.theme".into());
                 top.set_min_size(660, 501);
@@ -268,8 +303,13 @@ impl App {
             if !s.ready || !s.frames.drawable() || s.width <= 0 || s.height <= 0 {
                 continue;
             }
+            let name = if id == 0 && self.music_player.is_some() {
+                "music"
+            } else {
+                surface_name(id)
+            };
             if self.trace {
-                eprintln!("begin {} id={id}", surface_name(id));
+                eprintln!("begin {name} id={id}");
             }
             let started = std::time::Instant::now();
             let (w, h) = (
@@ -300,6 +340,26 @@ impl App {
             let size = (s.width as f32, s.height as f32);
             let surface = surface_kind(id);
             let mut build = |v: View<'_>| {
+                if let Some(player) = &self.music_player {
+                    return player.scene(
+                        size.0,
+                        size.1,
+                        &self.config.theme,
+                        crate::widgets::Pointer {
+                            hover: v.hover,
+                            pressed: v.pressed,
+                        },
+                        self.keyboard_focus == Some(id),
+                    );
+                }
+                if surface == SurfaceKind::Tooltip {
+                    return self
+                        .tooltip
+                        .display
+                        .as_ref()
+                        .expect("tooltip display")
+                        .scene(size, surface.theme(&self.config));
+                }
                 if let Some(editor) = &self.editor {
                     return editor.scene(size, v.hover, v.pressed, surface.theme(&self.config));
                 }
@@ -359,7 +419,11 @@ impl App {
                     }
                 }
             }
-            let theme = surface.theme(&self.config);
+            let theme = if self.music_player.is_some() {
+                &self.config.theme
+            } else {
+                surface.theme(&self.config)
+            };
             if self.keyboard_focus == Some(id)
                 && let Some(target) = s.nav
                 && !s.scene.focus_ring(target, theme.foreground)
@@ -370,7 +434,7 @@ impl App {
             renderer.draw(&s.scene.paint, w, h, s.scale, &theme.font);
             s.waiting_images = renderer.waiting;
             s.wl.damage_buffer(0, 0, w, h);
-            if id == 0 && self.trace {
+            if id == 0 && self.trace && self.music_player.is_none() {
                 eprintln!(
                     "playground {w}x{h}, animating={} {}",
                     s.scene.animating,
@@ -391,7 +455,7 @@ impl App {
                 (s.stats.glyphs, s.stats.textures) = renderer.counts();
                 eprintln!(
                     "render {} #{} {}x{} {:.3}ms swap={:?} draws={} glyphs={} textures={}",
-                    surface_name(id),
+                    name,
                     s.stats.frames,
                     w,
                     h,
@@ -405,7 +469,7 @@ impl App {
             if self.trace || elapsed.as_millis() >= 100 {
                 eprintln!(
                     "frame {} id={id} total={elapsed:?} swap={:?}",
-                    surface_name(id),
+                    name,
                     swap_start.elapsed()
                 );
             }
@@ -435,7 +499,7 @@ impl App {
     }
     pub(super) fn reload(&mut self) {
         // Keep the draft and its original file snapshots intact for conflict detection.
-        if self.editor.is_some() {
+        if self.editor.is_some() || self.music_player.is_some() {
             // Refresh the window frame and controls, but never replace the in-memory draft.
             if let Ok(c) = Config::read() {
                 self.config = c;
@@ -448,6 +512,7 @@ impl App {
         match Config::read() {
             Err(e) => eprintln!("Reload rejected, keeping last configuration. {e}"),
             Ok(c) => {
+                self.clear_tooltip();
                 if c.bar.modules != self.config.bar.modules
                     && let Some(tray) = self.model.snapshot().live_tray.clone()
                 {

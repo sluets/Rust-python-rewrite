@@ -9,6 +9,20 @@ use std::time::Instant;
 #[derive(Default)]
 pub struct MockProvider(Snapshot);
 impl MockProvider {
+    pub fn take_timer_notice(&mut self) -> Option<(&'static str, String)> {
+        let notice = self.0.timer_notice.take();
+        if notice.is_some() {
+            self.0.open[2] = false;
+        }
+        notice
+    }
+    pub fn show_timer_notice(&mut self, notice: (&'static str, String)) {
+        self.0.timer_notice = Some(notice);
+        self.0.open[2] = true;
+    }
+    pub fn set_volume_icons(&mut self, icons: crate::audio::VolumeIcons) {
+        self.0.volume_icons = Some(icons);
+    }
     pub fn update_audio(&mut self, snapshot: crate::audio::Snapshot) {
         self.0.live_audio = Some(snapshot);
     }
@@ -452,7 +466,7 @@ impl MockProvider {
                     .saturating_add_signed(steps)
                     .min(state.wallpapers.len().saturating_sub(3))
             }
-            Theme(_) => (),
+            Theme(_) | Music(_) => (),
             SampleChoice(i) => state.sample_on = i == 1,
             RunMotion => state.motion_start = Some(Instant::now()),
             Track(_) | Media | Seek(_) if state.empty => return,
@@ -596,6 +610,7 @@ impl MockProvider {
                 } else {
                     crate::tools::time(duration.into())
                 };
+                state.timer_notice_revision = state.timer_notice_revision.wrapping_add(1);
                 state.timer_notice = Some((title, format!("{detail}  ·  Click to dismiss")));
                 state.open[2] = true;
             }

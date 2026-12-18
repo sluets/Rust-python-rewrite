@@ -163,6 +163,19 @@ impl App {
         }
     }
     pub(super) fn dispatch(&mut self, action: Action) {
+        if let Some(player) = self.music_player.as_mut() {
+            if let Action::Music(action) = action {
+                let height = self
+                    .surfaces
+                    .get(&0)
+                    .map_or(crate::music::HEIGHT as f32, |surface| surface.height as f32);
+                player.click(action, height);
+                if let Some(surface) = self.surfaces.get_mut(&0) {
+                    surface.frames.dirty = true;
+                }
+            }
+            return;
+        }
         if let Action::LivePower(choice) = action {
             if let Some(feed) = &self.power_feed
                 && self.model.snapshot().open[3]
@@ -433,11 +446,21 @@ impl App {
         let before = self.model.snapshot();
         let old_timer = before.timer.bar_state();
         let old_notice = before.timer_notice.clone();
+        let old_notice_revision = before.timer_notice_revision;
         self.model.activate_timed(
             action,
             self.config.views[10].1.animation_ms,
             self.config.views[7].1.animation_ms,
         );
+        if let Some(control) = &self.timer_control
+            && self.model.snapshot().timer_notice_revision != old_notice_revision
+            && let Some(notice) = self.model.take_timer_notice()
+            && let Err(error) =
+                control.notify(self.model.snapshot().timer_notice_revision, notice.clone())
+        {
+            eprintln!("Could not start timer notification delivery: {error}");
+            self.model.show_timer_notice(notice);
+        }
         if self.standalone == Some(0) && !self.model.snapshot().open[0] {
             self.standalone = (8..10).find(|i| self.model.snapshot().open[*i]).or(Some(0));
         }
