@@ -4,6 +4,7 @@ use super::*;
 pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut theme_editor = false;
     let mut live_workspaces = false;
+    let mut notification_daemon = false;
     let mut switch_windows = false;
     let mut installed_apps = false;
     let mut bookmark_database = None;
@@ -16,6 +17,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--demo" => {
+                notification_daemon = false;
                 live_workspaces = false;
                 switch_windows = false;
                 installed_apps = false;
@@ -25,11 +27,18 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 lab = true
             }
             "--app" => {
+                notification_daemon = false;
                 theme_editor = false;
                 live_workspaces = false;
                 switch_windows = false;
                 installed_apps = false;
                 match args.next().as_deref() {
+                    Some("notification-daemon") => {
+                        notification_daemon = true;
+                        standalone = None;
+                        bars = false;
+                        lab = false;
+                    }
                     Some("theme") => {
                         theme_editor = true;
                         standalone = None;
@@ -94,6 +103,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 );
                 println!("shell-lab --hyprland-monitors | --hyprland-workspaces");
                 println!("shell-lab --app live-bar");
+                println!("shell-lab --app notification-daemon");
                 println!("shell-lab --app windows | --app applications");
                 println!("shell-lab --app applications [--firefox-bookmarks PATH]");
                 return Ok(());
@@ -175,6 +185,8 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         live_workspaces: live_workspaces.then(Default::default),
         workspace_feed,
         media_feed,
+        notification_feed: None,
+        notification_suspended: false,
         window_switcher,
         desktop_launcher,
         debug,
@@ -198,6 +210,15 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     if bars && app.globals.shell.is_none() {
         return Err("layer-shell unavailable. Try --app playground".into());
+    }
+    if notification_daemon {
+        if app.globals.shell.is_none() || app.globals.wm.is_none() {
+            return Err("Notification daemon requires layer-shell and xdg-shell".into());
+        }
+        app.model
+            .update_notification(None, false, std::time::Instant::now());
+        app.notification_feed = Some(crate::notifications::Feed::start()?);
+        eprintln!("Notification daemon listening on org.freedesktop.Notifications");
     }
     if let Some(i) = standalone {
         if app.globals.wm.is_none() {
@@ -223,6 +244,54 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut media_progress_deadline: Option<std::time::Instant> = None;
     let application_move = loop {
         queue.dispatch_pending(&mut app)?;
+        if let Some(feed) = app.notification_feed.as_mut()
+            && let Some(notice) = feed.take()?
+        {
+            app.notification_suspended = false;
+            let previous_height = app
+                .model
+                .snapshot()
+                .live_notification
+                .as_ref()
+                .map_or(0, crate::notifications::Notice::extra_height);
+            let new_height = notice
+                .as_ref()
+                .map(crate::notifications::Notice::extra_height);
+            let animate = app.config.views[2].1.animation_ms != 0
+                && app
+                    .surfaces
+                    .get(&(PREVIEW + 2))
+                    .is_some_and(|surface| surface.window.is_some() && !surface.frames.suspended);
+            app.model
+                .update_notification(notice, animate, std::time::Instant::now());
+            if let Some(surface) = app.surfaces.get_mut(&(PREVIEW + 2)) {
+                surface.pressed = None;
+                surface.hover = None;
+                surface.nav = None;
+                surface.frames.dirty = true;
+                if let Role::Overlay(layer) = &surface.role
+                    && let Some(extra_height) = new_height
+                    && extra_height != previous_height
+                {
+                    let layout = &app.config.views[2].0;
+                    layer.set_size(layout.width, layout.height + extra_height);
+                    surface.wl.commit();
+                }
+            }
+        }
+        if app
+            .model
+            .advance_notification_text(std::time::Instant::now())
+            && let Some(surface) = app.surfaces.get_mut(&(PREVIEW + 2))
+        {
+            surface.frames.dirty = true;
+            if app.trace {
+                eprintln!(
+                    "Live notification text step: active={}",
+                    app.model.snapshot().notification_text.deadline().is_some()
+                );
+            }
+        }
         if !app.quit
             && let Some(update) = app
                 .window_switcher
@@ -416,6 +485,10 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .unwrap_or(-1),
                 clock: minute_timer.as_ref().map_or(-1, events::MinuteTimer::fd),
                 media: app.media_feed.as_ref().map_or(-1, crate::media::Feed::fd),
+                notifications: app
+                    .notification_feed
+                    .as_ref()
+                    .map_or(-1, crate::notifications::Feed::fd),
             },
             app.model.snapshot().timer.alarm_at,
         )? {

@@ -57,6 +57,7 @@ impl SurfaceKind {
             Month(_) => self == Self::Preview(4),
             Menu(_) | HighlightCommand(_) | Command(_) => self == Self::Preview(6),
             Dismiss(_) | Replay => self == Self::Preview(7),
+            NotificationDismiss(_) | NotificationInvoke(_, _) => self == Self::Preview(2),
             Toggle(6) | Close(6) => matches!(self, Self::Bar | Self::Lab),
             Toggle(_) | Close(_) => self == Self::Lab,
             Workspace(_) | LiveWorkspace(_) | Clock => self == Self::Bar,

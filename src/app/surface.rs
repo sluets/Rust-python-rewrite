@@ -33,11 +33,23 @@ impl App {
                 layout,
                 anchor.map(|a| a.placement(&self.config.bar, layout)),
             );
+            let extra_height = if index == 2 {
+                self.model
+                    .snapshot()
+                    .live_notification
+                    .as_ref()
+                    .map_or(0, crate::notifications::Notice::extra_height)
+            } else {
+                0
+            };
+            if extra_height != 0 {
+                b.set_size(layout.width, layout.height + extra_height);
+            }
             if index != 2 && b.version() >= 4 {
                 b.set_keyboard_interactivity(layer::KeyboardInteractivity::OnDemand);
             }
             let (w, h) = layout.dimensions();
-            (Role::Overlay(b), w, h)
+            (Role::Overlay(b), w, h + extra_height as i32)
         } else if id == 0 || id >= PREVIEW {
             let x =
                 g.wm.as_ref()
@@ -123,7 +135,18 @@ impl App {
     pub(super) fn draw(&mut self, q: &Q) {
         for i in 0..10 {
             let id = PREVIEW + i;
-            if self.model.snapshot().open[i as usize] && self.globals.wm.is_some() {
+            let notification_available = i != 2
+                || self.notification_feed.is_none()
+                || (!self.notification_suspended && !self.globals.outputs.is_empty());
+            if !notification_available
+                && self.model.snapshot().notification_text.deadline().is_some()
+            {
+                self.model.settle_notification_text();
+            }
+            if self.model.snapshot().open[i as usize]
+                && self.globals.wm.is_some()
+                && notification_available
+            {
                 if !self.surfaces.contains_key(&id) {
                     self.create(id, q)
                 }
@@ -321,6 +344,9 @@ impl App {
                 {
                     self.model.settle_media_title(c.bar.max_title_chars);
                 }
+                if c.views[2].1.animation_ms == 0 {
+                    self.model.settle_notification_text();
+                }
                 // Role changes require a fresh wl_surface. Keep the mock model alive.
                 if self.globals.shell.is_some() {
                     for index in 0..10 {
@@ -377,6 +403,11 @@ impl App {
                             layout,
                             self.menu_anchors[index].map(|v| v.placement(&c.bar, layout)),
                         );
+                        if index == 2
+                            && let Some(notice) = &self.model.snapshot().live_notification
+                        {
+                            layer.set_size(layout.width, layout.height + notice.extra_height());
+                        }
                         s.wl.commit();
                     }
                     if let Role::Bar(b) = &s.role

@@ -31,6 +31,7 @@ impl DebugOptions {
                     Paint::Artwork { bounds, .. } => *bounds,
                     Paint::Image(r, ..)
                     | Paint::TintedImage(r, ..)
+                    | Paint::NotificationIcon(r, ..)
                     | Paint::Input(r, ..)
                     | Paint::GradientFrame(r, ..)
                     | Paint::StyledLabel(r, ..)

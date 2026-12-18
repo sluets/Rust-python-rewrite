@@ -56,12 +56,14 @@ impl View<'_> {
         } as f32;
         let media_override = live && (b.media_font.is_some() || b.media_font_size.is_some());
         let mut s = Scene::frame(w, h, t);
-        let media = if let Some(reading) = &m.live_media {
-            if reading.owner.is_empty() {
-                ["No media".into(), "No media".into()]
-            } else {
-                [m.live_title.text().into(), "Paused".into()]
-            }
+        let media_hidden = live
+            && m.live_media
+                .as_ref()
+                .is_none_or(|reading| reading.owner.is_empty() || reading.stopped);
+        let media = if media_hidden {
+            [String::new(), String::new()]
+        } else if m.live_media.is_some() {
+            [m.live_title.text().into(), "Paused".into()]
         } else if m.empty {
             ["No media".into(), "No media".into()]
         } else {
@@ -124,6 +126,7 @@ impl View<'_> {
                         item("Workspaces unavailable".into(), None, false);
                     }
                 },
+                Media if media_hidden => (),
                 Media => item(
                     media[usize::from(!m.playing)].clone(),
                     Some(Action::Media),

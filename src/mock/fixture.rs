@@ -83,6 +83,8 @@ impl Default for Snapshot {
             .map(|(a, b)| (a.into(), b.into()))
             .into(),
             notification: ("NoMeansNo – Rags".into(), "Tauon  /  Now playing".into()),
+            live_notification: None,
+            notification_text: Default::default(),
             clock: crate::clock::Reading::demo(),
             volume: "64%".into(),
             workspace: 2,

@@ -9,6 +9,29 @@ use std::time::Instant;
 #[derive(Default)]
 pub struct MockProvider(Snapshot);
 impl MockProvider {
+    pub fn update_notification(
+        &mut self,
+        notice: Option<crate::notifications::Notice>,
+        animate: bool,
+        now: Instant,
+    ) {
+        self.0.notification_text.retarget(
+            notice.as_ref(),
+            animate && self.0.live_notification.is_some(),
+            now,
+        );
+        self.0.open[2] = notice.is_some();
+        self.0.live_notification = notice;
+        self.0.timer_notice = None;
+    }
+    pub fn advance_notification_text(&mut self, now: Instant) -> bool {
+        self.0.notification_text.advance(now)
+    }
+    pub fn settle_notification_text(&mut self) {
+        self.0
+            .notification_text
+            .retarget(self.0.live_notification.as_ref(), false, Instant::now());
+    }
     pub fn snapshot(&self) -> &Snapshot {
         &self.0
     }
@@ -363,6 +386,7 @@ impl MockProvider {
                     state.cards[i] = false;
                 }
             }
+            NotificationDismiss(_) | NotificationInvoke(_, _) => return,
             Replay => state.cards = [true; 3],
             Workspace(n) => state.workspace = n,
             LiveWorkspace(_) => return,

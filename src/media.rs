@@ -1,7 +1,8 @@
 //! Opt-in MPRIS client. All D-Bus round trips run off the GUI thread.
-mod gio;
+pub(crate) mod gio;
 mod position;
 mod title;
+pub(crate) use position::artwork_path;
 pub use position::{Position, format_time};
 use std::{
     io::{Read, Write},
@@ -12,7 +13,6 @@ use std::{
         mpsc,
     },
 };
-pub use title::TitleAnimation;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Reading {
@@ -242,6 +242,10 @@ fn private_player_lifecycle() {
     let mut feed = Feed::start().unwrap();
     let reading = next_reading(&mut feed);
     let external = gio::Players::connect().unwrap();
+    external.fixture_name(&reading.owner, c"StopPlayer");
+    assert_eq!(next_reading(&mut feed), Reading::default());
+    external.fixture_name(&reading.owner, c"PausePlayer");
+    assert!(next_reading(&mut feed).same_track(&reading));
     external.fixture_name(&reading.owner, c"RemovePlayer");
     assert_eq!(next_reading(&mut feed), Reading::default());
     external.fixture_name(&reading.owner, c"RestorePlayer");

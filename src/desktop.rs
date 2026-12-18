@@ -7,7 +7,7 @@ mod gio;
 mod state;
 
 mod bookmarks;
-mod icons;
+pub(crate) mod icons;
 
 use crate::hyprland::windows::ApplicationMove;
 use std::{
@@ -20,6 +20,61 @@ use std::{
 };
 
 pub const APP_ID: &str = "hyprshell.applications";
+
+fn bar_utility_command(
+    action: crate::state::Action,
+) -> Option<(&'static str, &'static [&'static str])> {
+    use crate::state::Action;
+    match action {
+        Action::Network => Some(("kitty", &["-e", "nmtui"])),
+        Action::Bluetooth => Some(("blueman-manager", &[])),
+        Action::Volume => Some(("pavucontrol", &[])),
+        _ => None,
+    }
+}
+
+pub fn launch_bar_utility(action: crate::state::Action) -> bool {
+    let Some((program, arguments)) = bar_utility_command(action) else {
+        return false;
+    };
+    // Wait on the child off the GUI thread so exited utilities are reaped
+    // without introducing an idle polling timer.
+    if let Err(error) = std::thread::Builder::new()
+        .name(format!("launch-{program}"))
+        .spawn(move || {
+            match Command::new(program)
+                .args(arguments)
+                .stdin(std::process::Stdio::null())
+                .status()
+            {
+                Ok(status) if status.success() => (),
+                Ok(status) => eprintln!("{program} exited with {status}"),
+                Err(error) => eprintln!("Could not launch {program}: {error}"),
+            }
+        })
+    {
+        eprintln!("Could not start {program} launcher: {error}");
+    }
+    true
+}
+
+#[test]
+fn bar_utility_actions_use_the_reference_commands() {
+    use crate::state::Action;
+    assert_eq!(
+        bar_utility_command(Action::Network),
+        Some(("kitty", &["-e", "nmtui"][..]))
+    );
+    assert_eq!(
+        bar_utility_command(Action::Bluetooth),
+        Some(("blueman-manager", &[][..]))
+    );
+    assert_eq!(
+        bar_utility_command(Action::Volume),
+        Some(("pavucontrol", &[][..]))
+    );
+    assert_eq!(bar_utility_command(Action::Media), None);
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Entry {

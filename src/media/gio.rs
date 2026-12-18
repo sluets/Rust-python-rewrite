@@ -25,6 +25,57 @@ const DBUS: &CStr = c"org.freedesktop.DBus";
 const PLAYER_PATH: &CStr = c"/org/mpris/MediaPlayer2";
 const PLAYER: &CStr = c"org.mpris.MediaPlayer2.Player";
 
+fn music_candidate(name: &str) -> bool {
+    let Some(player) = name.strip_prefix("org.mpris.MediaPlayer2.") else {
+        return false;
+    };
+    // Browser MPRIS names commonly include a per-instance suffix. Exclude
+    // them before creating proxies or counting the discovery limit.
+    let application = player
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    !application.is_empty()
+        && !matches!(
+            application.as_str(),
+            "firefox"
+                | "firefox-esr"
+                | "firefox-nightly"
+                | "librewolf"
+                | "floorp"
+                | "zen"
+                | "chromium"
+                | "chrome"
+                | "google-chrome"
+                | "brave"
+                | "vivaldi"
+                | "opera"
+                | "microsoft-edge"
+                | "edge"
+        )
+}
+
+#[test]
+fn browser_names_are_excluded_before_discovery() {
+    for player in [
+        "firefox.instance123",
+        "Firefox",
+        "firefox-esr",
+        "chromium.instance42",
+        "brave",
+        "google-chrome",
+    ] {
+        assert!(!music_candidate(&format!(
+            "org.mpris.MediaPlayer2.{player}"
+        )));
+    }
+    for player in ["tauon", "spotify", "vlc", "ShellLabFixture"] {
+        assert!(music_candidate(&format!("org.mpris.MediaPlayer2.{player}")));
+    }
+    assert!(!music_candidate("org.freedesktop.DBus"));
+}
+
 macro_rules! api {
     ($($field:ident: $symbol:literal => $ty:ty),+ $(,)?) => {
         struct Api {
@@ -90,32 +141,35 @@ fn api() -> Option<&'static Api> {
     .as_ref()
 }
 
-pub(super) struct Context(Handle);
+pub(crate) struct Context(Handle);
 // SAFETY: GMainContext is explicitly thread-safe. Only the worker acquires and
 // iterates it; the GUI may wake it or release its shared ownership.
 unsafe impl Send for Context {}
 unsafe impl Sync for Context {}
 
 impl Context {
-    pub(super) fn new() -> Option<Self> {
+    pub(crate) fn new() -> Option<Self> {
         // SAFETY: creates a new owned context.
         Some(Self(unsafe { (api()?.context_new)() }))
     }
 
-    pub(super) fn wake(&self) {
+    pub(crate) fn wake(&self) {
         // SAFETY: context lives as long as the Arc that owns it.
         unsafe { (api().unwrap().context_wakeup)(self.0) }
     }
 
-    pub(super) fn iterate(&self) {
+    pub(crate) fn iterate(&self) {
         // SAFETY: only the worker calls iterate, with this context pushed.
         unsafe { (api().unwrap().context_iteration)(self.0, 1) };
     }
 
-    pub(super) fn enter(&self) -> ContextGuard<'_> {
+    pub(crate) fn enter(&self) -> ContextGuard<'_> {
         // SAFETY: the matching guard pops on this same worker thread.
         unsafe { (api().unwrap().context_push)(self.0) };
         ContextGuard(self)
+    }
+    pub(crate) fn raw(&self) -> *mut c_void {
+        self.0
     }
 }
 
@@ -125,7 +179,7 @@ impl Drop for Context {
     }
 }
 
-pub(super) struct ContextGuard<'a>(&'a Context);
+pub(crate) struct ContextGuard<'a>(&'a Context);
 impl Drop for ContextGuard<'_> {
     fn drop(&mut self) {
         unsafe { (api().unwrap().context_pop)(self.0.0) }
@@ -467,7 +521,7 @@ impl Players {
             return;
         }
         let mut names = result.child(0).map(|v| v.strings()).unwrap_or_default();
-        names.retain(|name| name.starts_with("org.mpris.MediaPlayer2."));
+        names.retain(|name| music_candidate(name));
         names.sort_unstable();
         names.truncate(8);
         self.proxies.retain(|name, _| names.contains(name));
@@ -528,7 +582,12 @@ impl Players {
     }
 
     pub(super) fn reading(&self, previous: &Reading, refresh_position: bool) -> Reading {
-        let readings: Vec<_> = self.proxies.values().filter_map(Proxy::reading).collect();
+        let readings: Vec<_> = self
+            .proxies
+            .values()
+            .filter_map(Proxy::reading)
+            .filter(|reading| !reading.stopped)
+            .collect();
         // Keep the displayed player if it is still playing, and when all
         // players are paused. A newly playing player takes precedence.
         let mut selected = readings

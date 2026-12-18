@@ -55,6 +55,29 @@ impl App {
         }
     }
     pub(super) fn dispatch(&mut self, action: Action) {
+        if let Some(feed) = &self.notification_feed {
+            use crate::notifications::Intent;
+            let intent = match action {
+                Action::NotificationDismiss(generation) => Some(Intent::Dismiss(generation)),
+                Action::NotificationInvoke(generation, index) => {
+                    Some(Intent::Invoke(generation, index))
+                }
+                Action::Close(2) => self
+                    .model
+                    .snapshot()
+                    .live_notification
+                    .as_ref()
+                    .map(|notice| Intent::Dismiss(notice.generation)),
+                _ => None,
+            };
+            if let Some(intent) = intent {
+                feed.request(intent);
+                return;
+            }
+        }
+        if self.workspace_feed.is_some() && crate::desktop::launch_bar_utility(action) {
+            return;
+        }
         if let Some(feed) = &self.media_feed
             && matches!(action, Action::Media | Action::Track(_) | Action::Seek(_))
         {
