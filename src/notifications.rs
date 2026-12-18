@@ -214,12 +214,7 @@ impl Feed {
                 Err(error) => return Err(error),
             }
         }
-        Ok(self
-            .shared
-            .latest
-            .lock()
-            .expect("notification snapshot")
-            .take())
+        Ok(crate::events::lock_exchange(&self.shared.latest).take())
     }
     pub fn request(&self, intent: Intent) {
         match self.requests.try_send(intent) {
@@ -240,7 +235,7 @@ impl Drop for Feed {
 }
 
 fn publish(shared: &Shared, wake: &mut UnixStream, notice: &Option<Notice>) {
-    *shared.latest.lock().expect("notification snapshot") = Some(notice.clone());
+    *crate::events::lock_exchange(&shared.latest) = Some(notice.clone());
     let _ = wake.write(&[1]);
 }
 

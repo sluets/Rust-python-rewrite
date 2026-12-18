@@ -5,7 +5,10 @@ use cosmic_text::{
     Attrs, Buffer, CacheKey, Family, FontSystem, Metrics, Shaping, SwashCache, SwashContent,
 };
 use glow::{self as gl, HasContext};
-use std::{collections::HashMap, rc::Rc};
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    rc::Rc,
+};
 type LabelKey = (String, String, u32, bool);
 const SIDE: i32 = 1024;
 #[derive(Clone, Copy)]
@@ -25,9 +28,12 @@ struct Texture {
 pub struct Renderer {
     glyph_texture: gl::Texture,
     textures: HashMap<String, (Option<Texture>, u64)>,
+    texture_limit: usize,
+    preload: Option<VecDeque<String>>,
     notification_key: Option<String>,
     tick: u64,
     loader: Option<Loader>,
+    image_worker_failed: bool,
     ready: Vec<(String, Option<Pixels>)>,
     pub waiting: bool,
     pub calls: usize,
@@ -146,9 +152,12 @@ impl Renderer {
             Ok(Self {
                 glyph_texture,
                 textures: HashMap::new(),
+                texture_limit: MAX_TEXTURES,
+                preload: None,
                 notification_key: None,
                 tick: 0,
                 loader: None,
+                image_worker_failed: false,
                 ready: Vec::new(),
                 waiting: false,
                 calls: 0,
@@ -373,7 +382,13 @@ impl Renderer {
             return false;
         };
         let batch = loader.collect();
-        let changed = !batch.is_empty();
+        let disconnected = loader.disconnected;
+        if disconnected {
+            eprintln!("Image worker disconnected; using placeholders");
+            self.loader = None;
+            self.image_worker_failed = true;
+        }
+        let changed = disconnected || !batch.is_empty();
         if changed {
             // A hidden view can defer upload across several worker wakeups.
             self.ready.extend(batch);
@@ -390,7 +405,7 @@ impl Renderer {
                 {
                     continue;
                 }
-                if self.textures.len() >= MAX_TEXTURES {
+                if self.textures.len() >= self.texture_limit {
                     let oldest = self
                         .textures
                         .iter()
@@ -440,6 +455,65 @@ impl Renderer {
                 .bind_texture(gl::TEXTURE_2D, Some(self.glyph_texture));
         }
     }
+    fn image_loader(&mut self) -> Option<&mut Loader> {
+        if self.image_worker_failed {
+            return None;
+        }
+        if self.loader.is_none() {
+            match Loader::new() {
+                Ok(loader) => self.loader = Some(loader),
+                Err(error) => {
+                    eprintln!("Image worker unavailable: {error}; using placeholders");
+                    self.image_worker_failed = true;
+                }
+            }
+        }
+        self.loader.as_mut()
+    }
+
+    /// The standalone wallpaper picker owns a fixed catalog. Keep its full
+    /// preview set for this renderer's lifetime, with the usual space for
+    /// other artwork. Decode requests remain bounded by the worker capacity.
+    pub fn preload_wallpapers(&mut self, paths: &[String]) {
+        let mut seen = HashSet::new();
+        let paths: VecDeque<_> = paths
+            .iter()
+            .filter(|path| seen.insert(path.as_str()))
+            .cloned()
+            .collect();
+        self.texture_limit = MAX_TEXTURES.saturating_add(paths.len());
+        if !paths.is_empty() {
+            self.preload = Some(paths);
+        }
+    }
+
+    fn advance_preload(&mut self) {
+        let Some(mut paths) = self.preload.take() else {
+            return;
+        };
+        // Visible images were requested during the current draw. Fill the
+        // remaining worker slots with catalog entries in the background.
+        self.image_loader();
+        let Some(loader) = self.loader.as_mut() else {
+            return;
+        };
+        while let Some(path) = paths.front() {
+            if !self.textures.contains_key(path) && !loader.request(path) {
+                break;
+            }
+            paths.pop_front();
+        }
+        if !paths.is_empty() || loader.has_pending() {
+            self.waiting = true;
+            self.preload = Some(paths);
+        } else if std::env::var_os("SHELL_LAB_TRACE").is_some() {
+            eprintln!(
+                "Wallpaper preview preload complete: {} cached entries",
+                self.textures.len()
+            );
+        }
+    }
+
     fn image(
         &mut self,
         key: &str,
@@ -449,14 +523,10 @@ impl Renderer {
         tint: Option<(Color, Color)>,
     ) -> bool {
         let Some((texture, age)) = self.textures.get_mut(key) else {
-            let loader = self
-                .loader
-                .get_or_insert_with(|| Loader::new().expect("image worker"));
-            if key == path {
-                loader.request(path);
-            } else {
-                loader.request_key(key, path);
-            }
+            let Some(loader) = self.image_loader() else {
+                return false;
+            };
+            loader.request_key(key, path);
             self.waiting = true;
             return false;
         };
@@ -715,6 +785,7 @@ impl Renderer {
             }
         }
         self.flush();
+        self.advance_preload();
     }
 }
 #[cfg(test)]

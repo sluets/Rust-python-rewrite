@@ -1,6 +1,6 @@
 # Dependency and build policy
 
-The optional private MPRIS, notification, tray and session-bus recovery tests use existing Python 3 with dbus-python and PyGObject (GLib), dbus-daemon and GNU timeout. They require local Unix socket access. No Cargo changes.
+The optional private MPRIS, notification, tray, music playback and session-bus recovery tests use existing Python 3 with dbus-python and PyGObject (GLib), dbus-daemon and GNU timeout. They require local Unix socket access. No Cargo changes.
 
 The optional visible EGL recovery fixture uses Python 3, the existing C compiler and EGL, GLES and Wayland EGL headers to build a test-only LD_PRELOAD interposer under target/egl-recovery. It runs against an active Wayland session and the installed GPU driver using isolated mock surfaces. No new runtime dependencies.
 
@@ -32,7 +32,7 @@ The Rust archive contains the authoritative Cargo.lock and rust-toolchain.toml. 
 | Native notification daemon | Existing runtime libgio-2.0.so.0 and locked libloading. GDBus object registration and method/signal handling. Existing Rust image decoder and GLES rendering. The optional private test uses the same Python D-Bus/GLib dependencies as the MPRIS fixture. |
 | Live sound dropdown | Optional installed runtime libpulse.so.0 and an existing PulseAudio-compatible server (including PipeWire-Pulse). Uses the locked libloading dependency and native subscription callbacks; pavucontrol remains optional for the full mixer. |
 | Live StatusNotifier tray | Existing runtime libgio-2.0.so.0 and locked libloading. GDBus watcher registration, event subscriptions and item/DBusMenu calls. Named icons and ARGB pixmaps reuse existing image and GLES resources. Private fixture uses existing Python D-Bus and GLib. |
-| Music player library and playlists | Existing native Wayland/GLES stack, Rust filesystem discovery and existing sqlite3 executable for ordered playlist/queue storage. Optional already-installed ffprobe reads embedded metadata during the background library import; SQLite stores the reusable index separately from playlist state. No artwork extraction or audio playback dependencies yet. |
+| Music player library and playback | Existing native Wayland/GLES stack, Rust filesystem discovery and existing sqlite3 executable for ordered playback state storage. Optional already-installed ffprobe reads embedded metadata during the background library import; SQLite stores the reusable index separately from playback state. Playback uses the existing FFmpeg executable with its PulseAudio output, and artwork extraction uses FFmpeg only for the selected queue track. GIO provides asynchronous child completion and the MPRIS service. No new Cargo dependencies or installations. |
 | Future integrations | Prefer native event subscriptions and cached state |
 | Unix sockets | Rust std, no Hyprland wrapper, no socket2 direct requirement |
 | GTK/Qt/Quickshell/Vulkan | Excluded |

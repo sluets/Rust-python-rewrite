@@ -21,6 +21,8 @@ for option in "$@"; do
             # player or an explicitly chosen live read-only test session.
             EGL_PLATFORM=surfaceless MESA_SHADER_CACHE_DISABLE=true cargo test --locked --release -- --ignored --exact render::tests::pixels --nocapture
             EGL_PLATFORM=surfaceless MESA_SHADER_CACHE_DISABLE=true cargo test --locked --release -- --ignored --exact render::tests::tray_icon_tint_preserves_alpha_contrast_and_texture --nocapture
+            EGL_PLATFORM=surfaceless MESA_SHADER_CACHE_DISABLE=true cargo test --locked --release -- --ignored --exact render::tests::image_worker_failure_keeps_renderer_usable --nocapture
+            EGL_PLATFORM=surfaceless MESA_SHADER_CACHE_DISABLE=true cargo test --locked --release -- --ignored --exact render::tests::wallpaper_preload_retains_more_than_the_normal_texture_limit --nocapture
             ;;
         --mpris)
             SHELL_LAB_EXPECT_GETALL=1 SHELL_LAB_EXPECT_POSITION_GET=7 timeout -k 1s 8s python3 -IB tests/mpris_fixture.py cargo test --locked --release -- --ignored --exact media::private_player_round_trip --nocapture
@@ -36,6 +38,9 @@ for option in "$@"; do
             ;;
         --recovery)
             timeout -k 1s 30s python3 -IB tests/recovery_fixture.py cargo test --locked --release -- --ignored --exact media::private_session_bus_recovery --nocapture
+            ;;
+        --music-playback)
+            timeout -k 2s 40s python3 -IB tests/music_playback_fixture.py cargo test --locked --release -- --ignored --exact music::playback::private_local_playback --nocapture
             ;;
         --egl-recovery)
             timeout -k 2s 120s python3 -IB tests/egl_recovery_fixture.py

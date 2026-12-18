@@ -4,10 +4,18 @@ use std::{
     collections::HashMap,
     fs, io,
     io::{Read, Write},
-    os::{fd::AsRawFd, unix::net::UnixStream},
+    os::{
+        fd::{AsRawFd, OwnedFd},
+        unix::net::UnixStream,
+    },
     path::{Path, PathBuf},
-    process::Command,
-    sync::mpsc,
+    process::{Command, Stdio},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    time::{Duration, Instant},
 };
 
 pub const APP_ID: &str = "hyprshell.wallpapers";
@@ -209,7 +217,7 @@ fn images(directory: &Path) -> io::Result<Vec<PathBuf>> {
 
 fn catalog(root: &Path) -> io::Result<Vec<Entry>> {
     let originals = images(root)?;
-    let thumbnails = match images(&root.join(".thumbs")) {
+    let thumbnails = match images(&root.join("Thumbs")) {
         Ok(files) => files,
         Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
         Err(error) => {
@@ -276,31 +284,86 @@ fn command(program: &Path, request: &Request) -> Command {
     command
 }
 
-fn apply(program: &Path, request: Request) -> ResultUpdate {
+// The client submits the image to the daemon; the daemon owns the transition.
+// Bound the client lifetime independently of the configured transition duration.
+const APPLY_TIMEOUT: Duration = Duration::from_secs(30);
+
+fn run_helper(
+    program: &Path,
+    request: &Request,
+    stopped: &AtomicBool,
+    timeout: Duration,
+) -> Result<(), String> {
+    let (mut errors, stderr) = UnixStream::pair().map_err(|error| error.to_string())?;
+    errors
+        .set_nonblocking(true)
+        .map_err(|error| error.to_string())?;
+    let mut child = command(program, request)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::from(OwnedFd::from(stderr)))
+        .spawn()
+        .map_err(|error| format!("Could not run awww: {error}"))?;
+    let deadline = Instant::now() + timeout;
+    let mut detail = Vec::new();
+    loop {
+        let status = child.try_wait();
+        // Drain a bounded amount of stderr each pass so even a noisy helper
+        // cannot delay cancellation or consume unbounded memory.
+        let mut buffer = [0; 4096];
+        for _ in 0..16 {
+            match errors.read(&mut buffer) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    let keep = n.min(4096usize.saturating_sub(detail.len()));
+                    detail.extend_from_slice(&buffer[..keep]);
+                }
+            }
+        }
+        match status {
+            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(status)) => {
+                let message = String::from_utf8_lossy(&detail);
+                return Err(format!(
+                    "awww failed ({status}): {}",
+                    message
+                        .lines()
+                        .find(|line| !line.trim().is_empty())
+                        .unwrap_or("see terminal")
+                ));
+            }
+            Ok(None) => (),
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("Could not wait for awww: {error}"));
+            }
+        }
+        let cancelled = stopped.load(Ordering::Acquire);
+        if cancelled || Instant::now() >= deadline {
+            let _ = child.kill();
+            child
+                .wait()
+                .map_err(|error| format!("Could not reap awww: {error}"))?;
+            return Err(if cancelled {
+                "Wallpaper request cancelled".into()
+            } else {
+                "awww timed out".into()
+            });
+        }
+        std::thread::park_timeout(Duration::from_millis(20));
+    }
+}
+
+fn apply(program: &Path, request: Request, stopped: &AtomicBool) -> ResultUpdate {
     let result = if !request.original.is_file() {
         Err("Wallpaper file is unavailable".to_owned())
     } else {
-        command(program, &request)
-            .output()
-            .map_err(|error| format!("Could not run awww: {error}"))
-            .and_then(|output| {
-                if output.status.success() {
-                    Ok(())
-                } else {
-                    let detail = String::from_utf8_lossy(&output.stderr);
-                    Err(format!(
-                        "awww failed: {}",
-                        detail
-                            .lines()
-                            .find(|line| !line.trim().is_empty())
-                            .unwrap_or("see terminal")
-                    ))
-                }
-            })
+        run_helper(program, &request, stopped, APPLY_TIMEOUT)
     };
     match result {
         Ok(()) => ResultUpdate {
-            message: "Wallpaper applied".into(),
+            message: String::new(),
             close: request.close,
         },
         Err(message) => {
@@ -319,6 +382,7 @@ pub struct Picker {
     results: mpsc::Receiver<ResultUpdate>,
     wake: UnixStream,
     worker: Option<std::thread::JoinHandle<()>>,
+    stopped: Arc<AtomicBool>,
 }
 
 impl Picker {
@@ -329,10 +393,7 @@ impl Picker {
             .join("Pictures/Wallpapers");
         let (entries, status) = match catalog(&root) {
             Ok(entries) if entries.is_empty() => (entries, "No wallpapers found".into()),
-            Ok(entries) => {
-                let status = format!("{} wallpapers", entries.len());
-                (entries, status)
-            }
+            Ok(entries) => (entries, String::new()),
             Err(error) => (Vec::new(), format!("Cannot read wallpaper folder: {error}")),
         };
         Ok((Self::start(entries, PathBuf::from("awww"))?, status))
@@ -343,11 +404,18 @@ impl Picker {
         wake.set_nonblocking(true)?;
         let (requests, incoming) = mpsc::sync_channel(1);
         let (outgoing, results) = mpsc::channel();
+        let stopped = Arc::new(AtomicBool::new(false));
+        let cancellation = stopped.clone();
         let worker = std::thread::Builder::new()
             .name("wallpaper-apply".into())
             .spawn(move || {
                 for request in incoming {
-                    if outgoing.send(apply(&program, request)).is_err()
+                    if cancellation.load(Ordering::Acquire) {
+                        break;
+                    }
+                    if outgoing
+                        .send(apply(&program, request, &cancellation))
+                        .is_err()
                         || notify.write_all(&[1]).is_err()
                     {
                         break;
@@ -360,6 +428,7 @@ impl Picker {
             results,
             wake,
             worker: Some(worker),
+            stopped,
         })
     }
     pub fn previews(&self) -> Vec<String> {
@@ -400,8 +469,10 @@ impl Picker {
 }
 impl Drop for Picker {
     fn drop(&mut self) {
+        self.stopped.store(true, Ordering::Release);
         self.requests.take();
         if let Some(worker) = self.worker.take() {
+            worker.thread().unpark();
             let _ = worker.join();
         }
     }
@@ -417,7 +488,7 @@ fn thumbnail_matching_and_original_fallback() {
     let entries = catalog(&root).unwrap();
     assert_eq!(entries.len(), 4);
     assert!(entries.iter().all(|entry| entry.preview == entry.original));
-    let thumbs = root.join(".thumbs");
+    let thumbs = root.join("Thumbs");
     fs::create_dir(&thumbs).unwrap();
     for name in ["a.png", "b.webp", "c.jpg", "orphan.png"] {
         fs::write(thumbs.join(name), []).unwrap();
@@ -457,7 +528,10 @@ fn thumbnail_matching_and_original_fallback() {
         .unwrap();
         let result = picker.take().expect("wallpaper worker result");
         assert_eq!(result.close, expected);
-        assert_eq!(result.message == "Wallpaper applied", index == 1);
+        assert_eq!(result.message.is_empty(), index == 1);
+        if index == 0 {
+            assert!(result.message.contains("Invalid image"));
+        }
     }
     drop(picker);
     fs::remove_dir_all(root).unwrap();
@@ -550,4 +624,67 @@ filter = "Mitchell"
             "{malformed}"
         );
     }
+}
+
+#[test]
+fn stalled_helper_times_out_and_picker_cancels() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = std::env::temp_dir().join(format!("wallpaper-stall-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let image = root.join("image.png");
+    fs::write(&image, []).unwrap();
+    let helper = root.join("fake-awww");
+    // exec preserves the direct child PID and creates no descendants.
+    fs::write(
+        &helper,
+        "#!/bin/sh\nfor last; do :; done\necho $$ > \"$last.pid\"\nexec sleep 60\n",
+    )
+    .unwrap();
+    fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+    let pid_file = root.join("image.png.pid");
+    let request = Request {
+        settings: Settings::default(),
+        original: image.clone(),
+        output: None,
+        close: true,
+    };
+    let start = Instant::now();
+    assert_eq!(
+        run_helper(
+            &helper,
+            &request,
+            &AtomicBool::new(false),
+            Duration::from_millis(200)
+        ),
+        Err("awww timed out".into())
+    );
+    assert!(start.elapsed() < Duration::from_secs(3));
+    let pid = fs::read_to_string(&pid_file).unwrap();
+    assert!(!Path::new("/proc").join(pid.trim()).exists());
+    fs::remove_file(&pid_file).unwrap();
+
+    let picker = Picker::start(
+        vec![Entry {
+            original: image.clone(),
+            preview: image,
+        }],
+        helper,
+    )
+    .unwrap();
+    assert!(picker.request(0, None, true, Settings::default()));
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let pid = loop {
+        if let Ok(pid) = fs::read_to_string(&pid_file)
+            && pid.trim().parse::<u32>().is_ok()
+        {
+            break pid;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let start = Instant::now();
+    drop(picker);
+    assert!(start.elapsed() < Duration::from_secs(1));
+    assert!(!Path::new("/proc").join(pid.trim()).exists());
+    fs::remove_dir_all(root).unwrap();
 }

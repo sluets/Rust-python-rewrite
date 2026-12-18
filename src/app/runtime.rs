@@ -108,6 +108,11 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                     _ => return Err("unknown app, see --help".into()),
                 }
             }
+            "--toggle-bar" => {
+                timer::request_bar_toggle()
+                    .map_err(|error| format!("Could not toggle resident bar: {error}"))?;
+                return Ok(());
+            }
             "--debug-layout" => debug.layout = true,
             "--debug-input" => debug.input = true,
             "--debug-render" => debug.render = true,
@@ -144,7 +149,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "shell-lab [--demo | --app theme | --app bar | --app launcher | --app wallpaper | --app playground | --app clock | --app media | --app tray | --app burst | --app power | --app notifications | --app calculator | --app timer] [--scenario normal|empty|crowded|long-text|burst|wallpaper|animation] [--debug-layout] [--debug-render] [--debug-memory] [--debug-input] [--allow-software] [--check-config]"
                 );
                 println!("shell-lab --hyprland-monitors | --hyprland-workspaces");
-                println!("shell-lab --app live-bar");
+                println!("shell-lab --app live-bar | --toggle-bar");
                 println!("shell-lab --app notification-daemon");
                 println!("shell-lab --app live-timer");
                 println!("shell-lab --app music [--music-root PATH]");
@@ -165,6 +170,9 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             crate::music::APP_ID,
             Some(crate::music::APP_ID),
         )? {
+            return Ok(());
+        }
+        if crate::music::request_existing()? {
             return Ok(());
         }
         Some(crate::music::Player::open(music_root)?)
@@ -289,6 +297,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             None
         },
         music_player,
+        resize_requests: Default::default(),
         surfaces: HashMap::new(),
         globals: Globals::default(),
         display: Some(egl::Display::new(Some(conn.clone()))?),
@@ -319,6 +328,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         suppress_hover: [false; 2],
         wheel: 0.,
         bars,
+        hidden_bars: HashSet::new(),
         frame_token: 0,
         trace: std::env::var_os("SHELL_LAB_TRACE").is_some(),
         software,
@@ -362,12 +372,16 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     let mut memory = log_memory.then(diagnostics::MemoryLog::new);
     let mut media_progress_deadline: Option<std::time::Instant> = None;
+    let mut music_progress_deadline: Option<std::time::Instant> = None;
+    let mut music_checkpoint_deadline: Option<std::time::Instant> = None;
     let application_move = loop {
         queue.dispatch_pending(&mut app)?;
         let music_height = app
             .surfaces
             .get(&0)
-            .map_or(crate::music::HEIGHT as f32, |surface| surface.height as f32);
+            .map_or(crate::music::HEIGHT as f32, |surface| {
+                surface.ui_scale.base(surface.height as f32)
+            });
         if app
             .music_player
             .as_mut()
@@ -376,11 +390,56 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         {
             surface.frames.dirty = true;
         }
+        if let Some(player) = app.music_player.as_mut() {
+            let changed = player.take_playback(music_height);
+            let open = player.take_open();
+            let quitting = player.quit_requested();
+            let resident = player.resident();
+            let playing = player.playing();
+            let now = std::time::Instant::now();
+            if playing {
+                if music_checkpoint_deadline.is_some_and(|at| at <= now) {
+                    player.checkpoint_position();
+                    music_checkpoint_deadline = None;
+                }
+                music_checkpoint_deadline.get_or_insert(now + std::time::Duration::from_secs(30));
+            } else {
+                music_checkpoint_deadline = None;
+            }
+            if quitting {
+                app.quit = true;
+            }
+            if open && !app.surfaces.contains_key(&0) {
+                app.create(0, &q);
+                app.quit = false;
+            }
+            if let Some(surface) = app.surfaces.get_mut(&0) {
+                surface.frames.dirty |= changed;
+                let now = std::time::Instant::now();
+                if playing {
+                    if music_progress_deadline.is_some_and(|at| at <= now) {
+                        surface.frames.dirty = true;
+                        music_progress_deadline = None;
+                    }
+                    music_progress_deadline.get_or_insert(now + std::time::Duration::from_secs(1));
+                } else {
+                    music_progress_deadline = None;
+                }
+            } else {
+                music_progress_deadline = None;
+                if !resident && !open {
+                    app.quit = true;
+                }
+            }
+        }
         if let Some(control) = &app.timer_control {
-            let open = control.take_open();
+            let (open, toggles) = control.take_commands();
             let failed = control.failed_notice(app.model.snapshot().timer_notice_revision);
             if open {
                 app.open_timer();
+            }
+            for output in toggles {
+                app.toggle_bar(&output);
             }
             if let Some(notice) = failed {
                 app.model.show_timer_notice(notice);
@@ -529,7 +588,10 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                     && extra_height != previous_height
                 {
                     let layout = &app.config.views[2].0;
-                    layer.set_size(layout.width, layout.height + extra_height);
+                    layer.set_size(
+                        layout.scale.pixels(layout.width),
+                        layout.scale.pixels(layout.height + extra_height),
+                    );
                     surface.wl.commit();
                 }
             }
@@ -663,6 +725,18 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         while let Some(a) = app.model.due(std::time::Instant::now()) {
             app.dispatch(a);
         }
+        if app.quit
+            && app
+                .music_player
+                .as_ref()
+                .is_some_and(|player| player.resident() && !player.quit_requested())
+        {
+            app.set_keyboard_focus(None);
+            app.leave();
+            app.surfaces.remove(&0);
+            app.quit = false;
+            music_progress_deadline = None;
+        }
         if app.quit {
             // Read the launcher and target while its Wayland window is still mapped.
             match app
@@ -736,6 +810,8 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .into_iter()
                 .chain(app.model.snapshot().deadline())
                 .chain(media_progress_deadline)
+                .chain(music_progress_deadline)
+                .chain(music_checkpoint_deadline)
                 .chain(app.tooltip.deadline())
                 .chain(app.graphics_deadline())
                 .chain(memory.as_ref().map(|log| log.next))
@@ -760,6 +836,14 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .music_player
                     .as_ref()
                     .map_or(-1, crate::music::Player::fd),
+                music_playback: app
+                    .music_player
+                    .as_ref()
+                    .map_or(-1, crate::music::Player::playback_fd),
+                music_control: app
+                    .music_player
+                    .as_ref()
+                    .map_or(-1, crate::music::Player::control_fd),
                 power: app.power_feed.as_ref().map_or(-1, crate::power::Feed::fd),
                 wallpaper: app
                     .wallpaper_picker

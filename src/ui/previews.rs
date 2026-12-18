@@ -30,7 +30,9 @@ impl View<'_> {
         let wallpaper_header = wallpaper
             .filter(|state| state.outputs.len() > 1 || state.target.is_some())
             .map_or(0., |_| 32. + g);
-        let wallpaper_footer = wallpaper.map_or(0., |_| 28. + g);
+        let wallpaper_footer = wallpaper
+            .filter(|state| !state.status.is_empty())
+            .map_or(0., |_| 28. + g);
         let launcher_status = installed && !self.model.status.is_empty();
         let footer_height = if move_destination.is_some() || launcher_status {
             34. + g
@@ -393,7 +395,9 @@ impl View<'_> {
                     ));
                 }
                 s.end_clip();
-                if let Some(state) = wallpaper {
+                if let Some(state) = wallpaper
+                    && wallpaper_footer > 0.
+                {
                     s.label(
                         r(0., height - 28., width, 28.),
                         &state.status,

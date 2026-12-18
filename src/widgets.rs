@@ -47,6 +47,76 @@ pub struct Scene {
     clips: Vec<(Rect, usize, usize)>,
 }
 impl Scene {
+    /// Convert design coordinates to Wayland logical pixels once, so hit
+    /// regions, slider tracks, text and painted geometry use the same zoom.
+    pub fn apply_scale(&mut self, scale: crate::config::Scale) {
+        let factor = scale.factor();
+        if factor == 1. {
+            return;
+        }
+        let rect = |r: &mut Rect| {
+            r.0 *= factor;
+            r.1 *= factor;
+            r.2 *= factor;
+            r.3 *= factor;
+        };
+        for (bounds, _) in &mut self.hits {
+            rect(bounds);
+        }
+        for (visible, track, _, _) in &mut self.sliders {
+            rect(visible);
+            rect(track);
+        }
+        for paint in &mut self.paint {
+            match paint {
+                Paint::Corners(corners) => {
+                    for radius in corners.iter_mut().flatten() {
+                        *radius = scale.pixels(*radius);
+                    }
+                }
+                Paint::PushClip(bounds) => rect(bounds),
+                Paint::PopClip => (),
+                Paint::Image(bounds, _, radius, fallback) => {
+                    rect(bounds);
+                    *radius *= factor;
+                    if let Some((_, size, _)) = fallback {
+                        *size *= factor;
+                    }
+                }
+                Paint::TintedImage(bounds, _, radius, _, _)
+                | Paint::NotificationIcon(bounds, _, _, radius)
+                | Paint::TraySource(bounds, _, _, radius, _) => {
+                    rect(bounds);
+                    *radius *= factor;
+                }
+                Paint::Artwork {
+                    bounds,
+                    radius,
+                    fallback_size,
+                    ..
+                } => {
+                    rect(bounds);
+                    *radius *= factor;
+                    *fallback_size *= factor;
+                }
+                Paint::GradientFrame(bounds, _, radius, border, _)
+                | Paint::Box(bounds, _, _, radius, border, _) => {
+                    rect(bounds);
+                    *radius *= factor;
+                    *border *= factor;
+                }
+                Paint::Input(bounds, _, _, size, _, _, _)
+                | Paint::StyledLabel(bounds, _, size, _, _, _)
+                | Paint::Flow(bounds, _, size, _, _)
+                | Paint::Label(bounds, _, size, _)
+                | Paint::LeftLabel(bounds, _, size, _) => {
+                    rect(bounds);
+                    *size *= factor;
+                }
+            }
+        }
+    }
+
     pub fn begin_clip(&mut self, r: Rect) {
         let r = self.clips.last().map_or(r, |c| c.0.intersect(r));
         self.clips.push((r, self.hits.len(), self.sliders.len()));
@@ -328,4 +398,28 @@ mod tests {
         assert!(!s.focus_ring(Action::Reset, [1.; 4]));
         assert!(s.focus_ring(Action::Command(1), [1.; 4]));
     }
+}
+
+#[test]
+fn scale_preserves_slider_and_button_targets() {
+    let scale: crate::config::Scale = toml::Value::Float(1.5).try_into().unwrap();
+    let mut scene = Scene::default();
+    let bounds = Rect(10., 20., 100., 40.);
+    scene.hits.push((bounds, Action::Close(0)));
+    scene.label(bounds, "Text", 20., [1.; 4]);
+    scene.sliders.push((
+        Rect(10., 70., 100., 20.),
+        Rect(10., 70., 100., 20.),
+        100,
+        Action::Level,
+    ));
+    let initial = scene.hit(60., 80.);
+    scene.apply_scale(scale);
+    assert_eq!(scene.hit(30., 45.), Some(Action::Close(0)));
+    assert_eq!(scene.hit(90., 120.), initial);
+    assert_eq!(scene.hits[0].0, Rect(15., 30., 150., 60.));
+    assert!(matches!(
+        &scene.paint[0],
+        Paint::Label(Rect(15., 30., 150., 60.), _, 30., _)
+    ));
 }

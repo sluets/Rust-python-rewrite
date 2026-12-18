@@ -20,7 +20,7 @@ impl App {
         {
             crate::tray::menu_content_height(menu.rows.len())
         } else {
-            return layout.height;
+            return layout.scale.pixels(layout.height);
         };
         let anchor = self.menu_anchors[6];
         let available = anchor
@@ -28,17 +28,21 @@ impl App {
             .and_then(|output| self.live_workspaces.as_ref()?.usable_height(output))
             .unwrap_or(768);
         let top = anchor
-            .map_or(layout.margin as i32 + layout.y_offset, |anchor| {
-                anchor.placement(&config.bar, layout).top
-            })
+            .map_or(
+                layout.scale.signed(layout.margin as i32 + layout.y_offset),
+                |anchor| anchor.placement(&config.bar, layout).top,
+            )
             .max(0) as u32;
-        let cap = available.saturating_sub(top + 8).max(112);
+        let cap = available
+            .saturating_sub(top + layout.scale.pixels(8))
+            .max(layout.scale.pixels(112));
         let head = if layout.title || layout.show_close {
             46
         } else {
             0
         };
-        (content + 2 * layout.padding + head).min(cap)
+        (((content + 2 * layout.padding + head) as f32 * layout.scale.factor()).ceil() as u32)
+            .min(cap)
     }
     pub(super) fn tray_menu_capacity(&self) -> usize {
         let layout = &self.config.views[6].0;
@@ -60,10 +64,32 @@ impl App {
         } else {
             0
         };
-        crate::tray::menu_capacity(height.saturating_sub(2 * layout.padding + head), rows)
+        crate::tray::menu_capacity(
+            (layout.scale.base(height as f32) as u32).saturating_sub(2 * layout.padding + head),
+            rows,
+        )
     }
+    fn surface_scale(&self, config: &Config, id: Id) -> Scale {
+        match surface_kind(id) {
+            SurfaceKind::Bar => config.bar.scale,
+            SurfaceKind::Tooltip => config.views[6].0.scale,
+            SurfaceKind::Lab => {
+                let layout = &config.views[10].0;
+                if self.music_player.is_some() {
+                    layout.music_scale.unwrap_or(layout.scale)
+                } else if self.editor.is_some() {
+                    layout.editor_scale.unwrap_or(layout.scale)
+                } else {
+                    layout.scale
+                }
+            }
+            SurfaceKind::Preview(i) => config.views[i].0.scale,
+        }
+    }
+
     pub(super) fn create(&mut self, id: Id, q: &Q) {
         let tray_height = (id == PREVIEW + 6).then(|| self.tray_popup_height(&self.config));
+        let ui_scale = self.surface_scale(&self.config, id);
         let g = &self.globals;
         let wl = g.compositor.as_ref().unwrap().create_surface(q, id);
         let slot = id.saturating_sub(PREVIEW) as usize;
@@ -121,7 +147,7 @@ impl App {
             );
             if let Some(height) = tray_height {
                 b.set_size(
-                    anchor.map_or(layout.width, |anchor| {
+                    anchor.map_or(layout.scale.pixels(layout.width), |anchor| {
                         anchor.placement(&self.config.bar, layout).width
                     }),
                     height,
@@ -137,7 +163,10 @@ impl App {
                 0
             };
             if extra_height != 0 {
-                b.set_size(layout.width, layout.height + extra_height);
+                b.set_size(
+                    layout.scale.pixels(layout.width),
+                    layout.scale.pixels(layout.height + extra_height),
+                );
             }
             if index != 2 && b.version() >= 4 {
                 b.set_keyboard_interactivity(layer::KeyboardInteractivity::OnDemand);
@@ -146,7 +175,9 @@ impl App {
             (
                 Role::Overlay(b),
                 w,
-                tray_height.map_or(h + extra_height as i32, |height| height as i32),
+                tray_height.map_or(h + layout.scale.pixels(extra_height) as i32, |height| {
+                    height as i32
+                }),
             )
         } else if id == 0 || id >= PREVIEW {
             let x =
@@ -158,11 +189,16 @@ impl App {
                 (
                     "Music Player",
                     10,
-                    crate::music::WIDTH,
-                    crate::music::HEIGHT,
+                    ui_scale.signed(crate::music::WIDTH),
+                    ui_scale.signed(crate::music::HEIGHT),
                 )
             } else if self.editor.is_some() {
-                ("Theme editor", 10, 880, 668)
+                (
+                    "Theme editor",
+                    10,
+                    ui_scale.signed(880),
+                    ui_scale.signed(668),
+                )
             } else if id == 0 {
                 {
                     let (w, h) = self.config.views[10].0.dimensions();
@@ -176,11 +212,11 @@ impl App {
             if self.music_player.is_some() {
                 top.set_title(title.into());
                 top.set_app_id(crate::music::APP_ID.into());
-                top.set_min_size(780, 540);
+                top.set_min_size(ui_scale.signed(780), ui_scale.signed(540));
             } else if self.editor.is_some() {
                 top.set_title(title.into());
                 top.set_app_id("hyprshell.theme".into());
-                top.set_min_size(660, 501);
+                top.set_min_size(ui_scale.signed(660), ui_scale.signed(501));
             } else {
                 set_identity(
                     &top,
@@ -190,7 +226,7 @@ impl App {
                     self.model.snapshot().launcher_source,
                     self.wallpaper_picker.is_some(),
                 );
-                top.set_min_size(160, 80);
+                top.set_min_size(ui_scale.signed(160), ui_scale.signed(80));
             }
             (
                 Role::Lab(x, top),
@@ -213,7 +249,11 @@ impl App {
             b.set_anchor(layer::Anchor::Top | layer::Anchor::Left | layer::Anchor::Right);
 
             geometry(&b, &self.config.bar);
-            (Role::Bar(b), 0, self.config.bar.height as i32)
+            (
+                Role::Bar(b),
+                0,
+                ui_scale.pixels(self.config.bar.height) as i32,
+            )
         };
         let (viewport, fraction) = match (&g.viewporter, &g.fractions) {
             (Some(v), Some(f)) => (
@@ -234,6 +274,7 @@ impl App {
                 height,
                 requested_tray_height: tray_height,
                 scale: 1.,
+                ui_scale,
                 managed: false,
                 ready: false,
                 frames: pacing::Frames::default(),
@@ -320,6 +361,29 @@ impl App {
         Ok(())
     }
 
+    pub(super) fn toggle_bar(&mut self, output: &str) {
+        let Some(id) = self.globals.output_names.iter().find_map(|(&id, name)| {
+            (name == output && self.globals.outputs.contains_key(&id)).then_some(id)
+        }) else {
+            eprintln!("Cannot toggle bar: output {output} unavailable");
+            return;
+        };
+        if self.hidden_bars.remove(&id) {
+            eprintln!("Bar restored on {output}");
+            // The normal draw pass recreates the layer with current settings.
+            return;
+        }
+        self.hidden_bars.insert(id);
+        if self.focus == Some(id) {
+            self.leave();
+            self.clear_tooltip();
+        }
+        self.close_output_menus(id);
+        // Destroying the layer releases its exclusive zone and its input region.
+        self.surfaces.remove(&id);
+        eprintln!("Bar hidden on {output}");
+    }
+
     pub(super) fn draw(
         &mut self,
         q: &Q,
@@ -332,9 +396,10 @@ impl App {
             surface.requested_tray_height = Some(tray_height);
             if let Role::Overlay(layer) = &surface.role {
                 let layout = &self.config.views[6].0;
-                let width = self.menu_anchors[6].map_or(layout.width, |anchor| {
-                    anchor.placement(&self.config.bar, layout).width
-                });
+                let width = self.menu_anchors[6]
+                    .map_or(layout.scale.pixels(layout.width), |anchor| {
+                        anchor.placement(&self.config.bar, layout).width
+                    });
                 layer.set_size(width, tray_height);
                 surface.wl.commit();
             } else if !surface.managed {
@@ -368,13 +433,18 @@ impl App {
                 .globals
                 .outputs
                 .keys()
-                .filter(|k| !self.surfaces.contains_key(*k) && !self.globals.closed.contains(*k))
+                .filter(|k| {
+                    !self.surfaces.contains_key(*k)
+                        && !self.globals.closed.contains(*k)
+                        && !self.hidden_bars.contains(*k)
+                })
                 .copied()
                 .collect();
             for id in missing {
                 self.create(id, q)
             }
         }
+        let lab_scale = self.surface_scale(&self.config, 0);
         let mut moved = [false; 10];
         let mut failures = Vec::new();
         let display = self.display.as_ref().ok_or("EGL display missing")?;
@@ -430,7 +500,11 @@ impl App {
             let renderer = if let Some(renderer) = self.renderer.as_mut() {
                 renderer
             } else {
-                self.renderer.insert(render::Renderer::new(self.software)?)
+                let mut renderer = render::Renderer::new(self.software)?;
+                if self.wallpaper_picker.is_some() {
+                    renderer.preload_wallpapers(&self.model.snapshot().wallpapers);
+                }
+                self.renderer.insert(renderer)
             };
             if let Some(e) = self.editor.as_mut() {
                 renderer.load_editor_fonts(e);
@@ -441,8 +515,17 @@ impl App {
                 hover: s.hover,
                 pressed: s.pressed,
             };
-            let size = (s.width as f32, s.height as f32);
             let surface = surface_kind(id);
+            s.ui_scale = match surface {
+                SurfaceKind::Lab => lab_scale,
+                SurfaceKind::Bar => self.config.bar.scale,
+                SurfaceKind::Tooltip => self.config.views[6].0.scale,
+                SurfaceKind::Preview(i) => self.config.views[i].0.scale,
+            };
+            let size = (
+                s.ui_scale.base(s.width as f32),
+                s.ui_scale.base(s.height as f32),
+            );
             let mut build = |v: View<'_>| {
                 if let Some(player) = &self.music_player {
                     return player.scene(
@@ -490,7 +573,10 @@ impl App {
                 && s.nav.is_none()
                 && !Self::suppressed(self.suppress_hover, id)
             {
-                let target = s.scene.hit(self.pointer_xy.0, self.pointer_xy.1);
+                let target = s.scene.hit(
+                    s.ui_scale.base(self.pointer_xy.0),
+                    s.ui_scale.base(self.pointer_xy.1),
+                );
                 rehit = s.hover != target;
                 s.hover = target;
             }
@@ -501,6 +587,19 @@ impl App {
                 };
                 s.scene = build(updated);
             }
+            let theme = if self.music_player.is_some() {
+                &self.config.theme
+            } else {
+                surface.theme(&self.config)
+            };
+            if self.keyboard_focus == Some(id)
+                && let Some(target) = s.nav
+                && !s.scene.focus_ring(target, theme.foreground)
+            {
+                s.nav = None;
+            }
+            self.debug.annotate(&mut s.scene, size, s.hover, &s.stats);
+            s.scene.apply_scale(s.ui_scale);
             if matches!(surface, SurfaceKind::Bar) {
                 for (index, slot) in self.menu_anchors.iter_mut().enumerate() {
                     if let Some(old) = *slot
@@ -523,18 +622,6 @@ impl App {
                     }
                 }
             }
-            let theme = if self.music_player.is_some() {
-                &self.config.theme
-            } else {
-                surface.theme(&self.config)
-            };
-            if self.keyboard_focus == Some(id)
-                && let Some(target) = s.nav
-                && !s.scene.focus_ring(target, theme.foreground)
-            {
-                s.nav = None;
-            }
-            self.debug.annotate(&mut s.scene, size, s.hover, &s.stats);
             renderer.draw(&s.scene.paint, w, h, s.scale, &theme.font);
             s.waiting_images = renderer.waiting;
             s.wl.damage_buffer(0, 0, w, h);
@@ -627,10 +714,34 @@ impl App {
         if self.editor.is_some() || self.music_player.is_some() {
             // Refresh the window frame and controls, but never replace the in-memory draft.
             if let Ok(c) = Config::read() {
-                self.config = c;
+                let old_scale = self.surface_scale(&self.config, 0);
+                let new_scale = self.surface_scale(&c, 0);
+                let mut resize = Vec::new();
                 if let Some(s) = self.surfaces.get_mut(&0) {
+                    if old_scale != new_scale {
+                        let (app_id, w, h, min_w, min_h) = if self.music_player.is_some() {
+                            (
+                                crate::music::APP_ID,
+                                crate::music::WIDTH,
+                                crate::music::HEIGHT,
+                                780,
+                                540,
+                            )
+                        } else {
+                            ("hyprshell.theme", 880, 668, 660, 501)
+                        };
+                        resize.push((app_id.into(), (new_scale.signed(w), new_scale.signed(h))));
+                        if let Role::Lab(_, top) = &s.role {
+                            top.set_min_size(new_scale.signed(min_w), new_scale.signed(min_h));
+                        }
+                        if !s.managed {
+                            (s.width, s.height) = (new_scale.signed(w), new_scale.signed(h));
+                        }
+                    }
                     s.frames.dirty = true;
                 }
+                self.config = c;
+                self.resize_requests.request(resize);
             }
             return;
         }
@@ -692,6 +803,7 @@ impl App {
                     }
                 }
                 let tray_height = self.tray_popup_height(&c);
+                let mut resize = Vec::new();
                 for (&id, s) in &mut self.surfaces {
                     if let Role::Lab(_, top) = &s.role {
                         let (i, title) = if id == 0 {
@@ -709,6 +821,17 @@ impl App {
                             self.model.snapshot().launcher_source,
                             self.wallpaper_picker.is_some(),
                         );
+                        if layout.scale != self.config.views[i].0.scale {
+                            top.set_min_size(layout.scale.signed(160), layout.scale.signed(80));
+                            let (app_id, _) = window_identity(
+                                layout,
+                                i,
+                                title,
+                                self.model.snapshot().launcher_source,
+                                self.wallpaper_picker.is_some(),
+                            );
+                            resize.push((app_id, layout.dimensions()));
+                        }
                         if !s.managed && layout.dimensions() != self.config.views[i].0.dimensions()
                         {
                             (s.width, s.height) = layout.dimensions();
@@ -724,9 +847,10 @@ impl App {
                         );
                         if index == 6 {
                             layer.set_size(
-                                self.menu_anchors[6].map_or(layout.width, |anchor| {
-                                    anchor.placement(&c.bar, layout).width
-                                }),
+                                self.menu_anchors[6]
+                                    .map_or(layout.scale.pixels(layout.width), |anchor| {
+                                        anchor.placement(&c.bar, layout).width
+                                    }),
                                 tray_height,
                             );
                             s.requested_tray_height = Some(tray_height);
@@ -734,16 +858,20 @@ impl App {
                         if index == 2
                             && let Some(notice) = &self.model.snapshot().live_notification
                         {
-                            layer.set_size(layout.width, layout.height + notice.extra_height());
+                            layer.set_size(
+                                layout.scale.pixels(layout.width),
+                                layout.scale.pixels(layout.height + notice.extra_height()),
+                            );
                         }
                         s.wl.commit();
                     }
                     if let Role::Bar(b) = &s.role
-                        && (c.bar.height, c.bar.margin, c.bar.reserve_space)
+                        && (c.bar.height, c.bar.margin, c.bar.reserve_space, c.bar.scale)
                             != (
                                 self.config.bar.height,
                                 self.config.bar.margin,
                                 self.config.bar.reserve_space,
+                                self.config.bar.scale,
                             )
                     {
                         geometry(b, &c.bar);
@@ -754,6 +882,7 @@ impl App {
                     s.frames.dirty = true;
                 }
                 self.config = c;
+                self.resize_requests.request(resize);
                 self.model.fit_search(self.rows());
                 let (cols, rows) = self.grid();
                 self.model.fit_grid(cols, rows);

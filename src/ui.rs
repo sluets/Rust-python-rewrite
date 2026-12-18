@@ -56,7 +56,7 @@ impl SurfaceKind {
             Choose(i, _) => self == Self::Preview(i),
             Toggle(3) | Close(3) | Power => matches!(self, Self::Lab | Self::Bar),
 
-            Seek(_) => self == Self::Preview(5),
+            Seek(_) | MediaVolume(_) | MediaQuit => self == Self::Preview(5),
             Media | Track(_) => matches!(self, Self::Bar | Self::Preview(5)),
             Level(_) => matches!(self, Self::Bar | Self::Preview(6)),
             Month(_) => self == Self::Preview(4),

@@ -168,7 +168,9 @@ impl App {
                 let height = self
                     .surfaces
                     .get(&0)
-                    .map_or(crate::music::HEIGHT as f32, |surface| surface.height as f32);
+                    .map_or(crate::music::HEIGHT as f32, |surface| {
+                        surface.ui_scale.base(surface.height as f32)
+                    });
                 player.click(action, height);
                 if let Some(surface) = self.surfaces.get_mut(&0) {
                     surface.frames.dirty = true;
@@ -239,7 +241,7 @@ impl App {
                             matches!(action, Action::WallpaperApply(_)),
                             self.config.views[1].0.awww.clone().unwrap_or_default(),
                         ) {
-                            state.status = "Applying wallpaper…".into();
+                            state.status.clear();
                             state.pending = true;
                         } else {
                             state.status = "No wallpaper selected".into();
@@ -275,7 +277,10 @@ impl App {
             };
             self.model.scroll_sound(
                 delta,
-                crate::audio::output_capacity(height.saturating_sub(2 * layout.padding + head)),
+                crate::audio::output_capacity(
+                    (layout.scale.base(height as f32) as u32)
+                        .saturating_sub(2 * layout.padding + head),
+                ),
             );
             if let Some(surface) = self.surfaces.get_mut(&(PREVIEW + 6)) {
                 surface.frames.dirty = true;
@@ -367,10 +372,20 @@ impl App {
             return;
         }
         if let Some(feed) = &self.media_feed
-            && matches!(action, Action::Media | Action::Track(_) | Action::Seek(_))
+            && matches!(
+                action,
+                Action::Media
+                    | Action::Track(_)
+                    | Action::Seek(_)
+                    | Action::MediaVolume(_)
+                    | Action::MediaQuit
+            )
         {
             if let Some(reading) = &self.model.snapshot().live_media {
                 feed.request(reading, action);
+                if action == Action::MediaQuit && reading.can_quit {
+                    self.close_preview(PREVIEW + 5);
+                }
             }
             return;
         }

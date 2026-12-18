@@ -476,6 +476,7 @@ impl MockProvider {
                 state.seconds = 0;
             }
             Seek(n) => state.seconds = n.min(180),
+            MediaVolume(_) | MediaQuit => return,
             Level(n) => {
                 state.level = n.min(100);
                 state.volume = format!("{}%", state.level);

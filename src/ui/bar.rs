@@ -63,7 +63,7 @@ impl View<'_> {
         let media = if media_hidden {
             [String::new(), String::new()]
         } else if m.live_media.is_some() {
-            [m.live_title.text().into(), "Paused".into()]
+            [m.live_title.text().into(), m.live_title.text().into()]
         } else if m.empty {
             ["No media".into(), "No media".into()]
         } else {
@@ -86,6 +86,19 @@ impl View<'_> {
                 format!("{artist} - {title}")
             };
             [format!("II  {label}"), ">  Paused".into()]
+        };
+        let media_status = live && m.live_media.is_some() && !media_hidden;
+        let status_icon = if m.playing { "▶" } else { "Ⅱ" };
+        let status_size = media_size * 0.78;
+        let status_width = if media_status {
+            measure("▶", status_size, media_font, false).max(measure(
+                "Ⅱ",
+                status_size,
+                media_font,
+                false,
+            )) + 4.
+        } else {
+            0.
         };
         let live_tray = if live { m.live_tray.as_ref() } else { None };
         let volume_icon = if live {
@@ -241,7 +254,7 @@ impl View<'_> {
                     "Timer 88:88"
                 })
                 .max(label_width(&text)),
-                Media => label_width(&media[0]).max(label_width(&media[1])),
+                Media => label_width(&media[0]).max(label_width(&media[1])) + status_width,
                 _ => label_width(&text),
             };
             let sizing = match b.widths.get(&module).copied().unwrap_or(0) {
@@ -266,7 +279,11 @@ impl View<'_> {
         let edge = b.edge_padding as f32;
         row.shrink_first(
             w - 2. * edge,
-            label_width(&media[1]) + 2. * (media_slot + b.module_padding as f32),
+            if media_status {
+                label_width("Paused").min(label_width(&media[0])) + status_width
+            } else {
+                label_width(&media[1])
+            } + 2. * (media_slot + b.module_padding as f32),
             |v| v.0 == Media,
         );
         if !b.limits.is_empty() {
@@ -373,10 +390,37 @@ impl View<'_> {
                         }
                     }
                 } else if module == Media {
-                    let shown = crate::layout::ellipsize(&text, content, &mut label_width);
+                    let icon_space = status_width.min(content);
+                    let shown = crate::layout::ellipsize(
+                        &text,
+                        (content - icon_space).max(0.),
+                        &mut label_width,
+                    );
+                    let text_bounds = if media_status {
+                        let text_width = label_width(&shown).min((content - icon_space).max(0.));
+                        let left = inner.0 + (inner.2 - text_width - icon_space).max(0.) * 0.5;
+                        if icon_space > 0. {
+                            s.paint.push(Paint::StyledLabel(
+                                Rect(
+                                    left + text_width + 2.,
+                                    inner.1,
+                                    (icon_space - 2.).max(0.),
+                                    inner.3,
+                                ),
+                                status_icon.into(),
+                                status_size,
+                                color,
+                                media_font.into(),
+                                false,
+                            ));
+                        }
+                        Rect(left, inner.1, text_width, inner.3)
+                    } else {
+                        inner
+                    };
                     if media_override {
                         s.paint.push(Paint::StyledLabel(
-                            inner,
+                            text_bounds,
                             shown,
                             media_size,
                             color,
@@ -384,7 +428,7 @@ impl View<'_> {
                             false,
                         ));
                     } else {
-                        s.label(inner, &shown, media_size, color);
+                        s.label(text_bounds, &shown, media_size, color);
                     }
                 } else if strong || icon_font {
                     s.paint.push(Paint::StyledLabel(

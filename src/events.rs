@@ -53,6 +53,8 @@ pub struct SourceFds {
     pub audio: i32,
     pub timer: i32,
     pub music: i32,
+    pub music_playback: i32,
+    pub music_control: i32,
 }
 
 pub struct Watch {
@@ -204,6 +206,16 @@ impl Watch {
             },
             libc::pollfd {
                 fd: sources.music,
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: sources.music_playback,
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: sources.music_control,
                 events: libc::POLLIN,
                 revents: 0,
             },
@@ -437,4 +449,30 @@ fn palette_writes_and_renames_wake_the_config_watch() {
         assert!(buf[..count].windows(9).any(|s| s == b"nord.toml"));
     }
     fs::remove_dir_all(root).unwrap();
+}
+
+// Snapshot and intent slots contain owned, replaceable data. Discard an
+// interrupted exchange and allow subsequent publications to repopulate it.
+pub fn lock_exchange<T: Default>(slot: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    match slot.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => {
+            let mut guard = poisoned.into_inner();
+            *guard = T::default();
+            slot.clear_poison();
+            guard
+        }
+    }
+}
+
+#[test]
+fn poisoned_exchange_discards_stale_data_and_accepts_updates() {
+    let slot = std::sync::Mutex::new(Some(42));
+    let _ = std::panic::catch_unwind(|| {
+        let _guard = slot.lock().unwrap();
+        panic!("simulated producer failure");
+    });
+    assert_eq!(*lock_exchange(&slot), None);
+    *lock_exchange(&slot) = Some(7);
+    assert_eq!(*slot.lock().unwrap(), Some(7));
 }

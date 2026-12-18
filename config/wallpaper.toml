@@ -1,6 +1,7 @@
+scale = 1.25 # proportional UI zoom (0.5–2.0)
 # Logical pixels. See README.md for placement and sizing.
-width = 820
-height = 384
+width = 800
+height = 700
 position = "window"
 margin = 20
 padding = 16
@@ -10,12 +11,12 @@ show_close = false
 item_width = 150
 item_height = 100
 columns = 5
-rows = 3
+rows = 6
 
 [awww]
 # Effects: none, simple, fade, left, right, top, bottom, wipe, wave,
 # grow, center, any, outer, random.
-transition_type = "random"
+transition_type = "wipe"
 transition_duration = 2.0 # seconds (simple uses transition_step instead)
 transition_fps = 60
 # transition_step = 90 # 1–255, omit to use awww's effect-specific default

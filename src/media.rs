@@ -31,6 +31,8 @@ pub struct Reading {
     pub position: Option<Position>,
     pub rate_milli: u32,
     pub can_seek: bool,
+    pub volume_percent: Option<u16>,
+    pub can_quit: bool,
 }
 
 enum Request {
@@ -42,6 +44,7 @@ pub struct Feed {
     receiver: UnixStream,
     latest: Arc<Mutex<Option<Reading>>>,
     requests: mpsc::SyncSender<Request>,
+    volume: Arc<Mutex<Option<(Reading, u8)>>>,
     context: Option<Arc<gio::Context>>,
     stopped: Arc<AtomicBool>,
     worker: Option<std::thread::JoinHandle<()>>,
@@ -56,6 +59,8 @@ impl Feed {
         let latest = Arc::new(Mutex::new(None));
         let pending = latest.clone();
         let (requests, actions) = mpsc::sync_channel(1);
+        let volume = Arc::new(Mutex::new(None::<(Reading, u8)>));
+        let pending_volume = volume.clone();
         let context = gio::Context::new().map(Arc::new);
         let stopped = Arc::new(AtomicBool::new(false));
         let worker = if let Some(context) = context.clone() {
@@ -81,7 +86,7 @@ impl Feed {
                                     refresh_position = false;
                                     if current != reading {
                                         current = reading.clone();
-                                        *pending.lock().unwrap() = Some(reading);
+                                        *crate::events::lock_exchange(&pending) = Some(reading);
                                         if !wake_gui(&mut wake) {
                                             return;
                                         }
@@ -101,6 +106,18 @@ impl Feed {
                                             Request::Control(..) => (),
                                         }
                                     }
+                                    let volume =
+                                        crate::events::lock_exchange(&pending_volume).take();
+                                    if let Some((reading, percent)) = volume
+                                        && reading.connection_generation == generation
+                                        && !players.closed()
+                                        && !stop.load(Ordering::Acquire)
+                                    {
+                                        players.control(
+                                            &reading,
+                                            crate::state::Action::MediaVolume(percent),
+                                        );
+                                    }
                                     // Healthy connections wait solely for events or GUI requests.
                                     if !refresh_position
                                         && !players.closed()
@@ -112,7 +129,7 @@ impl Feed {
                                 if stop.load(Ordering::Acquire) {
                                     break;
                                 }
-                                *pending.lock().unwrap() = Some(Reading::default());
+                                *crate::events::lock_exchange(&pending) = Some(Reading::default());
                                 if !wake_gui(&mut wake) {
                                     return;
                                 }
@@ -125,6 +142,7 @@ impl Feed {
                             // Discard queued requests from before discovery. Unique bus
                             // names can be reused after a bus restart.
                             for _ in actions.try_iter() {}
+                            crate::events::lock_exchange(&pending_volume).take();
                             std::thread::park_timeout(std::time::Duration::from_secs(1));
                         }
                     })?,
@@ -136,6 +154,7 @@ impl Feed {
             receiver,
             latest,
             requests,
+            volume,
             context,
             stopped,
             worker,
@@ -164,16 +183,19 @@ impl Feed {
                 Err(_) => break,
             }
         }
-        self.latest.lock().unwrap().take()
+        crate::events::lock_exchange(&self.latest).take()
     }
 
     pub fn request(&self, reading: &Reading, action: crate::state::Action) {
-        if self
-            .requests
-            .try_send(Request::Control(Box::new(reading.clone()), action))
-            .is_ok()
-            && let Some(context) = &self.context
-        {
+        let queued = if let crate::state::Action::MediaVolume(percent) = action {
+            *crate::events::lock_exchange(&self.volume) = Some((reading.clone(), percent));
+            true
+        } else {
+            self.requests
+                .try_send(Request::Control(Box::new(reading.clone()), action))
+                .is_ok()
+        };
+        if queued && let Some(context) = &self.context {
             context.wake();
         }
     }

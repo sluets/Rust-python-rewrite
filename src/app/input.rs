@@ -53,7 +53,7 @@ impl App {
             return;
         };
         if let Some(player) = self.music_player.as_mut() {
-            self.quit |= player.key(key, s.height as f32);
+            self.quit |= player.key(key, s.ui_scale.base(s.height as f32));
             s.frames.dirty = true;
             return;
         }
@@ -123,6 +123,20 @@ impl App {
                     self.dispatch(Action::Seek(value.saturating_add_signed(delta)));
                     return;
                 }
+                (Action::MediaVolume(_), Key::Left | Key::Right) => {
+                    if let Some(volume) = m
+                        .live_media
+                        .as_ref()
+                        .and_then(|reading| reading.volume_percent)
+                    {
+                        self.dispatch(Action::MediaVolume(
+                            (volume.min(100) as u8)
+                                .saturating_add_signed(delta)
+                                .min(100),
+                        ));
+                    }
+                    return;
+                }
                 (Action::SoundVolume(_), Key::Left | Key::Right) => {
                     if let Some(output) = m.live_audio.as_ref().and_then(|audio| audio.selected()) {
                         self.dispatch(Action::SoundVolume(
@@ -138,7 +152,10 @@ impl App {
                     return;
                 }
                 (
-                    Action::Seek(_) | Action::Level(_) | Action::SoundVolume(_),
+                    Action::Seek(_)
+                    | Action::Level(_)
+                    | Action::SoundVolume(_)
+                    | Action::MediaVolume(_),
                     Key::Enter | Key::Text(' '),
                 ) => return,
                 (_, Key::Enter | Key::Text(' ')) => {
@@ -238,12 +255,7 @@ impl App {
                 let steps = (self.wheel / 10.).trunc() as isize;
                 if steps != 0 {
                     self.wheel -= steps as f64 * 10.;
-                    player.scroll(
-                        steps,
-                        self.pointer_xy.1,
-                        surface.width as f32,
-                        surface.height as f32,
-                    );
+                    player.scroll(steps, surface.ui_scale.base(surface.height as f32));
                     surface.frames.dirty = true;
                 }
             }
@@ -355,7 +367,11 @@ impl App {
         if self.focus == Some(0)
             && let Some(player) = self.music_player.as_mut()
             && let Some(surface) = self.surfaces.get_mut(&0)
-            && player.drag_scrollbar(y as f32, surface.width as f32, surface.height as f32)
+            && player.drag_scrollbar(
+                surface.ui_scale.base(y as f32),
+                surface.ui_scale.base(surface.width as f32),
+                surface.ui_scale.base(surface.height as f32),
+            )
         {
             surface.frames.dirty = true;
             return;
@@ -386,6 +402,35 @@ impl App {
                 || next != s.hover
                 || (moved && matches!(next, Some(Action::Choose(1, id)) if id != previous));
             s.hover = next;
+            // A pressed music-volume slider keeps its target when the pointer
+            // leaves the track. Only the horizontal coordinate sets the gain.
+            if let Some(
+                pressed @ (Action::MediaVolume(_) | Action::Music(crate::music::Action::Volume(_))),
+            ) = s.pressed
+            {
+                let volume = s.scene.sliders.iter().find_map(|(_, track, max, action)| {
+                    let same_slider = matches!(
+                        (pressed, action(0)),
+                        (Action::MediaVolume(_), Action::MediaVolume(_))
+                            | (
+                                Action::Music(crate::music::Action::Volume(_)),
+                                Action::Music(crate::music::Action::Volume(_))
+                            )
+                    );
+                    same_slider.then(|| {
+                        let fraction = ((x as f32 - track.0) / track.2 - 0.025) / 0.95;
+                        action((fraction.clamp(0., 1.) * f32::from(*max)).round() as u8)
+                    })
+                });
+                if let Some(volume) = volume
+                    && volume != pressed
+                {
+                    s.pressed = Some(volume);
+                    s.frames.dirty = true;
+                    self.dispatch(volume);
+                }
+                return;
+            }
             if let (
                 Some(Action::Theme(editor::Control::Channel(i, _))),
                 Some(Action::Theme(editor::Control::Channel(j, _))),
@@ -404,12 +449,19 @@ impl App {
                 (Some(Action::Level(_)), Some(Action::Level(_)))
                     | (Some(Action::Seek(_)), Some(Action::Seek(_)))
                     | (Some(Action::SoundVolume(_)), Some(Action::SoundVolume(_)))
+                    | (
+                        Some(Action::Music(crate::music::Action::Seek(_))),
+                        Some(Action::Music(crate::music::Action::Seek(_)))
+                    )
             ) && s.pressed != next
             {
                 s.pressed = next;
                 if let Some(a) = next
                     && !(self.media_feed.is_some() && matches!(a, Action::Seek(_)))
-                    && !matches!(a, Action::SoundVolume(_))
+                    && !matches!(
+                        a,
+                        Action::SoundVolume(_) | Action::Music(crate::music::Action::Seek(_))
+                    )
                 {
                     self.dispatch(a);
                 }
