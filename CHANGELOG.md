@@ -1,5 +1,13 @@
 # Changelog
 
+## Launcher name alignment and icon spacing · 18 December 2026
+
+Left-align app names and add live-reloading `icon_text_padding` to launcher.toml. All 171 ordinary release tests passed.
+
+## Optional launcher descriptions · 18 December 2026
+
+Add `show_descriptions` to launcher.toml, defaulting to true. Disabling it gives application names the full available text width while preserving description search. All 171 ordinary release tests passed.
+
 ## Filtered music queues, shuffle and scrolling · 18 December 2026
 
 Prepare playback queues from the current search or playlist with the selected starting track, persist shuffle and the queue cursor, and add a draggable scrollbar. Keep album artwork in the planned MPRIS media dropdown. Audio playback remains deferred. All 179 executed regression checks passed.

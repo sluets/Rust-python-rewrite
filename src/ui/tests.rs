@@ -54,14 +54,48 @@ fn installed_launcher_matches_sample_geometry_and_uses_single_lines() {
     assert_eq!(installed.hits, sample.hits);
     assert!(installed.paint.iter().any(|paint| matches!(paint,
         Paint::Label(_, text, _, _) if text == "Search apps")));
-    for text in [title, detail] {
-        assert!(installed.paint.iter().any(|paint| matches!(paint,
-            Paint::Flow(_, label, _, _, false) if label == text)));
-        assert!(!installed.paint.iter().any(|paint| matches!(paint,
-            Paint::Flow(_, label, _, _, true) if label == text)));
-    }
+    assert!(installed.paint.iter().any(|paint| matches!(paint,
+        Paint::LeftLabel(_, label, _, _) if label == title)));
+    assert!(installed.paint.iter().any(|paint| matches!(paint,
+        Paint::Flow(_, label, _, _, false) if label == detail)));
+    assert!(!installed.paint.iter().any(|paint| matches!(paint,
+        Paint::Flow(_, label, _, _, true) if label == title || label == detail)));
     assert!(!installed.paint.iter().any(|paint| matches!(paint,
         Paint::Label(_, text, _, _) | Paint::Flow(_, text, _, _, _) if text.contains("Ctrl+"))));
+    let mut compact_config = Config::fixture();
+    compact_config.views[0].0.show_descriptions = Some(false);
+    let compact = View {
+        config: &compact_config,
+        model: model.snapshot(),
+        hover: None,
+        pressed: None,
+    }
+    .preview(0, 460., 400.);
+    assert_eq!(compact.hits, installed.hits);
+    assert!(!compact.paint.iter().any(|paint| matches!(paint,
+        Paint::Flow(_, text, _, _, _) if text == detail)));
+    let title_bounds = |scene: &Scene| {
+        scene
+            .paint
+            .iter()
+            .find_map(|paint| match paint {
+                Paint::LeftLabel(rect, text, _, _) if text == title => Some(*rect),
+                _ => None,
+            })
+            .unwrap()
+    };
+    assert!(title_bounds(&compact).2 > title_bounds(&installed).2);
+    compact_config.views[0].0.icon_text_padding = Some(24);
+    let padded = View {
+        config: &compact_config,
+        model: model.snapshot(),
+        hover: None,
+        pressed: None,
+    }
+    .preview(0, 460., 400.);
+    assert_eq!(padded.hits, compact.hits);
+    assert!(title_bounds(&padded).0 > title_bounds(&compact).0);
+    assert!(title_bounds(&padded).2 < title_bounds(&compact).2);
     model.launcher_status("No matching window".into());
     let error = draw(&model);
     assert!(error.paint.iter().any(|paint| matches!(paint,

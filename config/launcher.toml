@@ -11,6 +11,8 @@ item_width = 424
 item_height = 46
 rows = 6
 search_height = 48
+show_descriptions = false # false hides descriptions and widens app names
+icon_text_padding = 12 # logical pixels between icon and app name, 0–96
 
 [style]
 # Inherit theme.toml. Uncomment individual overrides to test.

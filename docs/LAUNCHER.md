@@ -2,6 +2,10 @@
 
 Open the installed application launcher with `./run.sh --app applications` or your Hyprland keybind.
 
+Set `show_descriptions = false` in `config/launcher.toml` above `[style]` to hide app descriptions and give names more room. The setting reloads live and defaults to true. Description text remains searchable. Window switcher details remain visible.
+
+App names are left-aligned. Adjust `icon_text_padding` above `[style]` for the space between each icon and name (0–96 logical pixels, default 12, capped to fit the available name area). Changes reload live.
+
 | Input | Action |
 |---|---|
 | Type to search | Match app names and descriptions using fuzzy search. |
