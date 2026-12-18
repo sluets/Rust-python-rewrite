@@ -408,6 +408,16 @@ impl View<'_> {
         if !b.limits.is_empty() {
             s.end_clip();
         }
+        // The font line box can be optically off-center. Translate only
+        // text paint bounds, keeping button geometry and image icons centered.
+        for paint in &mut s.paint {
+            match paint {
+                Paint::Label(bounds, ..) | Paint::StyledLabel(bounds, ..) => {
+                    bounds.1 += b.text_y_offset as f32;
+                }
+                _ => (),
+            }
+        }
         s
     }
 }
@@ -562,5 +572,56 @@ fn live_utility_minimum_width_preserves_full_hover_growth() {
                 .count(),
             2
         );
+    }
+}
+
+#[test]
+fn text_y_offset_moves_all_bar_labels_without_moving_buttons_or_images() {
+    let mut config = Config::fixture();
+    config.bar.modules = vec![
+        Module::Workspaces,
+        Module::Tray,
+        Module::Network,
+        Module::Bluetooth,
+        Module::Volume,
+        Module::Media,
+        Module::Clock,
+    ];
+    let model = crate::mock::MockProvider::default();
+    let measure = |text: &str, size, _: &str, _| text.chars().count() as f32 * size * 0.5;
+    let draw = |config: &Config, live| {
+        let view = View {
+            config,
+            model: model.snapshot(),
+            hover: Some(Action::Volume),
+            pressed: None,
+        };
+        if live {
+            view.live_bar(1100., 38., None, measure)
+        } else {
+            view.bar(1100., 38., measure)
+        }
+    };
+    for live in [false, true] {
+        config.bar.text_y_offset = 0;
+        let baseline = draw(&config, live);
+        for offset in [-2, 3] {
+            config.bar.text_y_offset = offset;
+            let shifted = draw(&config, live);
+            assert_eq!(baseline.hits, shifted.hits);
+            assert_eq!(baseline.paint.len(), shifted.paint.len());
+            let mut labels = 0;
+            for (before, after) in baseline.paint.iter().zip(&shifted.paint) {
+                match (before, after) {
+                    (Paint::Label(a, ..), Paint::Label(b, ..))
+                    | (Paint::StyledLabel(a, ..), Paint::StyledLabel(b, ..)) => {
+                        assert_eq!(*b, Rect(a.0, a.1 + offset as f32, a.2, a.3));
+                        labels += 1;
+                    }
+                    _ => assert_eq!(before, after),
+                }
+            }
+            assert!(labels > 3);
+        }
     }
 }

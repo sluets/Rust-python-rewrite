@@ -178,3 +178,18 @@ fn wallpaper_awww_settings_are_optional_and_scoped() {
         .is_err()
     );
 }
+
+#[test]
+fn bar_text_y_offset_is_signed_and_optional() {
+    assert_eq!(Config::fixture().bar.text_y_offset, 0);
+    for offset in [-3, 2] {
+        let config = edited(
+            "bar",
+            "height = 38",
+            &format!("height = 38\ntext_y_offset = {offset}"),
+        )
+        .unwrap();
+        assert_eq!(config.bar.text_y_offset, offset);
+    }
+    assert!(edited("bar", "height = 38", "height = 38\ntext_y_offset = 101").is_err());
+}

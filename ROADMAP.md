@@ -54,11 +54,12 @@
 - [x] Direct native network and Bluetooth menus, continuous height with scroll overflow, and event-driven native volume/mute/output dropdown. Live audio discovery verified; interactive retest pending.
 - [x] Connect the native wallpaper picker to the real collection with optional thumbnails, all-display/per-output selection and existing awww transitions. Live Intel collection rendering and same-window reuse verified.
 - [x] Expose validated live-reloading awww transition and image scaling options in wallpaper.toml.
-- [ ] Verify applying real wallpapers, multi-output selection and awww restoration on both systems. Intel user reported the picker appears to work; home thumbnail retest pending.
+- [x] Add a live-reloading signed bar text Y offset for optical alignment.
+- [ ] Verify applying real wallpapers, multi-output selection and awww restoration on both systems. Intel user reported the picker and configured transitions working as expected; home thumbnail and multi-output retests pending.
 - [ ] Wire power actions and remaining confirmed launcher parity. Retain mock mode.
 - [ ] Before production cutover — matched benchmarks, regression ledger, overnight zero-output and stress tests, rollback rehearsal and optional startup integration.
 
-Current checkpoint — Rev 0.2-dev16, source commit e9b3ff5 (18 December 2026). Native notifications, direct tray menus and the sound dropdown are implemented. The user approved the live tray layout and notification replacement appearance. The wallpaper picker is integrated with awww. Next service is power actions, with remaining live wallpaper, audio, tray compatibility, media, hardware and soak verification. The old Rev 1–8 order is superseded. See the [verification ledger](FEATURES.md) and [historical issues](docs/rev0b/KNOWN_ISSUES_AND_FIXES.md) for prior requirements and evidence.
+Current checkpoint — Rev 0.2-dev16, source commit 26b8019 (18 December 2026). Native notifications, direct tray menus and the sound dropdown are implemented. The user approved the live tray layout and notification replacement appearance. The wallpaper picker is integrated with awww. Next service is power actions, with remaining live wallpaper, audio, tray compatibility, media, hardware and soak verification. The old Rev 1–8 order is superseded. See the [verification ledger](FEATURES.md) and [historical issues](docs/rev0b/KNOWN_ISSUES_AND_FIXES.md) for prior requirements and evidence.
 
 ## Deferred tray overflow idea
 

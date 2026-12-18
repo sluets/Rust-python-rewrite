@@ -1,5 +1,9 @@
 # Changelog
 
+## Bar-wide text alignment · 18 December 2026
+
+Add a live-reloading signed text_y_offset in bar.toml, with a one-pixel upward correction in the shipped configuration based on the user’s screenshot. Preserve independently centered image icons and button geometry. All 163 executed regression checks passed.
+
 ## Configurable wallpaper transitions · 18 December 2026
 
 Expose awww transition and image-scaling settings in wallpaper.toml with validated live reload and continued compatibility with older configurations. Add exact argument and configuration regression coverage. All 161 executed full-suite tests passed.
