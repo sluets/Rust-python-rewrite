@@ -4,8 +4,9 @@ use std::{
     collections::BTreeMap,
     fmt::Write as _,
     fs, io,
+    io::Write as _,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
 };
 
 const TABLE: &str = "CREATE TABLE IF NOT EXISTS apps (id TEXT PRIMARY KEY, favorite INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0, launches INTEGER NOT NULL DEFAULT 0, last_used INTEGER NOT NULL DEFAULT 0);";
@@ -199,7 +200,7 @@ impl State {
     }
 }
 
-fn sqlite(path: &Path, readonly: bool, sql: &str) -> io::Result<Vec<u8>> {
+pub(crate) fn sqlite(path: &Path, readonly: bool, sql: &str) -> io::Result<Vec<u8>> {
     // SQLite's shell interprets a leading dot as a shell command. An
     // absolute filename also stays unambiguous when passed as an argument.
     let path = std::path::absolute(path)?;
@@ -217,7 +218,24 @@ fn sqlite(path: &Path, readonly: bool, sql: &str) -> io::Result<Vec<u8>> {
     if readonly {
         command.arg("-readonly");
     }
-    let output = command.arg(path).arg(sql).output()?;
+    let output = if sql.len() < 64 * 1024 {
+        command.arg(path).arg(sql).output()?
+    } else {
+        let mut child = command
+            .arg(path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let written = child
+            .stdin
+            .take()
+            .expect("SQLite stdin")
+            .write_all(sql.as_bytes());
+        let output = child.wait_with_output()?;
+        written?;
+        output
+    };
     if output.status.success() {
         Ok(output.stdout)
     } else {
@@ -227,7 +245,7 @@ fn sqlite(path: &Path, readonly: bool, sql: &str) -> io::Result<Vec<u8>> {
     }
 }
 
-fn sql_text(id: &str) -> String {
+pub(crate) fn sql_text(id: &str) -> String {
     let mut encoded = String::from("CAST(X'");
     for byte in id.bytes() {
         write!(encoded, "{byte:02x}").expect("write to String");

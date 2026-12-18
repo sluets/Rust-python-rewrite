@@ -31,11 +31,20 @@ pub fn menu_capacity(height: u32, rows: usize) -> usize {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct Tooltip {
+    pub title: String,
+    pub body: String,
+    pub icon: Option<crate::images::Source>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Item {
     pub id: u64,
     pub app_id: String,
     pub title: String,
     pub icon: Option<crate::images::Source>,
+    pub overlay: Option<crate::images::Source>,
+    pub tooltip: Option<Tooltip>,
     pub icon_revision: u64,
     pub attention: bool,
     pub passive: bool,
@@ -235,6 +244,17 @@ fn private_tray_round_trip() {
         panic!("missing tray pixmap")
     };
     assert_eq!(pixels.bytes, [100, 50, 25, 128]);
+    let Some(crate::images::Source::Pixels(overlay)) = &first.overlay else {
+        panic!("missing overlay pixmap")
+    };
+    assert_eq!(overlay.bytes, [255, 0, 0, 255]);
+    let tip = first.tooltip.as_ref().unwrap();
+    assert_eq!(tip.title, "Fixture tip");
+    assert_eq!(tip.body, "Fixture details\nStatus & more");
+    let Some(crate::images::Source::Pixels(icon)) = &tip.icon else {
+        panic!("missing tooltip pixmap")
+    };
+    assert_eq!(icon.bytes, [20, 40, 60, 255]);
     println!("tray first item discovered");
     feed.request(Intent::Activate(id));
     feed.request(Intent::Secondary(id));
@@ -273,6 +293,29 @@ fn private_tray_round_trip() {
     };
     assert_eq!(pixels.bytes, [12, 34, 56, 255]);
     println!("tray icon updated");
+    let revision = item.icon_revision;
+    let snapshot = wait(&mut feed, |snapshot| {
+        snapshot
+            .items
+            .first()
+            .is_some_and(|item| item.icon_revision > revision)
+    });
+    let item = &snapshot.items[0];
+    let Some(crate::images::Source::Pixels(overlay)) = &item.overlay else {
+        panic!("missing changed overlay")
+    };
+    assert_eq!(overlay.bytes, [0, 0, 255, 255]);
+    println!("tray overlay updated");
+    let revision = item.icon_revision;
+    let snapshot = wait(&mut feed, |snapshot| {
+        snapshot
+            .items
+            .first()
+            .and_then(|item| item.tooltip.as_ref())
+            .is_some_and(|tip| tip.body == "Updated tooltip")
+    });
+    assert_eq!(snapshot.items[0].icon_revision, revision);
+    println!("tray tooltip updated");
     let snapshot = wait(&mut feed, |snapshot| {
         snapshot.items.iter().any(|item| item.attention)
     });

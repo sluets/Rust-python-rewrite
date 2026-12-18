@@ -11,6 +11,7 @@ pub enum WorkspaceKey {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Action {
     Theme(crate::editor::Control),
+    Music(crate::music::Action),
     Calc(char),
     Time(crate::tools::Tool),
     Tick,
@@ -78,6 +79,7 @@ pub struct Snapshot {
     pub calc: crate::tools::Calculator,
     pub timer: crate::tools::TimeTools,
     pub timer_notice: Option<(&'static str, String)>,
+    pub timer_notice_revision: u64,
     pub search: crate::input::Search,
     pub workspaces: Vec<u8>,
     pub wallpapers: Vec<String>,
@@ -105,6 +107,7 @@ pub struct Snapshot {
     pub date: bool,
     pub tray: Vec<(&'static str, &'static str)>,
     pub live_audio: Option<crate::audio::Snapshot>,
+    pub volume_icons: Option<crate::audio::VolumeIcons>,
     pub sound_open: bool,
     pub sound_scroll: usize,
     pub live_tray: Option<crate::tray::Snapshot>,

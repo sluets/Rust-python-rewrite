@@ -11,6 +11,11 @@ pub(crate) struct Icons {
 
 impl Icons {
     pub fn open() -> Self {
+        let theme = env::var("SHELL_LAB_ICON_THEME").unwrap_or_else(|_| "hicolor".into());
+        Self::themed(&theme, &[])
+    }
+
+    pub fn themed(theme: &str, preferred: &[&str]) -> Self {
         let home = env::var_os("HOME").map(PathBuf::from);
         let local = env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
@@ -28,13 +33,12 @@ impl Icons {
             .map(|home| home.join(".icons"))
             .chain(data.iter().map(|path| path.join("icons")))
             .collect();
-        let theme = env::var("SHELL_LAB_ICON_THEME").unwrap_or_else(|_| "hicolor".into());
         let mut icons = Self {
             locations: Vec::new(),
         };
         let mut seen = HashSet::new();
-        icons.add_theme(&roots, &theme, &mut seen);
-        icons.add_theme(&roots, "hicolor", &mut seen);
+        icons.add_theme(&roots, theme, preferred, &mut seen);
+        icons.add_theme(&roots, "hicolor", preferred, &mut seen);
         icons.locations.extend(roots);
         icons
             .locations
@@ -42,13 +46,21 @@ impl Icons {
         icons
     }
 
-    fn add_theme(&mut self, roots: &[PathBuf], theme: &str, seen: &mut HashSet<String>) {
+    fn add_theme(
+        &mut self,
+        roots: &[PathBuf],
+        theme: &str,
+        preferred: &[&str],
+        seen: &mut HashSet<String>,
+    ) {
         if !plain_name(theme) || seen.len() >= 16 || !seen.insert(theme.into()) {
             return;
         }
         let mut inherited = Vec::new();
         for root in roots {
             let theme_dir = root.join(theme);
+            self.locations
+                .extend(preferred.iter().map(|path| theme_dir.join(path)));
             for relative in [
                 "48x48/apps",
                 "scalable/apps",
@@ -82,7 +94,7 @@ impl Icons {
             inherited.extend(parents.into_iter().map(str::to_owned));
         }
         for parent in inherited {
-            self.add_theme(roots, &parent, seen);
+            self.add_theme(roots, &parent, preferred, seen);
         }
     }
 

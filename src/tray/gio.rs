@@ -301,6 +301,12 @@ fn item_address(value: &str, sender: &str) -> Option<(String, String)> {
 }
 fn pixmap(properties: &Variant, key: &CStr) -> Option<Source> {
     let array = properties.lookup(key, c"a(iiay)")?;
+    pixmap_array(&array)
+}
+fn pixmap_array(array: &Variant) -> Option<Source> {
+    if !array.is(c"a(iiay)") {
+        return None;
+    }
     let mut best = None;
     for index in 0..array.len().min(32) {
         let entry = array.child(index)?;
@@ -331,20 +337,76 @@ fn pixmap(properties: &Variant, key: &CStr) -> Option<Source> {
     .map(|pixels| Source::Pixels(Arc::new(pixels)))
 }
 fn named_icon(icons: &Icons, properties: &Variant, key: &CStr) -> Option<Source> {
-    let name = properties.property_string(key);
+    icon_named(
+        icons,
+        &properties.property_string(key),
+        &properties.property_string(c"IconThemePath"),
+    )
+}
+fn icon_named(icons: &Icons, name: &str, theme_path: &str) -> Option<Source> {
     if name.is_empty() {
         return None;
     }
-    let theme_path = properties.property_string(c"IconThemePath");
-    if Path::new(&theme_path).is_absolute() && !name.contains('/') {
+    if Path::new(theme_path).is_absolute() && !name.contains('/') {
         for suffix in ["", ".png", ".svg", ".webp"] {
-            let path = Path::new(&theme_path).join(format!("{name}{suffix}"));
+            let path = Path::new(theme_path).join(format!("{name}{suffix}"));
             if let Some(path) = path.to_str().and_then(|path| icons.find(path)) {
                 return Some(Source::File(path));
             }
         }
     }
-    icons.find(&name).map(Source::File)
+    icons.find(name).map(Source::File)
+}
+
+/// Tooltips may contain a small XHTML subset. Render bounded plain text and
+/// never load links or embedded images from the markup.
+fn tooltip_text(input: &str) -> String {
+    let mut output = String::new();
+    let limit = input
+        .char_indices()
+        .nth(4096)
+        .map_or(input.len(), |(index, _)| index);
+    let mut rest = &input[..limit];
+    while !rest.is_empty() && output.chars().count() < 512 {
+        if let Some(tag) = rest.strip_prefix('<').and_then(|text| text.split_once('>')) {
+            if matches!(
+                tag.0.trim().to_ascii_lowercase().as_str(),
+                "br" | "br/" | "br /"
+            ) {
+                output.push('\n');
+            }
+            rest = tag.1;
+        } else {
+            let ch = rest.chars().next().unwrap();
+            if !ch.is_control() || ch == '\n' {
+                output.push(ch);
+            }
+            rest = &rest[ch.len_utf8()..];
+        }
+    }
+    output
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
+        .trim()
+        .to_owned()
+}
+fn tooltip(icons: &Icons, properties: &Variant) -> Option<Tooltip> {
+    let value = properties.lookup(c"ToolTip", c"(sa(iiay)ss)")?;
+    let title = tooltip_text(&value.child(2)?.string()?);
+    let body = tooltip_text(&value.child(3)?.string()?);
+    if title.is_empty() && body.is_empty() {
+        return None;
+    }
+    let icon = icon_named(
+        icons,
+        &value.child(0)?.string()?,
+        &properties.property_string(c"IconThemePath"),
+    )
+    .or_else(|| pixmap_array(&value.child(1)?));
+    Some(Tooltip { title, body, icon })
 }
 
 struct Registered {
@@ -597,6 +659,9 @@ impl Host {
             })
             .or_else(|| named_icon(&self.icons, &properties, c"IconName"))
             .or_else(|| pixmap(&properties, c"IconPixmap"));
+            let overlay = named_icon(&self.icons, &properties, c"OverlayIconName")
+                .or_else(|| pixmap(&properties, c"OverlayIconPixmap"));
+            let tooltip = tooltip(&self.icons, &properties);
             let app_id = properties.property_string(c"Id");
             let title = properties.property_string(c"Title");
             let title = if title.is_empty() {
@@ -621,7 +686,15 @@ impl Host {
             entry.menu_path = menu_path;
             entry.menu_only = properties.property_bool(c"ItemIsMenu", false);
             let revision = entry.item.as_ref().map_or(1, |item| {
-                if item.icon != icon || icon_dirty && matches!(icon, Some(Source::File(_))) {
+                let tip_icon = tooltip.as_ref().and_then(|tip| tip.icon.as_ref());
+                if item.icon != icon
+                    || item.overlay != overlay
+                    || item.tooltip.as_ref().and_then(|tip| tip.icon.as_ref()) != tip_icon
+                    || icon_dirty
+                        && (matches!(icon, Some(Source::File(_)))
+                            || matches!(overlay, Some(Source::File(_)))
+                            || matches!(tip_icon, Some(Source::File(_))))
+                {
                     item.icon_revision.wrapping_add(1)
                 } else {
                     item.icon_revision
@@ -632,6 +705,8 @@ impl Host {
                 app_id,
                 title,
                 icon,
+                overlay,
+                tooltip,
                 icon_revision: revision,
                 attention,
                 passive: status == "Passive",
@@ -971,7 +1046,11 @@ unsafe extern "C" fn signal(
                         entry.dirty = true;
                         entry.icon_dirty |= matches!(
                             member.as_str(),
-                            "NewIcon" | "NewAttentionIcon" | "NewOverlayIcon" | "PropertiesChanged"
+                            "NewIcon"
+                                | "NewAttentionIcon"
+                                | "NewOverlayIcon"
+                                | "NewToolTip"
+                                | "PropertiesChanged"
                         );
                     }
                 }

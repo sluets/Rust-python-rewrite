@@ -88,6 +88,13 @@ impl View<'_> {
             [format!("II  {label}"), ">  Paused".into()]
         };
         let live_tray = if live { m.live_tray.as_ref() } else { None };
+        let volume_icon = if live {
+            m.volume_icons
+                .as_ref()
+                .and_then(|icons| icons.path(m.live_audio.as_ref()))
+        } else {
+            None
+        };
         let pointer = self.pointer();
         let count = live_tray.map_or(m.tray.len().min(2), |tray| {
             tray.remaining(&b.modules).count()
@@ -149,7 +156,11 @@ impl View<'_> {
                 }
                 Network => item("WiFi".into(), Some(Action::Network), false),
                 Bluetooth => item("BT".into(), Some(Action::Bluetooth), false),
-                Volume => item(m.volume.clone(), Some(Action::Volume), false),
+                Volume => item(
+                    m.volume.clone(),
+                    Some(Action::Volume),
+                    live && m.open[6] && m.sound_open,
+                ),
                 Clock => item(m.clock.bar_label(m.date).into(), Some(Action::Clock), false),
                 Timer => {
                     if let Some(text) = m.timer.status() {
@@ -222,6 +233,7 @@ impl View<'_> {
             let content = match module {
                 Space => 0.,
                 Tray => tile + step * count.saturating_sub(1) as f32,
+                Volume if volume_icon.is_some() => label_size.min(h - 8.),
                 _ if matches!(action, Some(Action::TrayDedicated(_))) => label_size.min(h - 8.),
                 Timer => label_width(if m.timer.duration >= 3600 {
                     "Timer 88:88:88"
@@ -300,19 +312,24 @@ impl View<'_> {
                 let fit = (r.2 / (content + 2. * slot).max(1.)).min(1.);
                 let side = slot * fit;
                 let inner = Rect(r.0 + side, r.1, (r.2 - 2. * side).max(0.), r.3);
-                if let Some(Action::TrayDedicated(id)) = action {
-                    if let Some(item) = live_tray
+                let dedicated = match action {
+                    Some(Action::TrayDedicated(id)) => live_tray
                         .and_then(|tray| tray.dedicated(module))
-                        .filter(|item| item.id == id)
-                    {
-                        let d = (content * fit).min(inner.3).max(0.);
-                        let bounds = Rect(
-                            inner.0 + (inner.2 - d) / 2.,
-                            inner.1 + (inner.3 - d) / 2.,
-                            d,
-                            d,
-                        );
+                        .filter(|item| item.id == id),
+                    _ => None,
+                };
+                if dedicated.is_some() || module == Volume && volume_icon.is_some() {
+                    let d = (content * fit).min(inner.3).max(0.);
+                    let bounds = Rect(
+                        inner.0 + (inner.2 - d) / 2.,
+                        inner.1 + (inner.3 - d) / 2.,
+                        d,
+                        d,
+                    );
+                    if let Some(item) = dedicated {
                         s.live_tray_icon(bounds, item, d * 0.2, t, b.tray.as_ref());
+                    } else if let Some(path) = volume_icon {
+                        s.tray_icon(bounds, path.to_owned(), d * 0.2, t, b.tray.as_ref());
                     }
                 } else if module == Tray {
                     let d = icon * fit;

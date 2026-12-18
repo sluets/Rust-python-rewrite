@@ -31,7 +31,8 @@ impl View<'_> {
             .filter(|state| state.outputs.len() > 1 || state.target.is_some())
             .map_or(0., |_| 32. + g);
         let wallpaper_footer = wallpaper.map_or(0., |_| 28. + g);
-        let footer_height = if move_destination.is_some() || installed {
+        let launcher_status = installed && !self.model.status.is_empty();
+        let footer_height = if move_destination.is_some() || launcher_status {
             34. + g
         } else {
             0.
@@ -96,9 +97,9 @@ impl View<'_> {
                         if windows {
                             "Search open windows…"
                         } else if installed && self.model.hidden_apps_only {
-                            "Search hidden applications…"
+                            "Search hidden apps"
                         } else if installed {
-                            "Search apps  ·  / web  ·  Ctrl+Enter move"
+                            "Search apps"
                         } else {
                             "Search applications…"
                         },
@@ -214,16 +215,17 @@ impl View<'_> {
                     } else {
                         (0.57, 0.58, 0.4)
                     };
-                    s.paragraph(
+                    s.paint.push(Paint::Flow(
                         r(d + 14., y, a * title_fraction - d - 14., b),
                         if demo && kind == "Timer" {
-                            "Timer"
+                            "Timer".into()
                         } else {
-                            app
+                            app.clone()
                         },
                         size,
                         fg,
-                    );
+                        !installed,
+                    ));
                     if windows && let Some((workspace, class)) = kind.split_once('\n') {
                         s.paragraph(
                             r(a * detail_start, y, a * detail_width, b * 0.5),
@@ -238,16 +240,17 @@ impl View<'_> {
                             muted,
                         );
                     } else if !web {
-                        s.paragraph(
+                        s.paint.push(Paint::Flow(
                             r(a * detail_start, y, a * detail_width, b),
                             if demo && kind == "Timer" {
-                                "Stopwatch · Alarm"
+                                "Stopwatch · Alarm".into()
                             } else {
-                                kind
+                                kind.clone()
                             },
                             size * 0.84,
                             muted,
-                        );
+                            !installed,
+                        ));
                     }
                 }
                 s.end_clip();
@@ -282,17 +285,14 @@ impl View<'_> {
                         size * 0.86,
                         if action.is_some() { fg } else { muted },
                     );
-                } else if installed {
-                    let hint = if self.model.hidden_apps_only {
-                        "Ctrl+H restore  ·  Ctrl+Shift+H show apps"
-                    } else if web {
-                        "Type /example.org to open a website"
-                    } else if !self.model.status.is_empty() {
-                        &self.model.status
-                    } else {
-                        "Ctrl+D favorite  ·  Ctrl+H hide  ·  Ctrl+Shift+H hidden"
-                    };
-                    s.label(r(0., height - 34., a, 34.), hint, size * 0.73, muted);
+                } else if launcher_status {
+                    s.paint.push(Paint::Flow(
+                        r(0., height - 34., a, 34.),
+                        self.model.status.clone(),
+                        size * 0.84,
+                        muted,
+                        false,
+                    ));
                 }
             }
             1 => {

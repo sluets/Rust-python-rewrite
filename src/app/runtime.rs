@@ -3,8 +3,11 @@ use super::*;
 
 pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut theme_editor = false;
+    let mut music = false;
+    let mut music_root = None;
     let mut live_workspaces = false;
     let mut notification_daemon = false;
+    let mut live_timer = false;
     let mut switch_windows = false;
     let mut installed_apps = false;
     let mut live_wallpaper = false;
@@ -20,30 +23,46 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         match arg.as_str() {
             "--demo" => {
                 notification_daemon = false;
+                live_timer = false;
                 live_workspaces = false;
                 switch_windows = false;
                 installed_apps = false;
                 live_wallpaper = false;
                 live_power = false;
                 theme_editor = false;
+                music = false;
                 standalone = None;
                 bars = true;
                 lab = true
             }
             "--app" => {
                 notification_daemon = false;
+                live_timer = false;
                 theme_editor = false;
+                music = false;
                 live_workspaces = false;
                 switch_windows = false;
                 installed_apps = false;
                 live_wallpaper = false;
                 live_power = false;
                 match args.next().as_deref() {
+                    Some("live-timer") => {
+                        live_timer = true;
+                        standalone = None;
+                        bars = false;
+                        lab = false;
+                    }
                     Some("notification-daemon") => {
                         notification_daemon = true;
                         standalone = None;
                         bars = false;
                         lab = false;
+                    }
+                    Some("music") => {
+                        music = true;
+                        standalone = None;
+                        bars = false;
+                        lab = true;
                     }
                     Some("theme") => {
                         theme_editor = true;
@@ -100,6 +119,11 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                         .ok_or("--firefox-bookmarks needs a database path")?,
                 ));
             }
+            "--music-root" => {
+                music_root = Some(std::path::PathBuf::from(
+                    args.next().ok_or("--music-root needs a directory")?,
+                ));
+            }
             "--allow-software" => software = true,
             "--check-config" => {
                 Config::read()?;
@@ -122,6 +146,8 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 println!("shell-lab --hyprland-monitors | --hyprland-workspaces");
                 println!("shell-lab --app live-bar");
                 println!("shell-lab --app notification-daemon");
+                println!("shell-lab --app live-timer");
+                println!("shell-lab --app music [--music-root PATH]");
                 println!(
                     "shell-lab --app windows | --app applications | --app wallpapers | --app power-menu"
                 );
@@ -131,8 +157,32 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             _ => return Err(format!("Unknown argument {arg}").into()),
         }
     }
+    if music_root.is_some() && !music {
+        return Err("--music-root requires --app music".into());
+    }
+    let music_player = if music {
+        if crate::hyprland::windows::focus_application(
+            crate::music::APP_ID,
+            Some(crate::music::APP_ID),
+        )? {
+            return Ok(());
+        }
+        Some(crate::music::Player::open(music_root)?)
+    } else {
+        None
+    };
     if bookmark_database.is_some() && !installed_apps {
         return Err("--firefox-bookmarks requires --app applications".into());
+    }
+    if live_timer {
+        match timer::request_open() {
+            Ok(()) => return Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused => {
+                eprintln!("Resident bar unavailable; opening standalone timer");
+                standalone = Some(9);
+            }
+            Err(error) => return Err(format!("Could not open resident timer: {error}").into()),
+        }
     }
     eprintln!("Shell Lab {}", env!("CARGO_PKG_VERSION"));
     let mut model = MockProvider::default();
@@ -191,6 +241,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         .then(crate::hyprland::workspaces::Feed::start)
         .transpose()?;
     let audio_feed = if live_workspaces {
+        model.set_volume_icons(crate::audio::VolumeIcons::discover());
         model.update_audio(Default::default());
         match crate::audio::Feed::start() {
             Ok(feed) => Some(feed),
@@ -237,6 +288,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             None
         },
+        music_player,
         surfaces: HashMap::new(),
         globals: Globals::default(),
         display: egl::Display::new(Some(conn.clone())),
@@ -248,7 +300,9 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         media_feed,
         notification_feed: None,
         audio_feed,
+        timer_control: live_workspaces.then(timer::Control::start).transpose()?,
         tray_feed,
+        tooltip: Default::default(),
         notification_suspended: false,
         window_switcher,
         desktop_launcher,
@@ -309,6 +363,31 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut media_progress_deadline: Option<std::time::Instant> = None;
     let application_move = loop {
         queue.dispatch_pending(&mut app)?;
+        let music_height = app
+            .surfaces
+            .get(&0)
+            .map_or(crate::music::HEIGHT as f32, |surface| surface.height as f32);
+        if app
+            .music_player
+            .as_mut()
+            .is_some_and(|player| player.take_import(music_height))
+            && let Some(surface) = app.surfaces.get_mut(&0)
+        {
+            surface.frames.dirty = true;
+        }
+        if let Some(control) = &app.timer_control {
+            let open = control.take_open();
+            let failed = control.failed_notice(app.model.snapshot().timer_notice_revision);
+            if open {
+                app.open_timer();
+            }
+            if let Some(notice) = failed {
+                app.model.show_timer_notice(notice);
+                if let Some(surface) = app.surfaces.get_mut(&(PREVIEW + 2)) {
+                    surface.frames.dirty = true;
+                }
+            }
+        }
         if let Some(result) = app.power_feed.as_mut().and_then(|feed| feed.take())
             && let Some(state) = app.model.power_state()
         {
@@ -370,7 +449,21 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .as_ref()
                 .and_then(|audio| audio.default)
                 != snapshot.default;
+            let icon_changed = app
+                .model
+                .snapshot()
+                .volume_icons
+                .as_ref()
+                .is_some_and(|icons| {
+                    icons.path(app.model.snapshot().live_audio.as_ref())
+                        != icons.path(Some(&snapshot))
+                });
             app.model.update_audio(snapshot);
+            if icon_changed {
+                for (&id, surface) in &mut app.surfaces {
+                    surface.frames.dirty |= surface_kind(id) == SurfaceKind::Bar;
+                }
+            }
             if app.model.snapshot().sound_open
                 && let Some(surface) = app.surfaces.get_mut(&(PREVIEW + 6))
             {
@@ -621,6 +714,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             media_progress_deadline = None;
         }
+        app.update_tooltip(&q, now);
         app.draw(&q);
         // EGL uses the same connection. Dispatch events it may have read
         // into the client queue before going back to sleep.
@@ -634,6 +728,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .into_iter()
                 .chain(app.model.snapshot().deadline())
                 .chain(media_progress_deadline)
+                .chain(app.tooltip.deadline())
                 .chain(memory.as_ref().map(|log| log.next))
                 .min(),
             events::SourceFds {
@@ -651,6 +746,11 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .as_ref()
                     .map_or(-1, crate::notifications::Feed::fd),
                 audio: app.audio_feed.as_ref().map_or(-1, crate::audio::Feed::fd),
+                timer: app.timer_control.as_ref().map_or(-1, timer::Control::fd),
+                music: app
+                    .music_player
+                    .as_ref()
+                    .map_or(-1, crate::music::Player::fd),
                 power: app.power_feed.as_ref().map_or(-1, crate::power::Feed::fd),
                 wallpaper: app
                     .wallpaper_picker
@@ -665,6 +765,9 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
     if let Some(log) = memory.as_mut() {
         log.sample(true);
+    }
+    if let Some(player) = app.music_player.as_mut() {
+        player.finish();
     }
     if let Some(switcher) = &mut app.window_switcher {
         switcher.prepare_selection()?;

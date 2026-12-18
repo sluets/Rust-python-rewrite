@@ -229,6 +229,8 @@ pub struct Layout {
     pub namespace: Option<String>,
     pub icons: Option<Icons>,
     pub tray: Option<TrayStyle>,
+    pub tooltip_x_offset: Option<i32>,
+    pub tooltip_y_offset: Option<i32>,
     pub awww: Option<crate::wallpaper::Settings>,
     pub screen_off_delay_ms: Option<u32>,
     pub width: u32,
@@ -276,6 +278,16 @@ impl Layout {
         if !(-16384..=16384).contains(&self.x_offset) || !(-16384..=16384).contains(&self.y_offset)
         {
             return Err("offset outside -16384..16384 logical pixels".into());
+        }
+        if [self.tooltip_x_offset, self.tooltip_y_offset]
+            .into_iter()
+            .flatten()
+            .any(|offset| i != 6 || !(-16384..=16384).contains(&offset))
+        {
+            return Err(
+                "tooltip offsets belong to tray.toml and require -16384..16384 logical pixels"
+                    .into(),
+            );
         }
         let valid = match i {
             0 => matches!(self.rows, Some(1..=6)) && matches!(self.search_height, Some(24..=120)),

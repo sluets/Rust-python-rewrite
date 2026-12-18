@@ -17,6 +17,10 @@ use std::{
 
 pub use crate::images::Source as Icon;
 
+pub(crate) fn send_timer_notice(summary: &str, body: &str) -> io::Result<()> {
+    gio::send_timer_notice(summary, body)
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Notice {
     pub id: u32,
@@ -280,6 +284,7 @@ fn private_notification_protocol() {
         std::env::var("SHELL_LAB_PRIVATE_NOTIFICATIONS").as_deref(),
         Ok("1")
     );
+    assert!(send_timer_notice("Timer finished", "00:10").is_err());
     let mut feed = Feed::start().unwrap();
     println!("notification test ready");
     let mut first_generation = 0;
@@ -317,6 +322,19 @@ fn private_notification_protocol() {
             } else if finished {
                 break;
             }
+        }
+    }
+    send_timer_notice("Timer finished", "00:10").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        assert!(Instant::now() < deadline, "timer notice was not received");
+        crate::events::wait_ipc_event(&feed.socket, &feed.socket, Some(deadline)).unwrap();
+        if let Some(Some(notice)) = feed.take().unwrap() {
+            assert_eq!(notice.summary, "Timer finished");
+            assert_eq!(notice.body, "00:10");
+            assert!(notice.actions.is_empty());
+            println!("Native timer notification received");
+            break;
         }
     }
 }

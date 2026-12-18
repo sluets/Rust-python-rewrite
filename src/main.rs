@@ -16,6 +16,7 @@ mod layout;
 mod media;
 mod mock;
 mod motion;
+mod music;
 mod notifications;
 mod pacing;
 mod power;

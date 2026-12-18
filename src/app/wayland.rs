@@ -9,6 +9,7 @@ macro_rules! handler{
  }
  }}
 delegate_noop!(App: ignore wl_compositor::WlCompositor);
+delegate_noop!(App: ignore wl_region::WlRegion);
 delegate_noop!(App: ignore layers::ZwlrLayerShellV1);
 delegate_noop!(App: ignore fraction_manager::WpFractionalScaleManagerV1);
 delegate_noop!(App: ignore wp_viewporter::WpViewporter);
@@ -189,6 +190,17 @@ handler!(layer, ZwlrLayerSurfaceV1, Id, |a, o, e, id, _q| {
         } => {
             o.ack_configure(serial);
             let s = a.surfaces.get_mut(id).unwrap();
+            if *id == TOOLTIP {
+                if width != 0 {
+                    s.width = width as i32;
+                }
+                if height != 0 {
+                    s.height = height as i32;
+                }
+                s.ready = true;
+                s.frames.dirty = true;
+                return;
+            }
             if *id >= PREVIEW {
                 s.width = if width == 0 {
                     a.config.views[(*id - PREVIEW) as usize].0.width as i32
@@ -216,6 +228,10 @@ handler!(layer, ZwlrLayerSurfaceV1, Id, |a, o, e, id, _q| {
             s.frames.dirty = true;
         }
         layer::Event::Closed => {
+            if *id == TOOLTIP {
+                a.clear_tooltip();
+                return;
+            }
             if *id == PREVIEW + 2 && a.notification_feed.is_some() {
                 // The compositor may withdraw an overlay during output changes.
                 // Keep its D-Bus notification live; recreate on a new output or notice.
@@ -374,6 +390,28 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
             button: 0x111,
             state: WEnum::Value(wl_pointer::ButtonState::Pressed),
             ..
+        } if a.focus == Some(0) && a.music_player.is_some() => {
+            if let Some(surface) = a.surfaces.get_mut(&0) {
+                let action = match surface.scene.hit(a.pointer_xy.0, a.pointer_xy.1) {
+                    Some(Action::Music(action)) => Some(action),
+                    _ => None,
+                };
+                if let Some(player) = &mut a.music_player {
+                    player.right_click(
+                        action,
+                        a.pointer_xy.0,
+                        a.pointer_xy.1,
+                        surface.height as f32,
+                    );
+                }
+                surface.pressed = None;
+                surface.frames.dirty = true;
+            }
+        }
+        wl_pointer::Event::Button {
+            button: 0x111,
+            state: WEnum::Value(wl_pointer::ButtonState::Pressed),
+            ..
         } if a.bars
             && a.focus
                 .is_some_and(|id| matches!(surface_kind(id), SurfaceKind::Bar)) =>
@@ -423,6 +461,26 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
         } => {
             if let Some(s) = a.focus.and_then(|id| a.surfaces.get_mut(&id)) {
                 s.frames.dirty = true;
+                if let Some(player) = &mut a.music_player
+                    && a.focus == Some(0)
+                {
+                    if state == wl_pointer::ButtonState::Released && player.end_scrollbar_drag() {
+                        s.pressed = None;
+                        return;
+                    }
+                    if state == wl_pointer::ButtonState::Pressed
+                        && s.scene.hit(a.pointer_xy.0, a.pointer_xy.1)
+                            == Some(Action::Music(crate::music::Action::Scrollbar))
+                        && player.start_scrollbar_drag(
+                            a.pointer_xy.1,
+                            s.width as f32,
+                            s.height as f32,
+                        )
+                    {
+                        s.pressed = None;
+                        return;
+                    }
+                }
                 if state == wl_pointer::ButtonState::Pressed {
                     s.nav = None;
                     s.hover = s.scene.hit(a.pointer_xy.0, a.pointer_xy.1);

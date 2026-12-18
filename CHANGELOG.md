@@ -1,5 +1,37 @@
 # Changelog
 
+## Filtered music queues, shuffle and scrolling · 18 December 2026
+
+Prepare playback queues from the current search or playlist with the selected starting track, persist shuffle and the queue cursor, and add a draggable scrollbar. Keep album artwork in the planned MPRIS media dropdown. Audio playback remains deferred. All 179 executed regression checks passed.
+
+## Compact music player and cached library import · 18 December 2026
+
+Replace the selection-artwork pane and large sidebar with compact playlist tabs and artist/title/duration rows. Add right-click track and playlist actions. Persist the imported track index in separate SQLite storage and refresh new, changed and missing files in a background worker. Import the actual 2,743-track laptop collection; cached reopen 17 ms and unchanged-library refresh 2.45 s. All 178 regression checks passed, plus actual collection import and refresh and an isolated Intel layout check.
+
+## Laptop shell checkpoint and native music library · 18 December 2026
+
+Synchronize active docs for the user's accepted laptop shell, deferred consolidation and remaining clipboard, home PC and hardware verification. Start the standalone native music player with directory-grouped library search, selected-track metadata and artwork, persistent named playlists and ordered queue, rename/remove/reorder, and last-selection restoration. Add its launcher entry and music guide. Audio and MPRIS ownership remain deferred. All 177 executed regression checks passed, and the isolated Intel window rendered the local collection.
+
+## Configurable tray tooltip offsets · 18 December 2026
+
+Expose independent live-reloading tooltip X and Y offsets in tray.toml, defaulting to 0 and 6 logical pixels. Preserve existing direct tray menu placement and validate signed values. All 176 executed regression checks passed.
+
+## Native tray tooltips and overlay artwork · 18 December 2026
+
+Render native StatusNotifier status badges and show cached tooltips on hover for general and dedicated tray icons. Update from item signals and dismiss on departure or when opening the menu. Preserve direct native menus, tint modes and hit geometry. All 174 executed regression checks passed, with isolated Intel hover-layer creation, refresh and dismissal verified. Record the user's launcher and Discord menu approval; clipboard text entry remains on the launcher roadmap.
+
+## Installed launcher layout parity · 18 December 2026
+
+Restore full sample launcher row and icon sizing by removing the permanent shortcut footer. Use a short search prompt and single-line measured app names and descriptions. Retain actual error messages and document shortcuts in docs/LAUNCHER.md. All 172 executed regression checks passed, with matching live Intel window captures.
+
+## Resident live time tools · 18 December 2026
+
+Keep the existing countdown, stopwatch and alarm in the live bar. Open the resident window from the launcher, active status or `--app live-timer`. Preserve state when the window closes and deliver completion notices through the native notification service with a local fallback. Standalone and demo modes remain available. All 171 executed regression checks passed; isolated Intel window ownership and reuse verified.
+
+## Matching volume status artwork · 18 December 2026
+
+Use installed audio-volume images for the live volume button, sharing dedicated Wi-Fi/Bluetooth geometry, hover sizing and tray color mode. Select muted, low, medium and high images from existing audio events. Preserve the glyph fallback and simulated bar. All 169 executed regression checks passed.
+
 ## Portable Rust shell startup · 18 December 2026
 
 Track start-rust-shell.sh alongside restart.sh. Resolve the checkout automatically so both laptop and home Hyprland startup commands can point to the same helper. The active laptop config uses the new path. Idempotent live invocation verified.

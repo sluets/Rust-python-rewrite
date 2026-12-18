@@ -49,7 +49,9 @@
 - [x] Implement native StatusNotifier watcher/host registration, event-driven item icons and status, activation and DBusMenu actions in the live bar. Private service verification and desktop testing documented in the ledger.
 - [x] Route NetworkManager and Blueman StatusNotifier items to their existing utility positions with direct native menus and fallback shortcuts.
 - [x] Display every visible general tray icon on the bar with its own direct native menu. The user approved the resulting layout on Intel.
-- [ ] Complete live tray compatibility checks with installed applications, overlay icons, tooltips and broader hardware/placement coverage.
+- [x] User confirmed the live Discord tray menu works as expected, alongside NetworkManager and Blueman.
+- [x] Render StatusNotifier overlay artwork and cached native tooltips. Private watcher/host tests and isolated Intel hover, live update and dismissal passed.
+- [ ] Complete broader installed-client and multi-output tray coverage. Consider menu item artwork and legacy XEmbed support if an installed app needs them.
 - [x] Wire Wi-Fi, Bluetooth and volume utility shortcuts to Kitty/nmtui, Blueman and pavucontrol.
 - [x] Direct native network and Bluetooth menus, continuous height with scroll overflow, and event-driven native volume/mute/output dropdown. Live audio discovery verified; interactive retest pending.
 - [x] Connect the native wallpaper picker to the real collection with optional thumbnails, all-display/per-output selection and existing awww transitions. Live Intel collection rendering and same-window reuse verified.
@@ -58,20 +60,36 @@
 - [ ] Verify applying real wallpapers, multi-output selection and awww restoration on both systems. Intel user reported the picker and configured transitions working as expected; home thumbnail and multi-output retests pending.
 - [x] Implement the four agreed live power actions, using hyprshutdown for both machines and a configurable three-second DPMS delay with input wake. Retain mock mode.
 - [ ] Verify actual power actions and display wake on both systems at a safe time.
-- [ ] Complete remaining confirmed launcher parity.
+- [x] Integrate the existing timer, stopwatch and alarm into the resident live bar, with launcher access, shared active statuses and notification delivery.
+- [ ] Verify live timer interaction, closing and reopening the utility, and alarms on both systems. Isolated Intel window ownership and repeated-command reuse passed.
+- [x] Restore the installed application launcher’s sample row geometry, single-line text and minimal search prompt. Move shortcut help to the launcher documentation.
+- [x] User confirmed the live launcher layout and normal application, terminal and website launches. All agreed launcher launch/search features are implemented.
+- [ ] Add clipboard paste and copy support to launcher text entry, particularly for URLs.
 - [x] Laptop cutover to Rust bar and notification daemon with user-owned Hyprland Lua configuration and idempotent startup. Live reload, monitor state and service ownership verified.
 - [ ] Verify next-login startup and physical monitor hotplug on the laptop, then complete home PC cutover, matched benchmarks, overnight zero-output and stress tests and rollback rehearsal.
 
-Current checkpoint — Rev 0.2-dev16, source commit 06f056d (18 December 2026). Native notifications, direct tray menus and the sound dropdown are implemented. The user approved the live tray layout and notification replacement appearance. The wallpaper picker is integrated with awww. The four-option power menu is implemented. Remaining work includes live power, wallpaper, audio, tray compatibility, media, launcher parity, hardware and soak verification. The old Rev 1–8 order is superseded. See the [verification ledger](FEATURES.md) and [historical issues](docs/rev0b/KNOWN_ISSUES_AND_FIXES.md) for prior requirements and evidence.
+Current checkpoint — Rev 0.2-dev16, working tree based on commit 7e83f8a (18 December 2026). The user is happy with the laptop shell and will fine-tune the TOML configuration separately. The live bar, notification daemon, launcher, window switcher, tray and audio dropdown, wallpaper picker, power menu, time tools and theme editor are in usable shape. Remaining shell work includes clipboard entry, home-PC cutover, live service and hardware checks, and long-running stability. Single-process consolidation remains deferred. See [the verification ledger](FEATURES.md) for test evidence and the historical [Rev 0.1 checklist](REV_0.1_CHECKLIST.md) for the approved GUI baseline.
 
 ## Deferred tray overflow idea
 
 The user chose to let the tray grow naturally into the available bar space. A clickable expand/collapse control can be considered later if real usage becomes crowded.
 
-## Deferred native music player idea · 17 December 2026
+## Deferred single-process shell · 18 December 2026
 
-The user decided to continue with Tauon and finish the other shell services first. For a possible later player, the preferred direction is native Rust libraries with a straightforward player with album-grouped track lists and filtering, cover art on the right, playback controls at the bottom, a managed queue, and restoration of the last track and position. Integrate using the existing MPRIS bar controls. Keep playback ownership separate from the bar process and the player window so closing a window does not stop music.
+The user chose to finish building the live shell with the current independent application modes and separately restartable bar and notification daemon. Once feature development is complete, revisit the original design of one resident shell process and event loop, sharing the Wayland connection, EGL/OpenGL resource domain, image textures and font caches. Open and close individual application surfaces through lightweight session-scoped IPC requests from Hyprland keybindings. Keep desktop service workers event-driven and preserve the standalone development and demo modes. Evaluate memory usage, launch latency, resource cleanup and the effect of a process failure before switching the production startup scripts.
+
+## Native music player · GUI and library phase · 18 December 2026
+
+The user approved the laptop shell and made the local MP3 collection available for work on a separate music player while audio cannot be tested at work. Begin with the native GUI, actual library, playlist and queue management. Keep Tauon available. The user prefers a compact album-grouped track list, filtering, playlist tabs and playback controls at the bottom. Artwork belongs in the bar’s media dropdown rather than the music window. Integrate actual playback and the existing MPRIS bar controls later. Keep playback ownership separate from the bar process and the player window so closing a window can leave music playing.
+
+- [x] Render the standalone native music library from `~/Music`, with compact album-grouped rows, playlist tabs and contextual track actions.
+- [x] Build a persistent SQLite metadata index with background import progress, cached durations and track/disc tags, direct cached reopening and explicit refresh of changed files.
+- [x] Implement persistent ordered playlists and queue, selection, rename, remove and reorder controls using a project-local SQLite database.
+- [ ] Review the window layout and management workflow on both machines.
+- [x] Prepare playback queues from the currently filtered list, keep the selected track as the start, persist shuffle mode and support dragging the scrollbar through large libraries.
+- [ ] Publish actual playing-track artwork and playback metadata to the existing MPRIS bar media dropdown. Keep the music window compact. The user chose an explicit library refresh workflow.
+- [ ] Add the native audio engine, playback state, queue advancement, resume position, and MPRIS service. Test actual audio output at home.
 
 Evaluate [Rodio](https://github.com/RustAudio/rodio) with [Symphonia](https://github.com/pdeljanov/Symphonia) for decoding and output, and [Lofty](https://github.com/Serial-ATA/lofty-rs) for tags and embedded artwork. Index the music directory read-only in local SQLite, store ordered playlists and the play queue separately, and update the index on filesystem events. Own the MPRIS metadata and track change events, and expose the upcoming queue to the native UI. Restore the last track and position. Tauon lacks the MPRIS TrackList and Playlists interfaces according to its [remote control documentation](https://tauonmusicbox.rocks/manual/remote-control/).
 
-Audio quality requirements: retain the source sample rate and channels where possible, avoid unnecessary resampling, keep gain and ReplayGain explicit, and verify with known PCM/lossless inputs. PipeWire can resample streams, and Rodio's mixer can convert rate/channel formats, so compare the full path and preserve the option of direct audio output where needed. See [PipeWire](https://docs.pipewire.org/1.4/page_man_pipewire_1.html), [Rodio mixer](https://docs.rs/rodio/latest/src/rodio/mixer.rs.html), and [MPD's audio documentation](https://mpd.readthedocs.io/en/stable/user.html). No player dependencies have been added. Keep this idea deferred until the user explicitly resumes it.
+Audio quality requirements: retain the source sample rate and channels where possible, avoid unnecessary resampling, keep gain and ReplayGain explicit, and verify with known PCM/lossless inputs. PipeWire can resample streams, and Rodio's mixer can convert rate/channel formats, so compare the full path and preserve the option of direct audio output where needed. See [PipeWire](https://docs.pipewire.org/1.4/page_man_pipewire_1.html), [Rodio mixer](https://docs.rs/rodio/latest/src/rodio/mixer.rs.html), and [MPD's audio documentation](https://mpd.readthedocs.io/en/stable/user.html). No audio playback dependencies have been added. The initial library phase uses the existing renderer, SQLite and the optional read-only ffprobe import helper. Audio integration is deferred until it can be tested at home.

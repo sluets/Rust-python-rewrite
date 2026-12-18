@@ -3,6 +3,8 @@ mod actions;
 mod input;
 mod runtime;
 mod surface;
+mod timer;
+mod tooltip;
 mod wayland;
 
 pub(crate) use runtime::run;
@@ -23,8 +25,8 @@ use std::{
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop,
     protocol::{
-        wl_callback, wl_compositor, wl_keyboard, wl_output, wl_pointer, wl_registry, wl_seat,
-        wl_surface,
+        wl_callback, wl_compositor, wl_keyboard, wl_output, wl_pointer, wl_region, wl_registry,
+        wl_seat, wl_surface,
     },
 };
 use wayland_protocols::{
@@ -46,6 +48,7 @@ type Q = QueueHandle<App>;
 // Keep the mock surfaces separate from compositor output names.
 const WALL: Id = PREVIEW + 1;
 const PREVIEW: Id = u32::MAX - 9;
+const TOOLTIP: Id = PREVIEW - 1;
 enum Role {
     Overlay(layer::ZwlrLayerSurfaceV1),
     Lab(xdg_surface::XdgSurface, xdg_toplevel::XdgToplevel),
@@ -153,7 +156,9 @@ struct App {
     media_feed: Option<crate::media::Feed>,
     notification_feed: Option<crate::notifications::Feed>,
     audio_feed: Option<crate::audio::Feed>,
+    timer_control: Option<timer::Control>,
     tray_feed: Option<crate::tray::Feed>,
+    tooltip: tooltip::Hover,
     notification_suspended: bool,
     workspace_feed: Option<crate::hyprland::workspaces::Feed>,
     window_switcher: Option<crate::hyprland::windows::Switcher>,
@@ -166,6 +171,7 @@ struct App {
     keyboard_focus: Option<Id>,
     keyboard: keyboard::Keyboard,
     editor: Option<editor::ThemeEditor>,
+    music_player: Option<crate::music::Player>,
     standalone: Option<usize>,
     suppress_hover: [bool; 2],
     wheel: f64,
@@ -180,12 +186,14 @@ fn surface_name(id: Id) -> &'static str {
     match surface_kind(id) {
         SurfaceKind::Bar => "bar",
         SurfaceKind::Lab => "playground",
+        SurfaceKind::Tooltip => "tray-tooltip",
         SurfaceKind::Preview(i) => FILES[i],
     }
 }
 fn surface_kind(id: Id) -> SurfaceKind {
     match id {
         0 => SurfaceKind::Lab,
+        TOOLTIP => SurfaceKind::Tooltip,
         PREVIEW.. => SurfaceKind::Preview((id - PREVIEW) as usize),
         _ => SurfaceKind::Bar,
     }

@@ -1,4 +1,5 @@
 """Private StatusNotifierItem/DBusMenu fixture for the Rust watcher and host."""
+import json
 import os
 import shutil
 import subprocess
@@ -33,6 +34,8 @@ class Item(dbus.service.Object):
         self.app_id = "fixture"
         self.status = "Active"
         self.argb = [128, 200, 100, 50]
+        self.overlay = [255, 255, 0, 0]
+        self.tooltip = "<b>Fixture details</b><br/>Status &amp; more"
         self.events = events
         self.reads = 0
 
@@ -43,6 +46,8 @@ class Item(dbus.service.Object):
         return {"Id": self.app_id, "Title": self.title, "Status": self.status,
                 "IconName": "", "IconPixmap": pixmap(self.argb),
                 "AttentionIconPixmap": pixmap([255, 0, 255, 0]),
+                "OverlayIconPixmap": pixmap(self.overlay),
+                "ToolTip": dbus.Struct(("", pixmap([255, 20, 40, 60]), "Fixture tip", self.tooltip), signature="sa(iiay)ss"),
                 "ItemIsMenu": False, "Menu": dbus.ObjectPath("/MenuBar")}
 
     @dbus.service.method(ITEM, in_signature="ii")
@@ -63,6 +68,14 @@ class Item(dbus.service.Object):
 
     @dbus.service.signal(ITEM)
     def NewIcon(self):
+        pass
+
+    @dbus.service.signal(ITEM)
+    def NewOverlayIcon(self):
+        pass
+
+    @dbus.service.signal(ITEM)
+    def NewToolTip(self):
         pass
 
 
@@ -197,6 +210,12 @@ def exercise(address, external, command):
             item.argb = [255, 12, 34, 56]
             item.NewIcon()
             read_until("tray icon updated")
+            item.overlay = [255, 0, 0, 255]
+            item.NewOverlayIcon()
+            read_until("tray overlay updated")
+            item.tooltip = "Updated tooltip"
+            item.NewToolTip()
+            read_until("tray tooltip updated")
             item.status = "NeedsAttention"
             item.NewStatus(item.status)
             read_until("tray attention")
@@ -223,9 +242,9 @@ def exercise(address, external, command):
             for line in process.stdout:
                 print(line, end="", flush=True)
             assert process.wait(timeout=3) == 0
-            assert item.reads == 4, item.reads
+            assert item.reads == 6, item.reads
             assert second.reads == 1, second.reads
-            print("Verified 4 event-triggered reads for initial/icon/attention/passive and 1 custom-item discovery", flush=True)
+            print("Verified 6 event-triggered reads for initial/icon/overlay/tooltip/attention/passive and 1 custom-item discovery", flush=True)
         finally:
             print(f"Fixture property reads: {item.reads}, {second.reads}", flush=True)
             if process.poll() is None:
@@ -240,7 +259,7 @@ def exercise(address, external, command):
                 watcher_connection.close()
 
 
-def live_exercise(address, directory):
+def live_exercise(address, directory, check_tooltip=False):
     """Render registered tray icons on an isolated non-reserving Intel bar."""
     root = Path(__file__).resolve().parent.parent
     working = Path(directory).resolve() / "live"
@@ -249,7 +268,10 @@ def live_exercise(address, directory):
     (working / "assets").symlink_to(root / "assets", target_is_directory=True)
     config = working / "config" / "bar.toml"
     namespace = "hyprshell-tray-private-test"
-    config.write_text(f'namespace = "{namespace}"\n' + config.read_text().replace("reserve_space = true", "reserve_space = false", 1).replace("margin = 8", "margin = 60", 1))
+    text = config.read_text().replace("reserve_space = true", "reserve_space = false", 1).replace("margin = 8", "margin = 60", 1)
+    if check_tooltip:
+        text = "\n".join('modules = ["tray", "space"]' if line.startswith("modules =") else line for line in text.splitlines()) + "\n"
+    config.write_text(f'namespace = "{namespace}"\n' + text)
     DBusGMainLoop(set_as_default=True)
     server = dbus.bus.BusConnection(address)
     client = dbus.bus.BusConnection(address)
@@ -264,7 +286,10 @@ def live_exercise(address, directory):
     worker.start()
     env = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=address, SHELL_LAB_TRACE="1")
     binary = root / "target" / "release" / "shell-lab"
-    with subprocess.Popen([str(binary), "--app", "live-bar"], cwd=working, env=env,
+    command = [str(binary), "--app", "live-bar"]
+    if check_tooltip:
+        command.append("--debug-input")
+    with subprocess.Popen(command, cwd=working, env=env,
                           stderr=subprocess.PIPE, text=True, bufsize=1) as process:
         def read_until(marker):
             while True:
@@ -284,10 +309,60 @@ def live_exercise(address, directory):
             assert registered.wait(3) and not errors, errors
             read_until("Live tray refreshed: 1 visible of 1")
             read_until("frame bar")
-            layers = subprocess.check_output(["hyprctl", "layers"], text=True)
-            matching = [line for line in layers.splitlines() if f"namespace: {namespace}," in line]
-            assert matching, layers
+            deadline = time.monotonic() + 3
+            while True:
+                layers = subprocess.check_output(["hyprctl", "layers"], text=True)
+                matching = [line for line in layers.splitlines() if f"namespace: {namespace}," in line]
+                if matching:
+                    break
+                assert time.monotonic() < deadline, layers
+                time.sleep(.05)
             print("Live isolated tray bar", matching[0].strip(), flush=True)
+            if check_tooltip:
+                def layer_by_name(name):
+                    monitors = json.loads(subprocess.check_output(["hyprctl", "-j", "layers"], text=True))
+                    return next((entry for monitor in monitors.values() for entries in monitor["levels"].values()
+                                 for entry in entries if entry["namespace"] == name and entry["pid"] == process.pid), None)
+
+                def move(x, y):
+                    result = subprocess.check_output(["hyprctl", "dispatch", f"hl.dsp.cursor.move({{ x = {x}, y = {y} }})"], text=True)
+                    assert result.strip() == "ok", result
+
+                original = json.loads(subprocess.check_output(["hyprctl", "-j", "cursorpos"], text=True))
+                bar = layer_by_name(namespace)
+                tooltip_namespace = "hyprshell-tray-tooltip"
+                try:
+                    move(bar["x"] + 27, bar["y"] + bar["h"] // 2)
+                    time.sleep(.2)
+                    assert layer_by_name(tooltip_namespace) is None, "Tooltip opened before hover delay"
+                    deadline = time.monotonic() + 3
+                    tooltip = layer_by_name(tooltip_namespace)
+                    while not tooltip and time.monotonic() < deadline:
+                        time.sleep(.05)
+                        tooltip = layer_by_name(tooltip_namespace)
+                    if not tooltip:
+                        print("Cursor at timeout:", subprocess.check_output(["hyprctl", "-j", "cursorpos"], text=True), flush=True)
+                        process.terminate()
+                        process.wait(timeout=3)
+                        print(process.stderr.read(), flush=True)
+                        raise RuntimeError("Tooltip did not map after hover")
+                    read_until("frame tray-tooltip")
+                    assert tooltip and tooltip["y"] >= bar["y"] + bar["h"], tooltip
+                    print("Live tooltip mapped below tray after hover delay", tooltip, flush=True)
+                    item.tooltip = "Live tooltip updated"
+                    item.NewToolTip()
+                    read_until("Live tray refreshed")
+                    read_until("frame tray-tooltip")
+                    assert layer_by_name(tooltip_namespace)["address"] == tooltip["address"]
+                    print("Live tooltip refreshed on NewToolTip in the same layer", flush=True)
+                    move(bar["x"] + bar["w"] // 2, bar["y"] + bar["h"] // 2)
+                    deadline = time.monotonic() + 2
+                    while layer_by_name(tooltip_namespace):
+                        assert time.monotonic() < deadline, "Tooltip remained after pointer left icon"
+                        time.sleep(.05)
+                    print("Live tooltip dismissed on pointer leave", flush=True)
+                finally:
+                    move(original["x"], original["y"])
             item.argb = [255, 40, 90, 220]
             item.NewIcon()
             read_until("Live tray refreshed: 1 visible of 1")
@@ -301,8 +376,9 @@ def live_exercise(address, directory):
             read_until("frame bar")
             print("Live icon registration, change, passive state and removal rendered", flush=True)
         finally:
-            process.terminate()
-            process.wait(timeout=3)
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=3)
             loop.quit()
             worker.join(timeout=1)
             client.close()
@@ -320,8 +396,8 @@ if __name__ == "__main__":
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) as daemon:
             try:
                 assert daemon.stdout.readline().decode().split(",")[0].strip() == address
-                if sys.argv[1:] == ["--live"]:
-                    live_exercise(address, directory)
+                if sys.argv[1:] in (["--live"], ["--live-tooltip"]):
+                    live_exercise(address, directory, check_tooltip=sys.argv[1:] == ["--live-tooltip"])
                 else:
                     exercise(address, external, command)
             finally:

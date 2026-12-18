@@ -36,6 +36,42 @@ impl Snapshot {
             .find(|output| Some(output.index) == self.default)
     }
 }
+/// Resolve the installed status images once, independently of render frames.
+pub struct VolumeIcons {
+    paths: [Option<String>; 4],
+}
+
+impl VolumeIcons {
+    pub fn discover() -> Self {
+        use crate::desktop::icons::Icons;
+        let legacy = Icons::themed("AdwaitaLegacy", &["22x22/legacy", "24x24/legacy"]);
+        let symbolic = Icons::themed("Adwaita", &["symbolic/status"]);
+        let paths = ["muted", "low", "medium", "high"].map(|level| {
+            legacy
+                .find(&format!("audio-volume-{level}"))
+                .or_else(|| symbolic.find(&format!("audio-volume-{level}-symbolic")))
+        });
+        Self { paths }
+    }
+
+    pub fn path(&self, snapshot: Option<&Snapshot>) -> Option<&str> {
+        let level = match snapshot.and_then(Snapshot::selected) {
+            Some(output) if output.muted || output.volume == 0 => 0,
+            Some(output) if output.volume <= 33 => 1,
+            Some(output) if output.volume <= 66 => 2,
+            _ => 3,
+        };
+        self.paths[level].as_deref().or(self.paths[3].as_deref())
+    }
+
+    #[cfg(test)]
+    pub fn fixture(path: &str) -> Self {
+        Self {
+            paths: std::array::from_fn(|_| Some(path.into())),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Intent {
     Volume(u32, u8),
@@ -142,6 +178,40 @@ pub fn content_height(count: usize) -> u32 {
 }
 pub fn output_capacity(height: u32) -> usize {
     (height.saturating_sub(146) / OUTPUT_ROW_HEIGHT).max(1) as usize
+}
+
+#[test]
+fn volume_icon_follows_default_output_level_and_mute() {
+    let icons = VolumeIcons {
+        paths: ["muted", "low", "medium", "high"].map(|name| Some(name.into())),
+    };
+    let mut snapshot = Snapshot {
+        connected: true,
+        default: Some(1),
+        outputs: vec![Output {
+            index: 1,
+            name: "output".into(),
+            description: "Output".into(),
+            volume: 0,
+            muted: false,
+            channels: vec![],
+        }],
+    };
+    for (volume, muted, expected) in [
+        (0, false, "muted"),
+        (1, false, "low"),
+        (33, false, "low"),
+        (34, false, "medium"),
+        (66, false, "medium"),
+        (67, false, "high"),
+        (150, false, "high"),
+        (100, true, "muted"),
+    ] {
+        snapshot.outputs[0].volume = volume;
+        snapshot.outputs[0].muted = muted;
+        assert_eq!(icons.path(Some(&snapshot)), Some(expected));
+    }
+    assert_eq!(icons.path(None), Some("high"));
 }
 
 #[test]
