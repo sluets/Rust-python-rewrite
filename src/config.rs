@@ -83,6 +83,8 @@ pub struct Bar {
     pub namespace: Option<String>,
     pub modules: Vec<Module>,
     pub height: u32,
+    #[serde(default)]
+    pub text_y_offset: i32,
     pub margin: i32,
     pub gap: u32,
     #[serde(default)]
@@ -447,6 +449,9 @@ impl Config {
             let layout: Layout = data.try_into().map_err(|e| error(format!("{e}")))?;
             layout.validate(i).map_err(error)?;
             views.push((layout, style));
+        }
+        if !(-100..=100).contains(&bar.text_y_offset) {
+            return Err("bar.toml text_y_offset must be -100 to 100 logical pixels".into());
         }
         if bar.max_title_chars > 4096
             || bar

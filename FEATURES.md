@@ -1,5 +1,11 @@
 # Verification ledger
 
+## Bar text optical alignment · 18 December 2026
+
+The user reported the wallpaper transition settings working and observed that bar text appeared slightly low in a screenshot. Pixel inspection found the outer horizontal bar border at Y=7 and 44 and the bright clock and workspace digit pixels at Y=20 through 33. Their centers differ by one pixel. Added top-level `text_y_offset` in bar.toml, a signed logical-pixel adjustment applied to ordinary and styled bar labels, including bracket marks and font-based utility glyphs. Shipped value is -1; older configurations default to zero. Button hits, backgrounds, image-based icons and panel layout retain their original geometry. The setting reloads with the normal configuration watcher.
+
+**Verification** — Locked format, all-target check, strict Clippy, release build and configuration validation passed. All 155 ordinary tests, two offscreen render checks and six private service tests passed. New tests verified both positive and negative offsets on normal and styled text in live and simulated bars, with identical image paint and hit rectangles. Live visual feedback after restarting the bar remains open.
+
 ## Configurable awww transitions · 18 December 2026
 
 The user reported that the live wallpaper picker looked great and appeared to work, with some expected original-image preview loading time on the laptop. The home thumbnail collection remains to be verified. Added the optional [awww] table in wallpaper.toml for transition type, duration, FPS, step, angle, position, Bézier, wave, invert Y, resize, crop gravity, fill color and filter. Defaults preserve the original random two-second transition at 60 fps. Configuration reload validates candidates and each selection copies the current settings into the worker request.
