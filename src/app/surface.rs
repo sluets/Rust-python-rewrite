@@ -68,6 +68,7 @@ impl App {
         let wl = g.compositor.as_ref().unwrap().create_surface(q, id);
         let slot = id.saturating_sub(PREVIEW) as usize;
         let (role, width, height) = if id >= PREVIEW
+            && !(slot == 1 && self.wallpaper_picker.is_some())
             && !(slot == 0
                 && self.model.snapshot().launcher_source != crate::state::LauncherSource::Demo)
             && let Some(shell) = g.shell.as_ref()
@@ -152,6 +153,7 @@ impl App {
                     key,
                     title,
                     self.model.snapshot().launcher_source,
+                    self.wallpaper_picker.is_some(),
                 );
                 top.set_min_size(160, 80);
             }
@@ -509,7 +511,14 @@ impl App {
                             (i, NAMES[i])
                         };
                         let layout = &c.views[i].0;
-                        set_identity(top, layout, i, title, self.model.snapshot().launcher_source);
+                        set_identity(
+                            top,
+                            layout,
+                            i,
+                            title,
+                            self.model.snapshot().launcher_source,
+                            self.wallpaper_picker.is_some(),
+                        );
                         if !s.managed && layout.dimensions() != self.config.views[i].0.dimensions()
                         {
                             (s.width, s.height) = layout.dimensions();

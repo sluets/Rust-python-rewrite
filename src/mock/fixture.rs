@@ -6,6 +6,7 @@ impl Default for Snapshot {
             search: Default::default(),
             workspaces: vec![1, 2, 3, 5],
             first_wall_row: 0,
+            live_wallpaper: None,
             wallpapers: (0..72)
                 .map(|i| format!("assets/wallpapers/{i:02}.{}", ["webp", "png", "jpg"][i % 3]))
                 .collect(),

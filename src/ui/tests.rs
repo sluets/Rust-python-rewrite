@@ -1130,3 +1130,40 @@ fn sound_popup_survives_tray_refresh() {
     model.activate(Action::Close(6), 0);
     assert!(!model.snapshot().sound_open);
 }
+
+#[test]
+fn live_wallpaper_output_targets_and_pending_state() {
+    let config = Config::fixture();
+    let mut model = MockProvider::default();
+    model.set_wallpapers(
+        vec!["assets/wallpapers/00.webp".into()],
+        "1 wallpaper".into(),
+    );
+    let state = model.wallpaper_state().unwrap();
+    state.outputs = vec!["DP-1".into(), "DP-2".into()];
+    let scene = |model: &MockProvider| {
+        View {
+            model: model.snapshot(),
+            config: &config,
+            hover: None,
+            pressed: None,
+        }
+        .preview(1, 820., 384.)
+    };
+    let available = scene(&model);
+    for action in [
+        Action::WallpaperOutput(0),
+        Action::WallpaperOutput(1),
+        Action::WallpaperOutput(2),
+        Action::Choose(1, 0),
+    ] {
+        assert!(available.hits.iter().any(|(_, target)| *target == action));
+    }
+    model.wallpaper_state().unwrap().pending = true;
+    assert!(
+        !scene(&model)
+            .hits
+            .iter()
+            .any(|(_, action)| matches!(action, Action::Choose(1, _) | Action::WallpaperOutput(_)))
+    );
+}

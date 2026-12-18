@@ -147,3 +147,34 @@ fn zero_duration_settles_on_click() {
         1.
     );
 }
+
+#[test]
+fn wallpaper_awww_settings_are_optional_and_scoped() {
+    assert!(Config::fixture().views[1].0.awww.is_none());
+    let config = edited(
+        "wallpaper",
+        "[style]",
+        "[awww]\ntransition_type = 'wipe'\ntransition_angle = 90\n[style]",
+    )
+    .unwrap();
+    let settings = config.views[1].0.awww.as_ref().unwrap();
+    assert_eq!(settings.transition_type, "wipe");
+    assert_eq!(settings.transition_angle, 90.);
+    assert_eq!(settings.transition_duration, 2.);
+    assert!(
+        edited(
+            "wallpaper",
+            "[style]",
+            "[awww]\ntransition_fps = 0\n[style]"
+        )
+        .is_err()
+    );
+    assert!(
+        edited(
+            "media",
+            "[style]",
+            "[awww]\ntransition_type = 'fade'\n[style]"
+        )
+        .is_err()
+    );
+}

@@ -417,6 +417,34 @@ pub fn focus_application(desktop_id: &str, startup_class: Option<&str>) -> io::R
     Ok(true)
 }
 
+/// Reopening the live wallpaper picker brings its existing window to the
+/// focused regular workspace, preserving its current gallery position.
+pub fn reuse_wallpaper_picker() -> io::Result<bool> {
+    let Ok(socket) = command_socket() else {
+        return Ok(false);
+    };
+    let windows = snapshot(&socket)?.windows;
+    let Some(window) = match_application(
+        &windows,
+        crate::wallpaper::APP_ID,
+        Some(crate::wallpaper::APP_ID),
+    ) else {
+        return Ok(false);
+    };
+    let monitors = snapshot_at(&socket, Query::Monitors)?;
+    if let Some(destination) = Destination::focused(&monitors).map_err(io::Error::other)? {
+        move_windows(
+            &socket,
+            &destination,
+            std::iter::once(&window.identity),
+            &windows,
+        )?;
+    } else {
+        dispatch(&socket, &focus_request(&window.identity))?;
+    }
+    Ok(true)
+}
+
 pub struct ApplicationMove {
     socket: PathBuf,
     destination: Destination,

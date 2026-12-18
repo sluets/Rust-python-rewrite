@@ -7,6 +7,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut notification_daemon = false;
     let mut switch_windows = false;
     let mut installed_apps = false;
+    let mut live_wallpaper = false;
     let mut bookmark_database = None;
     let mut standalone = None;
     let mut log_memory = false;
@@ -21,6 +22,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 live_workspaces = false;
                 switch_windows = false;
                 installed_apps = false;
+                live_wallpaper = false;
                 theme_editor = false;
                 standalone = None;
                 bars = true;
@@ -32,6 +34,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 live_workspaces = false;
                 switch_windows = false;
                 installed_apps = false;
+                live_wallpaper = false;
                 match args.next().as_deref() {
                     Some("notification-daemon") => {
                         notification_daemon = true;
@@ -51,6 +54,12 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                         lab = false;
                         switch_windows = mode == "windows";
                         installed_apps = mode == "applications";
+                    }
+                    Some("wallpapers") => {
+                        standalone = Some(1);
+                        live_wallpaper = true;
+                        bars = false;
+                        lab = false;
                     }
                     Some(name) if FILES[..10].contains(&name) => {
                         standalone = FILES[..10].iter().position(|v| *v == name);
@@ -104,7 +113,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 println!("shell-lab --hyprland-monitors | --hyprland-workspaces");
                 println!("shell-lab --app live-bar");
                 println!("shell-lab --app notification-daemon");
-                println!("shell-lab --app windows | --app applications");
+                println!("shell-lab --app windows | --app applications | --app wallpapers");
                 println!("shell-lab --app applications [--firefox-bookmarks PATH]");
                 return Ok(());
             }
@@ -144,6 +153,17 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             config.views[0].0.rows.unwrap_or(1) as usize,
         );
     }
+    let wallpaper_picker = if live_wallpaper {
+        if crate::hyprland::windows::reuse_wallpaper_picker()? {
+            return Ok(());
+        }
+        let (picker, status) = crate::wallpaper::Picker::open()?;
+        eprintln!("Wallpaper picker: {status}");
+        model.set_wallpapers(picker.previews(), status);
+        Some(picker)
+    } else {
+        None
+    };
     let media_feed = live_workspaces
         .then(crate::media::Feed::start)
         .transpose()?;
@@ -215,6 +235,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         notification_suspended: false,
         window_switcher,
         desktop_launcher,
+        wallpaper_picker,
         debug,
         menu_anchors: [None; 10],
         pointer_xy: (0., 0.),
@@ -270,6 +291,32 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut media_progress_deadline: Option<std::time::Instant> = None;
     let application_move = loop {
         queue.dispatch_pending(&mut app)?;
+        if let Some(picker) = app.wallpaper_picker.as_mut() {
+            if let Some(state) = app.model.wallpaper_state() {
+                let mut outputs: Vec<_> = app.globals.output_names.values().cloned().collect();
+                outputs.sort();
+                outputs.dedup();
+                if state.outputs != outputs {
+                    state.outputs = outputs;
+                    if let Some(surface) = app.surfaces.get_mut(&WALL) {
+                        surface.pressed = None;
+                        surface.nav = None;
+                        surface.frames.dirty = true;
+                    }
+                }
+            }
+            if let Some(update) = picker.take() {
+                if let Some(state) = app.model.wallpaper_state() {
+                    state.pending = false;
+                    state.status = update.message;
+                }
+                if update.close {
+                    app.dispatch(Action::Close(1));
+                } else if let Some(surface) = app.surfaces.get_mut(&WALL) {
+                    surface.frames.dirty = true;
+                }
+            }
+        }
         if let Some(snapshot) = app.audio_feed.as_mut().and_then(|feed| feed.take()) {
             if app.trace {
                 eprintln!(
@@ -566,6 +613,10 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .as_ref()
                     .map_or(-1, crate::notifications::Feed::fd),
                 audio: app.audio_feed.as_ref().map_or(-1, crate::audio::Feed::fd),
+                wallpaper: app
+                    .wallpaper_picker
+                    .as_ref()
+                    .map_or(-1, crate::wallpaper::Picker::fd),
                 tray: app.tray_feed.as_ref().map_or(-1, crate::tray::Feed::fd),
             },
             app.model.snapshot().timer.alarm_at,

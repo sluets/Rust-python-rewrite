@@ -12,6 +12,24 @@ item_height = 100
 columns = 5
 rows = 3
 
+[awww]
+# Effects: none, simple, fade, left, right, top, bottom, wipe, wave,
+# grow, center, any, outer, random.
+transition_type = "random"
+transition_duration = 2.0 # seconds (simple uses transition_step instead)
+transition_fps = 60
+# transition_step = 90 # 1–255, omit to use awww's effect-specific default
+transition_angle = 45.0 # degrees for wipe and wave; 0 right-to-left, 90 top-to-bottom
+transition_pos = "center" # named anchor, "0.5,0.5" fractions, or "100,200" pixels
+transition_bezier = "0.54,0,0.34,0.99" # cubic Bézier control points
+transition_wave = "20,20" # wave width,height
+invert_y = false
+
+resize = "crop" # crop, fit, stretch, no
+crop_gravity = "center" # same named anchors as transition_pos
+fill_color = "000000ff" # RGBA hex, used with fit/no
+filter = "Lanczos3" # Nearest, Bilinear, CatmullRom, Mitchell, Lanczos3
+
 [style]
 # Inherit theme.toml. Uncomment individual overrides to test.
 # font = "JetBrains Mono"

@@ -259,6 +259,18 @@ impl MockProvider {
         self.0.rounding.finish();
         self.0.alpha.finish();
     }
+    pub fn set_wallpapers(&mut self, previews: Vec<String>, status: String) {
+        self.0.wallpapers = previews;
+        self.0.first_wall_row = 0;
+        self.0.selected[1] = 0;
+        self.0.live_wallpaper = Some(crate::wallpaper::ViewState {
+            status,
+            ..Default::default()
+        });
+    }
+    pub fn wallpaper_state(&mut self) -> Option<&mut crate::wallpaper::ViewState> {
+        self.0.live_wallpaper.as_mut()
+    }
     pub fn fit_grid(&mut self, cols: usize, rows: usize) {
         let s = &mut self.0;
         let current = s.selected[1] / cols;
@@ -522,6 +534,7 @@ impl MockProvider {
                     }
                 }
             }
+            WallpaperOutput(_) | WallpaperApply(_) => return,
             Choose(1, id) => {
                 if let Some(file) = state.wallpapers.get(id) {
                     state.selected[1] = id;

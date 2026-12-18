@@ -48,6 +48,7 @@ impl SurfaceKind {
             Choose(0, _) => self == Self::Lab,
             MoveWindow(_) | FavoriteApp(_) | HideApp(_) | ToggleHiddenApps => false,
             MarkWindow(_) => self == Self::Preview(0),
+            WallpaperOutput(_) | WallpaperApply(_) => self == Self::Preview(1),
             Choose(i, _) => self == Self::Preview(i),
             Toggle(3) | Close(3) | Power => matches!(self, Self::Lab | Self::Bar),
 

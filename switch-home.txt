@@ -1,4 +1,12 @@
-CURRENT HANDOFF · 17 December 2026 (home PC, end of day)
+CURRENT HANDOFF · 18 December 2026 (Intel laptop)
+
+Source baseline e9b3ff5 contains native direct tray menus and the event-driven audio dropdown. The current working tree adds the live wallpaper picker and synchronized active docs. Use ./run.sh --app wallpapers for the real picker; singular wallpaper remains the demo. The collection is ~/Pictures/Wallpapers, with existing .thumbs previews preferred when present. awww remains the background renderer. All displays is the default and individual outputs can be selected on the home desktop. The [awww] table in wallpaper.toml controls transition effects, timing, angle, position, scaling and other options, and reloads for the next selection. Use hl.dsp.exec_cmd with float = true, center = true, stay_focused = true in the Lua wallpaper bind and the home repository path.
+
+The user approved native tray menus and notification animation. The tray grows naturally; collapse is deferred until needed. Intel live wallpaper preview rendered all 15 visible images from a 30-file collection without .thumbs, and reopening reused the same window. The current wallpaper was verified unchanged during the read-only tests. Test actual wallpaper changes, the home thumbnail collection and multi-output selection next. Then wire power actions, followed by remaining parity, hardware, soak and cutover checks.
+
+./test.sh --offscreen --mpris --notifications --tray passed locked Rust 1.90.0 formatting/check/Clippy/release build/config validation, 151 ordinary tests, two offscreen renderer checks and six private service checks. No system installation or dependency changes. Preserve the approved Rev 0.1 checklist and existing production startup.
+
+PREVIOUS HANDOFF · 17 December 2026 (home PC, end of day)
 
 Working source: Rev 0.2-dev16. The built target/release/shell-lab matches the current source. The user supplied a comparison screenshot and confirmed the stacked Python and Rust bars are almost exact visual clones. User also confirmed the MPRIS animation is 1:1, Rust metadata updates are faster, hover spacing and tray color options look good. Keep this as the current live-bar visual baseline. The permanent RC2 demo remains the approved Rev 0.1 record.
 

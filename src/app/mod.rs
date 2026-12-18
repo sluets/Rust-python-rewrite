@@ -157,6 +157,7 @@ struct App {
     notification_suspended: bool,
     workspace_feed: Option<crate::hyprland::workspaces::Feed>,
     window_switcher: Option<crate::hyprland::windows::Switcher>,
+    wallpaper_picker: Option<crate::wallpaper::Picker>,
     desktop_launcher: Option<crate::desktop::Catalog>,
     menu_anchors: [Option<bar_menu::Anchor>; 10],
     pointer_xy: (f32, f32),
@@ -194,8 +195,14 @@ fn set_identity(
     i: usize,
     title: &str,
     launcher_source: crate::state::LauncherSource,
+    live_wallpaper: bool,
 ) {
     use crate::state::LauncherSource;
+    if i == 1 && live_wallpaper {
+        top.set_app_id(crate::wallpaper::APP_ID.into());
+        top.set_title("Shell Lab • Wallpapers".into());
+        return;
+    }
     if i == 0 {
         let identity = match launcher_source {
             LauncherSource::Windows => Some((crate::hyprland::windows::APP_ID, "Window switcher")),

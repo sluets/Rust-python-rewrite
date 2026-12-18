@@ -2,7 +2,7 @@
 -- Change this list to match the app IDs of your ordinary windows.
 -- Layer surfaces, including the default notification previews, ignore window rules.
 for _, view in ipairs({
-    "playground", "launcher", "wallpaper", "power",
+    "playground", "launcher", "applications", "windows", "wallpaper", "wallpapers", "power",
     "clock", "media", "tray", "notifications", "burst",
 }) do
     hl.window_rule({

@@ -1,10 +1,28 @@
 # Verification ledger
 
+## Configurable awww transitions · 18 December 2026
+
+The user reported that the live wallpaper picker looked great and appeared to work, with some expected original-image preview loading time on the laptop. The home thumbnail collection remains to be verified. Added the optional [awww] table in wallpaper.toml for transition type, duration, FPS, step, angle, position, Bézier, wave, invert Y, resize, crop gravity, fill color and filter. Defaults preserve the original random two-second transition at 60 fps. Configuration reload validates candidates and each selection copies the current settings into the worker request.
+
+**Verification** — Full locked release build, configuration validation, strict Clippy, 153 ordinary tests, two offscreen render checks and six private D-Bus service checks passed. New tests verified scoped optional settings, integer/float TOML angle parsing, malformed fields and command argument conversion, including paths with spaces. The installed awww 0.12.1 parser was checked without supplying an image, and the FPS field was widened to its supported unsigned 16-bit range. A focused sandbox run interrupted the worker socket fixture; all four wallpaper tests then passed with local socket access, followed by a locked release build and configuration validation. No desktop wallpaper change was issued during this test.
+
+## Live wallpaper picker · 18 December 2026
+
+The user specified `~/Pictures/Wallpapers` on both machines, with `.thumbs` available on the home desktop and absent on the laptop. The live `--app wallpapers` mode scans the original PNG, JPEG and WebP files, matches exact or unambiguous thumbnail names, and falls back to originals. The existing bounded image worker loads previews as needed. The original path is always passed to awww. All displays is the default target, with individual Wayland output buttons when multiple displays are available. Click applies while keeping the gallery open; Enter closes only after success; failed commands report status. The existing picker window is reused and moved to the focused regular workspace. awww remains the existing background renderer and restoration service. The demo and singular `--app wallpaper` retain the simulated gallery.
+
+**Automated verification** — Pinned Rust 1.90.0 formatting, locked checks, strict Clippy, release build and configuration validation passed. All 151 ordinary tests, two Intel Mesa offscreen renderer checks and six private D-Bus service tests passed. The wallpaper fixture used repository-local files and a private executable to verify original-file command arguments, exact and converted thumbnail matching, ambiguous-stem fallback, successful click and Enter completion, and failure leaving the picker open. Scene tests verified per-output hit targets and disabled apply controls while a request is pending.
+
+**Live Intel observation** — The picker found 30 original wallpapers with no thumbnail folder. Hyprland mapped a 945×502 window using Intel UHD/OpenGL ES 3.2. An initial capture showed several previews still decoding at three seconds; a later settled capture showed all 15 visible thumbnails. Reopening confirmed one existing window and a successful focus on the same workspace. Read-only awww queries before and after the test confirmed the desktop image stayed the same. Actual live image application, the home thumbnail collection, cross-workspace move and multi-output restoration remain to be verified.
+
+## Intel live feedback and checkpoint · 18 December 2026
+
+Source commit e9b3ff5 includes the morning’s native tray, direct network and Bluetooth menus and event-driven audio dropdown. The user confirmed the direct tray layout looked great and chose to let the tray expand naturally with registered items. A collapsible overflow control is deferred until actual crowding warrants it. The user also accepted the notification text replacement appearance earlier in the session. The latest automated run passed 149 ordinary tests, two offscreen tests and six private service checks, including both watcher modes. Detailed live audio control changes, every installed tray client, broader output coverage and long-term soak checks remain open. The user asked how to bind the real launcher in Hyprland Lua; the README now records the application command and optional float/center dispatcher rules.
+
 ## Direct menus for every live tray item · 18 December 2026
 
 All visible general StatusNotifier items are now individual targets in the bar. Both mouse buttons open the clicked item’s native menu using the same output-aware anchor and request acknowledgment as NetworkManager and Blueman. Clicking the selected icon again closes the menu. Clicking another switches the direct menu. The existing tray color, size, gap, passive filtering and dedicated item routing apply to the expanded group. A menu action or item disappearance dismisses the popup.
 
-**Verification** — Locked formatting, all-target check, strict Clippy, release build and configuration validation passed. All 149 ordinary tests, two offscreen rendering tests and six private service tests passed. Extended scene checks cover four visible icons, a passive item, distinct center hit targets, absence of a general overview button, direct anchoring and dismissal after the acknowledged menu closes. Live pointer interactions await desktop retest.
+**Verification** — Locked formatting, all-target check, strict Clippy, release build and configuration validation passed. All 149 ordinary tests, two offscreen rendering tests and six private service tests passed. Extended scene checks cover four visible icons, a passive item, distinct center hit targets, absence of a general overview button, direct anchoring and dismissal after the acknowledged menu closes. The user subsequently approved the direct tray layout on the laptop. Individual menu actions and wider client compatibility remain open.
 
 ## Persistent native menus and sound dropdown · 18 December 2026
 
@@ -16,7 +34,7 @@ Following the user’s live confirmation of the NetworkManager and Blueman menus
 
 The running Intel tray reported application IDs `nm-applet` and `blueman`, with DBusMenu paths provided by each application. The user chose to route those items to the existing Wi-Fi and Bluetooth positions. The live bar now retains the StatusNotifier application ID, routes eligible items by exact ID and excludes them from the general tray when their dedicated modules are present. Either mouse button opens the application's native menu centered below its icon and clamped on the clicked output. Closing, invoking an action or losing the item dismisses the dedicated popup. Disabling a module returns its item to the general tray; losing an item restores the original utility shortcut. The volume module remains the existing pavucontrol shortcut.
 
-**Verification** — Offline locked formatting, all-target check, strict Clippy, release build and configuration validation passed. All 147 ordinary tests, two Mesa surfaceless tests, three private MPRIS tests, one private notification protocol test and both private tray scenarios passed. New scene and anchor tests verified routing without duplicates, fallback, menu acknowledgments, opening/closing behavior and output clamping. The existing private protocol fixture verified the direct-menu request acknowledgment. A separate non-reserving Intel bar rendered a registered `nm-applet` fixture through icon refresh, passive status and removal. Actual pointer clicks with the user's NetworkManager and Blueman instances await the newly rebuilt bar's live retest.
+**Verification** — Offline locked formatting, all-target check, strict Clippy, release build and configuration validation passed. All 147 ordinary tests, two Mesa surfaceless tests, three private MPRIS tests, one private notification protocol test and both private tray scenarios passed. New scene and anchor tests verified routing without duplicates, fallback, menu acknowledgments, opening/closing behavior and output clamping. The existing private protocol fixture verified the direct-menu request acknowledgment. A separate non-reserving Intel bar rendered a registered `nm-applet` fixture through icon refresh, passive status and removal. The user subsequently confirmed the installed NetworkManager and Blueman menus looked good on the laptop.
 
 ## Native StatusNotifier tray · 18 December 2026
 
@@ -82,7 +100,7 @@ The user supplied a screenshot of the Python and Rust bars stacked on the AMD de
 
 **Final verification** — the corrected `./test.sh --offscreen --mpris` passed on pinned Rust 1.90.0 with project-local caches: formatting, locked all-target check, strict Clippy, locked release build, config validation, 140 ordinary tests, two separate offscreen pixel tests and three separate private MPRIS tests. The ignored control tests require the fixture marker and the test script no longer executes all ignored tests together. The earlier actual Tauon offscreen render is recorded under dev15. No live playback controls were sent by these end-of-day tests. Cargo dependency versions are unchanged.
 
-**Remaining live verification** — interactive Tauon seeking and long-running position accuracy, cross-monitor workspace clicks, other player behavior, hotplug and zero-output recovery, matched performance measurements and soak tests. The tray colors are functional, while actual tray items, notification daemon, Wi-Fi/Bluetooth/volume utility integration, wallpaper and power actions are pending. Preserve the approved Rev 0.1 checklist as its historical sign-off record.
+**Remaining live verification** — interactive Tauon seeking and long-running position accuracy, cross-monitor workspace clicks, other player behavior, hotplug and zero-output recovery, matched performance measurements and soak tests. At that checkpoint the tray colors were functional, while actual tray items, notification daemon, Wi-Fi/Bluetooth/volume utility integration, wallpaper and power actions were pending. The 18 December entries record the later service integrations. Preserve the approved Rev 0.1 checklist as its historical sign-off record.
 
 ## Rev 0.2-dev16 · Monospaced media label · 17 December 2026
 
@@ -438,9 +456,9 @@ Letters identify files in SOURCE.md. Numbers after the letter in the source colu
 | B4 | B 49–80,551–581 | Send toggle twice to /tmp/hyprbar-control.sock | Focused bar hides then presents. Same object retains state, newly created bar starts visible | Pending |
 | B5 | B 283–300 | Cross noon and a date boundary | Date then 12-hour time, e.g. 1/03/2027 and 12:00 PM, immediate then every 60 s | Pending |
 | B6 | B 340–386 | Hover and leave each glyph | Brackets appear and clear | Pending |
-| B7 | B 371–386 | Click network | kitty -e nmtui | Wired, live click pending |
-| B8 | B 371–386 | Click Bluetooth | blueman-manager | Wired, live click pending |
-| B9 | B 371–386 | Click volume | pavucontrol | Wired, live click pending |
+| B7 | B 371–386 | Click network | kitty -e nmtui | Native NetworkManager menu accepted by user; Kitty/nmtui fallback wired |
+| B8 | B 371–386 | Click Bluetooth | blueman-manager | Native Blueman menu accepted by user; manager fallback wired |
+| B9 | B 371–386 | Click volume | pavucontrol | Native volume, mute and output dropdown implemented; pavucontrol available; read-only live discovery passed, control changes pending |
 | P2 | P 46–57,269–320 | Start Firefox and two players, change playback, quit selected player | Ignore Firefox, prefer playing, newly playing takes over, retain on pause, fall back on loss | Pending |
 | P3 | P 103–155,201–216 | Change to shorter title, then missing title | Comma-joined artists followed by space-dash-space and title, overwrite one character per 10 ms on all bars, clear if no title | Pending |
 | P4 | P 218–238 | Click media left, middle, right | PlayPause, Previous, Next respectively | Pending |

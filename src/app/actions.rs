@@ -163,6 +163,59 @@ impl App {
         }
     }
     pub(super) fn dispatch(&mut self, action: Action) {
+        if let Some(picker) = &self.wallpaper_picker
+            && matches!(
+                action,
+                Action::WallpaperOutput(_) | Action::Choose(1, _) | Action::WallpaperApply(_)
+            )
+        {
+            match action {
+                Action::WallpaperOutput(index) => {
+                    if let Some(state) = self.model.wallpaper_state()
+                        && !state.pending
+                    {
+                        state.target = if index == 0 {
+                            None
+                        } else {
+                            let Some(name) = state.outputs.get(index - 1) else {
+                                return;
+                            };
+                            Some(name.clone())
+                        };
+                        state.status = String::new();
+                    }
+                }
+                Action::Choose(1, index) | Action::WallpaperApply(index) => {
+                    self.model.point_at(Some(Action::Choose(1, index)));
+                    if let Some(state) = self.model.wallpaper_state()
+                        && !state.pending
+                    {
+                        if state
+                            .target
+                            .as_ref()
+                            .is_some_and(|name| !state.outputs.contains(name))
+                        {
+                            state.status = "Selected output disconnected".into();
+                        } else if picker.request(
+                            index,
+                            state.target.clone(),
+                            matches!(action, Action::WallpaperApply(_)),
+                            self.config.views[1].0.awww.clone().unwrap_or_default(),
+                        ) {
+                            state.status = "Applying wallpaper…".into();
+                            state.pending = true;
+                        } else {
+                            state.status = "No wallpaper selected".into();
+                        }
+                    }
+                }
+                _ => unreachable!("filtered wallpaper action"),
+            }
+            if let Some(surface) = self.surfaces.get_mut(&WALL) {
+                surface.frames.dirty = true;
+            }
+            return;
+        }
         if action == Action::SoundMixer {
             if self.model.snapshot().sound_open {
                 self.close_preview(PREVIEW + 6);

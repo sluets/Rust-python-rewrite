@@ -1,5 +1,17 @@
 # Changelog
 
+## Configurable wallpaper transitions · 18 December 2026
+
+Expose awww transition and image-scaling settings in wallpaper.toml with validated live reload and continued compatibility with older configurations. Add exact argument and configuration regression coverage. All 161 executed full-suite tests passed.
+
+## Live wallpaper picker · 18 December 2026
+
+Add the opt-in native gallery for the real wallpaper collection, preferring existing .thumbs previews with individual original-image fallback. Apply originals through the existing awww service with all-display or per-output selection and random two-second transitions. Reuse the existing picker window. Keep the simulated gallery available. Locked build, strict Clippy and 159 executed regression tests passed. Live Intel rendering and same-window reuse passed with 30 original files; actual desktop image application awaits user testing.
+
+## Documentation checkpoint · 18 December 2026
+
+Record the user’s approval of the direct tray layout and notification replacement appearance, the decision to allow natural tray growth, and the deferred overflow idea. Synchronize current setup instructions, Lua launcher binding, test commands, architecture and remaining roadmap with source commit e9b3ff5.
+
 ## Direct live tray menus · 18 December 2026
 
 Show every visible tray item individually on the bar and open its native menu from either mouse button. Reuse direct popup placement and dismissal for general tray items and the dedicated network and Bluetooth modules. Locked build, strict Clippy and all 157 executed regression checks passed. Live pointer retest pending.
