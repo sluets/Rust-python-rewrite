@@ -227,6 +227,7 @@ pub struct Layout {
     pub namespace: Option<String>,
     pub icons: Option<Icons>,
     pub tray: Option<TrayStyle>,
+    pub awww: Option<crate::wallpaper::Settings>,
     pub width: u32,
     pub height: u32,
     pub padding: u32,
@@ -280,6 +281,12 @@ impl Layout {
             3..=9 => true,
             _ => matches!(self.switch_height, Some(32..=130)) && self.position == Position::Window,
         };
+        if let Some(awww) = &self.awww {
+            if i != 1 {
+                return Err("awww settings belong to wallpaper.toml".into());
+            }
+            awww.validate()?;
+        }
         if self.tray.as_ref().is_some_and(|v| i != 6 || v.invalid()) {
             return Err(
                 "tray settings require tray.toml, icon_size 1–128, icon_padding 0–64 and gap 0–128"

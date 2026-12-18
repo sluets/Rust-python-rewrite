@@ -159,6 +159,13 @@ pub(super) struct Destination {
 }
 
 impl Destination {
+    pub fn focused(monitors: &str) -> serde_json::Result<Option<Self>> {
+        let monitors: Vec<Monitor> = serde_json::from_str(monitors)?;
+        Ok(monitors
+            .iter()
+            .find(|monitor| monitor.focused)
+            .and_then(|monitor| Self::for_workspace(&monitor.active)))
+    }
     pub fn for_workspace(workspace: &WorkspaceRef) -> Option<Self> {
         let label = workspace.label(true, false).filter(Label::can_focus)?;
         Some(Self { label })

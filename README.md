@@ -1,6 +1,6 @@
 # Shell Lab · Rev 0.2-dev16
 
-Native GUI experiment for Arch Linux and Hyprland. The opt-in live bar uses live workspaces, local time and MPRIS media playback. The graphical demo can run alongside the Python shell. Two reserving bars can stack.
+Native GUI experiment for Arch Linux and Hyprland. The opt-in live bar uses live workspaces, local time, MPRIS playback, native StatusNotifier menus and audio controls. The native notification daemon, application launcher, window switcher and wallpaper picker run as separate modes. The graphical demo can run alongside the Python shell. Two reserving bars can stack.
 
 The live bar uses the registered `nm-applet` and `blueman` StatusNotifier icons in its Wi-Fi and Bluetooth positions when those items are available. Left- or right-click opens the application's native menu directly beneath its icon. When either item is unavailable, its original glyph and Kitty/nmtui or `blueman-manager` shortcut remain available. Left-click Volume opens a native dropdown with the current output volume, mute and default output device selection. Right-click Volume or use the mixer button to open `pavucontrol`. The audio dropdown follows PulseAudio-compatible server events. The optional installed utilities run independently of the bar, with launch failures reported in the terminal. Demo buttons remain simulated.
 
@@ -31,11 +31,32 @@ The Rust worker uses persistent native GIO D-Bus proxies and their cached proper
 
 ## Live system tray
 
-`./run.sh --app live-bar` starts the native StatusNotifier host. It acquires `org.kde.StatusNotifierWatcher` when available, or registers the host with the existing watcher and discovers its registered items. Registration, owner changes, icon/status signals and menu layout signals drive refreshes. There is no periodic query loop. All remaining visible items appear individually in the tray group. The NetworkManager and Blueman items use their dedicated modules when configured and are excluded from the tray group. Removing a dedicated module returns its item to the tray. Passive items are hidden and attention icons take precedence when supplied. The existing `original`, `monochrome` and `accent` color modes work with named icons and network-order ARGB pixmaps.
+`./run.sh --app live-bar` starts the native StatusNotifier host. It acquires `org.kde.StatusNotifierWatcher` when available, or registers the host with the existing watcher and discovers its registered items. Registration, owner changes, icon/status signals and menu layout signals drive refreshes. There is no periodic query loop. All remaining visible items appear individually in the tray group, which grows with the number of items. The NetworkManager and Blueman items use their dedicated modules when configured and are excluded from the tray group. Removing a dedicated module returns its item to the tray. Passive items are hidden and attention icons take precedence when supplied. The existing `original`, `monochrome` and `accent` color modes work with named icons and network-order ARGB pixmaps.
 
 Left-click or right-click any tray icon directly in the bar to open its native DBusMenu, with fallback to the item's ContextMenu method when it has no readable menu. Click the same icon again to close its menu, or click another icon to switch menus. Middle-click sends SecondaryActivate and scrolling over an icon sends Scroll. Menu rows respect enabled, visible, separator, submenu and toggle properties. Native menus expand to show all rows and scroll only when they exceed the available display height. They stay open when keyboard or pointer focus leaves; click the module again, use the close button or press Escape while focused to dismiss. Submenus retain their application-defined navigation. Tab, arrow keys, Enter and Escape work in the menu. All live tray menus and the sound dropdown use the width and Y offset from `config/tray.toml` with a content-driven height, centered under the actual icon and clamped to its output. Legacy XEmbed clients, overlay-icon compositing, tooltip popup rendering and menu item artwork are additional coverage areas.
 
 `./test.sh --tray` exercises both private-bus watcher ownership and attachment to an existing watcher. `python3 -IB tests/tray_fixture.py --live` renders a short-lived isolated non-reserving tray bar after building. The permanent demo and `--app tray` continue to display the simulated icons and volume slider.
+
+## Live wallpaper picker
+
+`./run.sh --app wallpapers` opens the native wallpaper gallery for `~/Pictures/Wallpapers`. The picker lists PNG, JPEG and WebP originals in filename order. If `.thumbs` exists, a same-name thumbnail or an unambiguous matching filename stem is used for preview; missing thumbnails fall back individually to the originals. Without `.thumbs`, it decodes the originals on demand through the existing bounded image worker. The gallery only reads these folders and creates no thumbnail files.
+
+Click an image to apply its original at full resolution and keep the picker open. Use arrow keys, Page Up, Page Down, Home and End to navigate. Enter applies the selected image and closes only after the command succeeds. Escape dismisses the picker. On a multi-display setup, choose **All displays** (the default) or the desired output above the grid. The output names follow Wayland output events. An unavailable image or output leaves the picker open with a status message.
+
+The selected image is sent to the existing awww daemon with the selected output when applicable. The optional [awww] table in config/wallpaper.toml controls its transition and scaling options. The default is a random two-second transition at 60 fps. The worker serializes requests and signals completion to the GUI. awww retains responsibility for full-resolution background surfaces, transitions and its existing per-output restoration cache. Keep your existing awww startup. The picker uses `hyprshell.wallpapers` as its window class and reuses its existing window on the focused regular workspace.
+
+The `[awww]` settings reload while the gallery is open and are used by the next wallpaper request. For example, set `transition_type = "wipe"`, `transition_angle = 90.0` and `transition_duration = 1.0` for a one-second vertical wipe. The table also exposes transition step, FPS, position, Bézier and wave parameters, Y inversion, resize mode, crop gravity, fill color and filter. Omit the table or individual options to retain the documented defaults. Invalid configuration candidates leave the previous settings active.
+
+Example for the laptop's Hyprland Lua keybind:
+
+```lua
+hl.bind(mainMod .. " + W", hl.dsp.exec_cmd(
+    "~/Rust_rewrite/run.sh --app wallpapers",
+    { float = true, center = true, stay_focused = true }
+))
+```
+
+Use the corresponding repository path at home. `./run.sh --app wallpaper` and the playground retain the original simulated gallery.
 
 ## Native notification daemon
 
@@ -63,7 +84,18 @@ Preferences, app usage and website history save to `.local-archive/launcher/stat
 
 Add `--firefox-bookmarks /absolute/path/to/places.sqlite` to include up to 2,000 of the most recently modified Firefox web bookmarks. The launcher opens the supplied database read-only and sees bookmark changes once Firefox checkpoints them and the launcher is reopened. Search by bookmark title or host and select a result to open it in the default browser.
 
-Use `./run.sh --app windows` to move existing windows or `./run.sh --app launcher` for the simulated launcher.
+Use `./run.sh --app windows` to move existing windows or `./run.sh --app launcher` for the simulated launcher. The live application launcher and window switcher have window classes `hyprshell.applications` and `hyprshell.windows`.
+
+For Hyprland Lua keybinds, use the absolute repository path or the shell-expanded home-relative path. The launch script sets its own working directory. The dispatcher can apply floating and centering rules directly. The following example uses the laptop repository.
+
+```lua
+hl.bind(mainMod .. " + R", hl.dsp.exec_cmd(
+    "~/Rust_rewrite/run.sh --app applications",
+    { float = true, center = true }
+))
+```
+
+On the home PC use the corresponding repository path.
 
 ## Window switcher
 
@@ -98,9 +130,14 @@ The playground is a normal xdg toplevel. Hyprland may tile it. Close it with you
 |---|---|
 | ./run.sh --app theme | Open the native theme editor |
 | ./run.sh --app wallpaper | Open only the sample gallery |
+| ./run.sh --app wallpapers | Open the live wallpaper picker |
 | ./run.sh --app launcher | Open only the mock launcher and exit on dismissal |
 | ./run.sh --app playground | Just the playground |
-| ./run.sh --app bar | Just the bars |
+| ./run.sh --app bar | Simulated bars |
+| ./run.sh --app live-bar | Live desktop bars |
+| ./run.sh --app applications | Installed application launcher |
+| ./run.sh --app windows | Live window switcher |
+| ./run.sh --app notification-daemon | Native notification service |
 | ./test.sh | Formatting, check, strict Clippy, release tests and release build |
 | ./test.sh --offscreen | Also exercise the GUI and tray tint on a Mesa surfaceless EGL pbuffer |
 | ./test.sh --mpris | Also run the three isolated private-player control tests |
@@ -108,11 +145,11 @@ The playground is a normal xdg toplevel. Hyprland may tile it. Close it with you
 | ./test.sh --tray | Also exercise the private StatusNotifier watcher, host and DBusMenu protocol |
 | ./run.sh --demo --allow-software | Explicit software diagnostic, unsuitable for performance measurements |
 
-Run `./test.sh --offscreen --mpris` for the combined regression suite. The MPRIS control tests must run through tests/mpris_fixture.py, which creates a private D-Bus session and sets the required test marker. The ignored current-player media panel render is a separate read-only test. Avoid running all ignored tests together on the desktop session.
+Run `./test.sh --offscreen --mpris --notifications --tray` for the combined regression suite. The MPRIS control tests must run through tests/mpris_fixture.py, which creates a private D-Bus session and sets the required test marker. The ignored current-player media panel render and `audio::live_audio_snapshot` are separate read-only tests against the running desktop services. Avoid running all ignored tests together on the desktop session.
 
 ## Bar menus
 
-Use `./run.sh --app bar` or `./run.sh --demo`. Left-click the clock, media label or tray to open the matching layer-shell panel on the clicked display. Repeat to close it. Clicking the same module on the other display moves the panel there. Right-click the clock for date/time or media for play/pause. To swap the two clock and media buttons back, set `left_click_menus = false` at the top of config/bar.toml. The tray stays on left-click.
+In the simulated modes, use `./run.sh --app bar` or `./run.sh --demo`. Left-click the clock, media label or tray to open the matching layer-shell panel on the clicked display. Repeat to close it. Clicking the same module on the other display moves the panel there. Right-click the clock for date/time or media for play/pause. To swap the two clock and media buttons back, set `left_click_menus = false` at the top of config/bar.toml. The tray stays on left-click.
 
 Each menu has independent settings in config/clock.toml, config/media.toml and config/tray.toml. Change the existing top-level entries and save while a panel is open.
 
@@ -122,7 +159,7 @@ x_offset = 0
 y_offset = 6
 ```
 
-Media starts at the left bar edge. Clock and tray start at the right edge. The supplied tray config shifts it 150 px left (x_offset = -150). Module size and position never move these panels. Offsets use signed logical pixels. Positive X moves right and positive Y moves down. Negative X moves left and negative Y moves up. X is clamped to the bar bounds. Y is the gap below the bar, so negative values can overlap the bar. Large Y values can put a menu off screen. In bar mode margin is ignored. The compositor accounts for reserved space. Test the gap if other reserving panels are running.
+Media starts at the left bar edge. Clock and the simulated tray start at the right edge. The supplied tray config shifts the simulated tray 150 px left (x_offset = -150). Live tray and sound menus center below their actual clicked icon, use the configured width and Y offset, and size their height to the available content. Offsets use signed logical pixels. Positive X moves right and positive Y moves down. Negative X moves left and negative Y moves up. X is clamped to the bar bounds. Y is the gap below the bar, so negative values can overlap the bar. Large Y values can put a menu off screen. In bar menu mode the view margin is ignored. In config/bar.toml, the bar margin applies to the top, left and right edges. The bar height is the surface height and the exclusive zone when reserve_space is enabled. The bottom margin is zero and the compositor controls the space between the bar and tiled windows. Test the gap if other reserving panels are running.
 
 When migrating an existing installation, keep the dev16b theme and presets. Add the new keys to the three menu files and change each existing position to "bar". An old position of "window" still requests a normal window. The playground switches and standalone previews retain normal windows when there is no source button. Fixed corner positions use margin plus signed offsets. The notification defaults are unchanged.
 
@@ -219,7 +256,7 @@ Run `./run.sh --demo --scenario long-text`. In config/bar.toml, keep `max_title_
 
 With `media = 0` in [widths], the button follows the wider playback state. To leave more room in the middle, uncomment [limits] and set `media = [100, 850]` for an 850 logical pixel ceiling. For an exact preferred width across tracks, set media in [widths] instead. A narrow row can still reduce it. Media text ends with an ellipsis when constrained.
 
-Edit the existing [tray] in config/bar.toml for the pair on the bar, or config/tray.toml for the popup. All values use logical pixels. icon_size (1–128) controls the artwork. icon_padding (0–64) adds space on every side of each icon. gap (0–128) adds space between padded slots. The group scales down together to fit. At bar height 38, keep icon_size plus twice icon_padding at or below 30 for exact sizing. Without [tray], older configs use automatic sizing. Set `icon_color = "original"` within [tray] to preserve app colors, `icon_color = "monochrome"` to use the theme foreground, or `icon_color = "accent"` to use the theme accent. For multitone icons the renderer retains light/dark details using the theme background and chosen color, while single-tone icons use the chosen color directly. The setting reloads live and defaults to original. The popup can be configured independently in config/tray.toml. Current tray items are simulated; the renderer path can be reused for actual system tray icons when the provider is integrated.
+Edit the existing [tray] in config/bar.toml for the icons on the bar, or config/tray.toml for the simulated tray popup. All values use logical pixels. icon_size (1–128) controls the artwork. icon_padding (0–64) adds space on every side of each icon. gap (0–128) adds space between padded slots. The group scales down together to fit. At bar height 38, keep icon_size plus twice icon_padding at or below 30 for exact sizing. Without [tray], older configs use automatic sizing. Set `icon_color = "original"` within [tray] to preserve app colors, `icon_color = "monochrome"` to use the theme foreground, or `icon_color = "accent"` to use the theme accent. For multitone icons the renderer retains light/dark details using the theme background and chosen color, while single-tone icons use the chosen color directly. The setting reloads live and defaults to original. The live tray uses the same renderer for registered application icons. The independent popup icon style applies to the simulated tray.
 
 ![Long title in the bar](docs/captures/gruvbox-long-bar.png)
 
@@ -366,7 +403,7 @@ All eleven view files use logical pixels. width (200–3840) and height (80–21
 
 ### Placement
 
-- `position = "bar"` uses fixed bar edges on the clicked display. See [Bar menus](#bar-menus).
+- `position = "bar"` anchors menus on the clicked display, at a fixed bar edge for clock/media or under the clicked icon for live tray and sound menus. See [Bar menus](#bar-menus).
 
 - `position = "window"` gives Hyprland an ordinary xdg toplevel. The compositor controls its actual dimensions and location. The requested size is used at creation when the compositor leaves it unspecified. Live width and height changes request a new buffer size for floating windows. When the compositor reports tiled, maximized, fullscreen or resizing states, its dimensions win. In tiled mode content still scales to fit. The playground always uses this mode.
 - Previews can also use `"center"`, `"top-left"`, `"top-right"`, `"bottom-left"` or `"bottom-right"` for a layer-shell overlay. The compositor chooses the output. Corner placements use margin (0–300). Changing placement between window and overlay recreates the surface while retaining selection. If an overlay covers its switch, enable show_close live to dismiss it. The notification starts at top-right. Without layer-shell, previews fall back to normal windows in playground-only mode.
@@ -379,9 +416,9 @@ Click anywhere on Square and Alpha. Look for selected borders, a circle, reverse
 
 ## Implementation and safety
 
-src/app/wayland.rs handles registry and protocol dispatch; src/app/surface.rs owns surface lifecycle, drawing and reload; src/app/input.rs handles input; src/app/runtime.rs runs the event loop. Each output global gets its own bar. Removed outputs drop their native window before the role and wl_surface. A closed bar stays retired until that output global is replaced. Fractional scale plus viewporter take precedence over integer buffer scaling. src/events.rs waits on the Wayland, inotify and image completion fds with no polling timer at idle.
+src/app/wayland.rs handles registry and protocol dispatch; src/app/surface.rs owns surface lifecycle, drawing and reload; src/app/input.rs handles input; src/app/runtime.rs runs the event loop. Each output global gets its own bar. Removed outputs drop their native window before the role and wl_surface. A closed bar stays retired until that output global is replaced. Fractional scale plus viewporter take precedence over integer buffer scaling. src/events.rs waits on Wayland, inotify, image completion, service wake sockets and scheduled utility deadlines with no periodic service polling.
 
-src/ui.rs routes read-only snapshots to the views in src/ui/. The mock provider owns the data and handles actions. Shared widgets produce paint commands and hit regions. A flexible row arranges bar modules. The playground scales a three-card layout to the window. src/render.rs batches triangles and clips glyph quads to widget boundaries. A 128-entry shaping cache and one 1024×1024 RGBA8 glyph atlas serve all windows. On atlas exhaustion, pending geometry is submitted before reuse. Coverage and color glyphs share storage with separate shader paths. GLSL uses premultiplied alpha, distance-based edges and vertical gradients.
+src/ui.rs routes read-only snapshots to the views in src/ui/. The application model retains demo data and live snapshots. Typed live control requests return to the service workers. Shared widgets produce paint commands and hit regions. A flexible row arranges bar modules. The playground scales a three-card layout to the window. src/render.rs batches triangles and clips glyph quads to widget boundaries. A 128-entry shaping cache and one 1024×1024 RGBA8 glyph atlas serve all windows. On atlas exhaustion, pending geometry is submitted before reuse. Coverage and color glyphs share storage with separate shader paths. GLSL uses premultiplied alpha, distance-based edges and vertical gradients.
 
 Production unsafe code is confined to the graphics and platform boundaries in `src/egl.rs`, `src/render.rs`, `src/events.rs`, `src/keyboard.rs`, `src/images.rs` and the GIO boundaries in `src/desktop/gio.rs` and `src/media/gio.rs`. All EGL/GL operations are single-threaded. The connection outlives the display, each native window retains its display, and the shared context is current before drawing. Eviction deletes image textures while the context is current. A fatal EGL error stops the demo. Known software renderers are rejected by name unless explicitly allowed. Check the reported driver yourself.
 
@@ -393,6 +430,6 @@ Rev 0.2-dev16 is the accepted current live-bar visual baseline. The end-of-day c
 2. Repeat on the Radeon desktop. Inspect `hyprctl layers` for exactly one hyprshell-bar per enabled monitor. Confirm tiled windows stop below the bar. Toggle reserve_space to compare the work area. Change the module order and height live.
 3. Disconnect and reconnect each display. Check both-off recovery separately. Compare idle CPU, RSS and PSS under matched conditions. No performance targets have been certified.
 
-Rev 0.2 adds opt-in desktop features while keeping the demo available. Single-seat mouse and keyboard. Launcher and gallery navigation is implemented. Visible controls support keyboard traversal in focused windows. Full layout trees, wallpaper changes and service ownership remain open. Narrow layouts clip labels. Extreme font sizes can clip samples. Cursor shape depends on compositor support. Older compositors without preferred scale or fractional protocols have limited scaling support. No GPU reset recovery or overnight validation yet.
+Rev 0.2 adds opt-in desktop features while keeping the demo available. Single-seat mouse and keyboard. Launcher and gallery navigation is implemented. Visible controls support keyboard traversal in focused windows. Full layout trees, remaining power actions and production service cutover remain open. Narrow layouts clip labels. Extreme font sizes can clip samples. Cursor shape depends on compositor support. Older compositors without preferred scale or fractional protocols have limited scaling support. No GPU reset recovery or overnight validation yet.
 
 The original active planning documents are preserved under docs/rev0b for context. Historical links there refer to the separate baseline archive. Python code and private assets are intentionally excluded.

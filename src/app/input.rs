@@ -131,6 +131,12 @@ impl App {
                     if matches!(target, Action::Menu(Some(_))) {
                         s.nav = Some(Action::Command(0));
                     }
+                    if let Action::Choose(1, index) = target
+                        && self.wallpaper_picker.is_some()
+                    {
+                        self.dispatch(Action::WallpaperApply(index));
+                        return;
+                    }
                     self.dispatch(target);
                     if matches!(target, Action::Menu(Some(_))) {
                         self.dispatch(Action::HighlightCommand(0));
@@ -167,8 +173,13 @@ impl App {
             Some(WALL) if key != Key::Escape => {
                 self.suppress_pointer(WALL);
                 if key == Key::Enter {
-                    self.dispatch(Action::Choose(1, self.model.snapshot().selected[1]));
-                    self.dispatch(Action::Close(1));
+                    let index = self.model.snapshot().selected[1];
+                    if self.wallpaper_picker.is_some() {
+                        self.dispatch(Action::WallpaperApply(index));
+                    } else {
+                        self.dispatch(Action::Choose(1, index));
+                        self.dispatch(Action::Close(1));
+                    }
                 } else {
                     let (cols, rows) = self.grid();
                     self.model.move_grid(key, cols, rows);

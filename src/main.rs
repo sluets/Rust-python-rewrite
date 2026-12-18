@@ -23,6 +23,7 @@ mod state;
 mod tools;
 mod tray;
 mod ui;
+mod wallpaper;
 mod widgets;
 
 type Id = u32; // Registry global name for each output. Zero is the playground.

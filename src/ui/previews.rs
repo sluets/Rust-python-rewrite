@@ -20,6 +20,13 @@ impl View<'_> {
             .then_some(self.model.window_move_destination.as_deref())
             .flatten();
         let installed = i == 0 && self.model.launcher_source == LauncherSource::Installed;
+        let wallpaper = (i == 1)
+            .then_some(self.model.live_wallpaper.as_ref())
+            .flatten();
+        let wallpaper_header = wallpaper
+            .filter(|state| state.outputs.len() > 1 || state.target.is_some())
+            .map_or(0., |_| 32. + g);
+        let wallpaper_footer = wallpaper.map_or(0., |_| 28. + g);
         let footer_height = if move_destination.is_some() || installed {
             34. + g
         } else {
@@ -39,7 +46,10 @@ impl View<'_> {
         };
         let (width, height) = match i {
             0 => (a, search + rows as f32 * (b + g) + footer_height),
-            1 => (cols as f32 * (a + g) - g, rows as f32 * (b + g) - g),
+            1 => (
+                cols as f32 * (a + g) - g,
+                rows as f32 * (b + g) - g + wallpaper_header + wallpaper_footer,
+            ),
             2 => (art + a + if l.show_close { 36. } else { 0. }, b),
             _ => (3. * a + 2. * g, 2. * b + g),
         };
@@ -282,7 +292,38 @@ impl View<'_> {
                 }
             }
             1 => {
-                s.begin_clip(r(0., 0., width, height));
+                if let Some(state) = wallpaper
+                    && wallpaper_header > 0.
+                {
+                    let count = state.outputs.len() + 1;
+                    let button_width = (width - g * (count - 1) as f32) / count as f32;
+                    for (index, name) in std::iter::once("All displays")
+                        .chain(state.outputs.iter().map(String::as_str))
+                        .enumerate()
+                    {
+                        let bounds = r(index as f32 * (button_width + g), 0., button_width, 32.);
+                        let active = if index == 0 {
+                            state.target.is_none()
+                        } else {
+                            state.target.as_deref() == Some(name)
+                        };
+                        let button = s.control(
+                            bounds,
+                            Action::WallpaperOutput(index),
+                            self.pointer(),
+                            active,
+                            !state.pending,
+                        );
+                        button.panel(&mut s, t, [panel, t.background], radius, unit);
+                        s.label(bounds, name, size * 0.83, button.tint(t, fg));
+                    }
+                }
+                s.begin_clip(r(
+                    0.,
+                    wallpaper_header,
+                    width,
+                    height - wallpaper_header - wallpaper_footer,
+                ));
                 let grid = Grid::new(Rect(0., 0., a, b), g, cols);
                 let start = self.model.first_wall_row * cols;
                 for (slot, path) in self
@@ -295,6 +336,7 @@ impl View<'_> {
                 {
                     let j = start + slot;
                     let Rect(x, y, _, _) = grid.cell(slot);
+                    let y = y + wallpaper_header;
                     let tile = r(x, y, a, b);
                     // Enter and resize may retarget a stationary pointer. Only actual
                     // navigation moves the cursor, so never tint a second tile.
@@ -303,7 +345,13 @@ impl View<'_> {
                     } else {
                         Pointer::default()
                     };
-                    let button = s.button(tile, Action::Choose(i, j), pointer, selected(j));
+                    let button = s.control(
+                        tile,
+                        Action::Choose(i, j),
+                        pointer,
+                        selected(j),
+                        wallpaper.is_none_or(|state| !state.pending),
+                    );
                     let stroke = 3. * unit;
                     button.panel(&mut s, t, [panel, t.background], radius, stroke);
                     let inner = r(x + 3., y + 3., a - 6., b - 6.);
@@ -311,10 +359,30 @@ impl View<'_> {
                         inner,
                         path.clone(),
                         (radius - stroke).max(0.),
-                        Some((format!("{:02}", j + 1), size, muted)),
+                        Some((
+                            if wallpaper.is_some() {
+                                std::path::Path::new(path)
+                                    .file_stem()
+                                    .and_then(|name| name.to_str())
+                                    .unwrap_or("Image")
+                                    .to_owned()
+                            } else {
+                                format!("{:02}", j + 1)
+                            },
+                            size,
+                            muted,
+                        )),
                     ));
                 }
                 s.end_clip();
+                if let Some(state) = wallpaper {
+                    s.label(
+                        r(0., height - 28., width, 28.),
+                        &state.status,
+                        size * 0.82,
+                        fg,
+                    );
+                }
             }
             2 => {
                 s.hits.push((Rect(0., 0., w, h), Action::Close(2)));
