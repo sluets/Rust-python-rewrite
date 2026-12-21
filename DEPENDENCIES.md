@@ -4,6 +4,8 @@ The optional private MPRIS, notification, tray, music playback and session-bus r
 
 The optional visible EGL recovery fixture uses Python 3, the existing C compiler and EGL, GLES and Wayland EGL headers to build a test-only LD_PRELOAD interposer under target/egl-recovery. It runs against an active Wayland session and the installed GPU driver using isolated mock surfaces. No new runtime dependencies.
 
+The standalone file-manager copy milestone has its own locked Rust crate (`file-manager/backend/`) using the existing libc 0.2.191, serde 1.0.230 and serde_json 1.0.145 versions. It uses a verified repository-local unmodified rsync 3.5.2 Arch executable, GNU sha256sum, Python 3 standard library and the existing C compiler for a separate test-only fault interposer. Preparation verifies the signed Arch archive and executable digest. No system installation, root-shell dependency change or resident shell rebuild. See [home-PC copy verification runbook](file-manager/HOME-TEST-RUNBOOK.md).
+
 ## Rev 0.2-dev16
 
 The Rust archive contains the authoritative Cargo.lock and rust-toolchain.toml. Direct versions below come from that lockfile.

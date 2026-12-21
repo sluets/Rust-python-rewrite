@@ -1,6 +1,6 @@
 # First executable-spec milestone — one regular-file copy
 
-**21 December 2026 · Proposed frozen scope, awaiting review.** This specification is intentionally smaller than the general [backend contract](BACKEND-CONTRACT.md). Build the verifier and qualification fixtures first, then the minimal backend. Do not enable replacement, multiple items, directories, links, source deletion or compatibility conversion in this milestone.
+**21 December 2026 · Preliminary implementation and laptop qualification.** This specification is intentionally smaller than the general [backend contract](BACKEND-CONTRACT.md). The initial verifier, fixture adapters and minimal Rust backend are implemented. All 48 local process/fault case IDs pass the current quick suite. See [home-PC runbook](HOME-TEST-RUNBOOK.md) for the remaining physical test drive and endurance steps. Replacement, multiple items, directories, links, source deletion and compatibility conversion remain outside this milestone.
 
 ## Exact operation
 
@@ -39,4 +39,4 @@ These cases define the direction for subsequent fixtures. They are not enabled i
 | SPARSE-2 | Same fixture, destination without qualified sparse support | `Unsupported` under strict profile. A separately approved dense conversion requires enough reserved capacity for the complete 16 MiB and exact logical hash/length. |
 | REPLACE | Existing destination with old contents | Separate exchange/backup/recovery protocol and filesystem qualification before allowing replacement. No direct overwrite from transfer worker. |
 
-The next implementation step after specification approval is the independent verifier, qualification suite, data fixture loading and replay. Only then implement the single-file operation and its deterministic recovery rules. Add new-name conflict variants, directory tree copies, hardlink groups and metadata preservation incrementally with approved per-feature oracle fixtures and capability checks. Moves and destructive operations remain later gates.
+The verifier, qualification suite, data fixture loading, deterministic replay and the single-file operation are available for preliminary home-PC testing. The current code uses a single fixed staging name within each unique private test case root, with the staging identity durably recorded. A general production application will require its own per-operation reservation names and audited path policy. Add new-name conflict variants, directory tree copies, hardlink groups and metadata preservation incrementally with approved per-feature oracle fixtures and capability checks only after copy-v1 evidence is reviewed. Moves and destructive operations remain later gates.

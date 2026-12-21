@@ -1,0 +1,107 @@
+/* Test-only interception. All faults are confined to one explicitly named
+ * synthetic engine fixture or journal. No production binary includes this. */
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+static bool fd_path(int fd, char *path, size_t capacity) {
+    char link[64];
+    snprintf(link, sizeof(link), "/proc/self/fd/%d", fd);
+    ssize_t n = readlink(link, path, capacity - 1);
+    if (n < 0) return false;
+    path[n] = '\0';
+    return true;
+}
+
+static bool matches(int fd, const char *variable, const char *suffix_prefix, bool regular) {
+    const char *root = getenv(variable);
+    char path[4096];
+    struct stat metadata;
+    if (!root || !strstr(root, "/case-") || !fd_path(fd, path, sizeof(path))) return false;
+    size_t size = strlen(root);
+    if (strncmp(path, root, size) || path[size] != '/') return false;
+    if (strncmp(path + size + 1, suffix_prefix, strlen(suffix_prefix))) return false;
+    if (fstat(fd, &metadata) < 0) return false;
+    return regular ? S_ISREG(metadata.st_mode) : S_ISDIR(metadata.st_mode);
+}
+
+static bool mode_is(const char *mode) {
+    const char *selected = getenv("FM_INJECT_MODE");
+    return selected && !strcmp(selected, mode);
+}
+
+static void report(const char *name, int error) {
+    /* stderr is outside the target tree. */
+    fprintf(stderr, "FM_INJECTED %s errno=%d\n", name, error);
+    errno = error;
+}
+
+ssize_t write(int fd, const void *data, size_t size) {
+    ssize_t (*real_write)(int, const void *, size_t) = dlsym(RTLD_NEXT, "write");
+    if (mode_is("stage-write") && matches(fd, "FM_INJECT_FIXTURE", "dst/.fm-staging-copy-v1/", true)) {
+        report("stage-write", ENOSPC);
+        return -1;
+    }
+    if (mode_is("partial-wait") && size >= 2 && matches(fd, "FM_INJECT_FIXTURE", "dst/.fm-staging-copy-v1/", true)) {
+        ssize_t wrote = real_write(fd, data, 2);
+        if (wrote == 2) {
+            char path[4096];
+            if (fd_path(fd, path, sizeof(path))) {
+                fprintf(stderr, "FM_PARTIAL_WAIT pid=%ld path=%s\n", (long)getpid(), path);
+                fflush(stderr);
+                for (;;) pause();
+            }
+        }
+        return wrote;
+    }
+    return real_write(fd, data, size);
+}
+
+int fsync(int fd) {
+    int (*real_fsync)(int) = dlsym(RTLD_NEXT, "fsync");
+    if (mode_is("stage-sync") && matches(fd, "FM_INJECT_FIXTURE", "dst/.fm-staging-copy-v1/", true)) {
+        report("stage-sync", EIO);
+        return -1;
+    }
+    if (mode_is("publish-sync") && matches(fd, "FM_INJECT_FIXTURE", "dst", false)) {
+        char path[4096];
+        const char *fixture = getenv("FM_INJECT_FIXTURE");
+        char destination[4096];
+        snprintf(destination, sizeof(destination), "%s/dst", fixture);
+        if (fd_path(fd, path, sizeof(path)) && !strcmp(path, destination) && faccessat(fd, "f", F_OK, AT_SYMLINK_NOFOLLOW) == 0) {
+            report("publish-sync", EIO);
+            return -1;
+        }
+    }
+    const char *mode = getenv("FM_INJECT_MODE");
+    const char *journal = getenv("FM_INJECT_JOURNAL");
+    if (mode && !strncmp(mode, "journal-sync-", 13) && journal && strstr(journal, "/target/file-manager-tests/run-")) {
+        char path[4096];
+        if (fd_path(fd, path, sizeof(path))) {
+            size_t length = strlen(journal);
+            const char *suffix = strrchr(path, '-');
+            if (!strncmp(path, journal, length) && !strncmp(path + length, "/pending-", 9) && suffix && !strcmp(suffix + 1, mode + 13)) {
+                report(mode, EIO);
+                return -1;
+            }
+        }
+    }
+    return real_fsync(fd);
+}
+
+int renameat2(int olddir, const char *oldname, int newdir, const char *newname, unsigned flags) {
+    int (*real_rename)(int, const char *, int, const char *, unsigned) = dlsym(RTLD_NEXT, "renameat2");
+    if (mode_is("publish-rename") && !strcmp(oldname, "f") && !strcmp(newname, "f") &&
+        matches(olddir, "FM_INJECT_FIXTURE", "dst/.fm-staging-copy-v1", false)) {
+        report("publish-rename", EIO);
+        return -1;
+    }
+    return real_rename(olddir, oldname, newdir, newname, flags);
+}
