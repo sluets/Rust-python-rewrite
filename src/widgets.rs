@@ -36,6 +36,7 @@ pub enum Paint {
     Flow(Rect, String, f32, Color, bool),
     Label(Rect, String, f32, Color),
     LeftLabel(Rect, String, f32, Color),
+    RightLabel(Rect, String, f32, Color),
 }
 type Slider = (Rect, Rect, u8, fn(u8) -> Action);
 #[derive(Default)]
@@ -109,7 +110,8 @@ impl Scene {
                 | Paint::StyledLabel(bounds, _, size, _, _, _)
                 | Paint::Flow(bounds, _, size, _, _)
                 | Paint::Label(bounds, _, size, _)
-                | Paint::LeftLabel(bounds, _, size, _) => {
+                | Paint::LeftLabel(bounds, _, size, _)
+                | Paint::RightLabel(bounds, _, size, _) => {
                     rect(bounds);
                     *size *= factor;
                 }

@@ -779,6 +779,17 @@ impl Renderer {
                         self.draw_buffer(r, buffer, size, *color, Some(0.));
                     }
                 }
+                Paint::RightLabel(r, text, size, color) => {
+                    let r = physical(*r);
+                    if r.2 >= 1. && r.3 >= 1. {
+                        let size = (size * scale).min(r.3 / 1.25);
+                        let width = self.measure(text, size, font, false);
+                        let size = size * (r.2 / width.max(1.)).min(1.);
+                        let buffer = self.shape(text, size, font, false);
+                        let width = buffer.layout_runs().next().map_or(0., |run| run.line_w);
+                        self.draw_buffer(r, buffer, size, *color, Some((r.2 - width).max(0.)));
+                    }
+                }
                 Paint::Label(r, text, size, c) => {
                     self.text(physical(*r), text, size * scale, font, *c, false)
                 }

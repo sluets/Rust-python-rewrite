@@ -1,5 +1,17 @@
 # Changelog
 
+## Calculator expression and result layout · 21 December 2026
+
+Show the full entered calculation across the upper left of the calculator and align the live value or completed result to the right using measured text. Group earlier sums or differences where needed for the existing left-to-right evaluation order. Long results fit the available display width and ordinary keypad targets retain their positions. All 182 ordinary tests, four separate Intel GLES rendering checks and release/configuration validation passed.
+
+## Calculator cancellation precision · 21 December 2026
+
+Normalize addition and subtraction residuals within the floating-point precision of the operands. Continuous entry of 0.1 + 0.2 − 0.3 now displays zero. Scientific notation for legitimate tiny values and existing left-to-right calculations remain available. All 180 ordinary regression tests, release build and configuration validation passed.
+
+## Charcoal custom theme · 21 December 2026
+
+Add a monochrome Charcoal preset with near-black frames, charcoal panels, silver text and gray border styling. The existing binary validates the complete preset in an isolated configuration. The theme editor discovers it on open.
+
 ## Utility glyph hover and bar menu dismissal · 21 December 2026
 
 Use the proportional Nerd Font face for utility glyph measurement and rendering so the wide Wi-Fi symbol fits with its hover brackets. Keep anchored bar menus visible during pointer movement and dismiss them on outside clicks. A temporary transparent input surface consumes a desktop dismissal click and releases immediately after the menu closes. Clicks on other bar modules retain their normal actions. All 180 ordinary tests passed. Live Intel capture shows the complete hovered Wi-Fi glyph, and the clock survived pointer departure and closed on a desktop click. The user reported the revised behavior looked good during interactive review.

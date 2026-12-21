@@ -57,6 +57,10 @@ fn pixels() {
         [a(11, 12), a(12, 12), a(23, 35), a(24, 35), a(23, 36)],
         [0, 255, 255, 0, 0]
     );
+    let text = [Paint::RightLabel(area, "0".into(), 16., white)];
+    let alpha = read(&mut renderer, &text);
+    assert!((0..48).all(|y| (0..24).all(|x| alpha(x, y) == 0)));
+    assert!((0..48).any(|y| (24..48).any(|x| alpha(x, y) > 0)));
     let mut asymmetric = Config::fixture();
     asymmetric.theme.radius_top_left = Some(0);
     asymmetric.theme.radius_bottom_left = Some(16);
