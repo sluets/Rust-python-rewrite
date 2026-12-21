@@ -86,6 +86,14 @@ The user wants to complete outstanding feature work before the extended daily-us
 
 The user chose to let the tray grow naturally into the available bar space. A clickable expand/collapse control can be considered later if real usage becomes crowded.
 
+## Standalone file manager and file picker · 21 December 2026
+
+The user approved a native three-pane file manager with live device mounting, file operations, application associations, archive actions and eventual file-preview and portal chooser support. It will remain a standalone process after resident shell consolidation. On 21 December the user changed the development order to prioritize a headless backend, independent file-integrity verification and hours-long stress tests on an empty drive at the home PC before GUI implementation. The drive identity and permitted test paths must be established before testing. See [design and development stages](file-manager/DESIGN.md), [risk assessment](file-manager/RISK-ASSESSMENT.md), [upstream source research](file-manager/UPSTREAM-RESEARCH.md) and [backend validation and endurance plan](file-manager/BACKEND-VALIDATION.md).
+
+Independent review refined this sequence to require the [backend operation contract](file-manager/BACKEND-CONTRACT.md), verifier sabotage, copy-only development, deterministic hard-kill/fault recovery, then same- and cross-filesystem moves before endurance testing. Durable journal recovery and child-process ownership are explicit requirements. Destructive virtual-disk scenarios are separate from the home-drive soak; Trash, archive and device actions have separate validation gates.
+
+A subsequent review narrows the first implementation milestone to [one regular-file copy to an absent name](file-manager/COPY-MILESTONE.md). The [declarative oracle fixtures](file-manager/fixtures/copy-v1.json) specify initial inventory, fault schedules, journal checkpoints, interrupted states and terminal verdicts. Qualification of the verifier and no-replace capability precedes that engine; replacement, directories, links, metadata and moves expand through separately approved gates.
+
 ## Deferred single-process shell · 18 December 2026
 
 The user chose to finish building the live shell with the current independent application modes and separately restartable bar and notification daemon. Once feature development is complete, revisit the original design of one resident shell process and event loop, sharing the Wayland connection, EGL/OpenGL resource domain, image textures and font caches. Open and close individual application surfaces through lightweight session-scoped IPC requests from Hyprland keybindings. Keep desktop service workers event-driven and preserve the standalone development and demo modes. Evaluate memory usage, launch latency, resource cleanup and the effect of a process failure before switching the production startup scripts.
