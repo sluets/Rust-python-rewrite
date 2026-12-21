@@ -2,3 +2,4 @@
 *.log
 *.rgba
 /.local-archive/
+/file-manager/.upstream/
