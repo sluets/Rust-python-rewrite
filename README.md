@@ -45,13 +45,21 @@ Settings reload live. Floating Hyprland windows receive their scaled preferred s
 
 ## Restarting the running shell
 
-The repository's `start-rust-shell.sh` starts the Rust bar and notification daemon from its own checkout, with no hard-coded repository path. The laptop Hyprland configuration invokes it at session startup. The same helper can be used on the home PC by adding this to the existing startup event:
+The repository's `start-rust-shell.sh` starts the Rust bar and notification daemon from its own checkout, with no hard-coded repository path. The laptop Hyprland configuration invokes it after a 1500 ms one-shot timer in the existing startup event, allowing the delayed monitor policy to settle before Wayland output discovery. The current-source laptop build and manual restart were confirmed on 21 December 2026. A fresh login with the delayed callback remains to be verified. The user reported that direct startup on the home PC works with this command:
 
 ```lua
 hl.exec_cmd(os.getenv("HOME") .. "/Rust-python-rewrite/start-rust-shell.sh")
 ```
 
-It launches only missing services in the current Hyprland session and keeps logs and cache files in target/. After rebuilding, use `./restart.sh` from the repository to restart both, or `./restart.sh bar` / `./restart.sh notifications` for one service. The helper targets only this repository's selected processes in the active Hyprland session, waits for them to exit and launches the replacement from the compositor. No rebuild is performed by the restart command. Logs remain in the repository's target directory.
+The laptop startup callback uses:
+
+```lua
+hl.timer(function()
+    hl.exec_cmd(os.getenv("HOME") .. "/Rust_rewrite/start-rust-shell.sh")
+end, { timeout = 1500, type = "oneshot" })
+```
+
+After updating the source or configuration from Git, stop the affected resident processes and rebuild before launching the updated checkout. The startup helper launches only missing services in the current Hyprland session and keeps logs and cache files in target/. After rebuilding, use `./restart.sh` from the repository to restart both, or `./restart.sh bar` / `./restart.sh notifications` for one service. The helper targets only this repository's selected processes in the active Hyprland session, waits for them to exit and launches the replacement from the compositor. No rebuild is performed by the restart command. Logs remain in the repository's target directory.
 
 ## Live media
 

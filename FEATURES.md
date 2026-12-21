@@ -1,5 +1,13 @@
 # Verification ledger
 
+## Intel laptop current-source build and restart · 21 December 2026
+
+The laptop source is at commit `532679e` (Rev 0.2-dev16), including per-application scaling and the latest music player changes. The user confirmed they tried launching the updated checkout before rebuilding. Both service logs recorded rejection of the new bar.toml `scale` field by the older binary. The user confirmed the current source was built and the shell was up and running. The subsequent bar log shows successful StatusNotifier watcher ownership and a rendered frame. The notification log shows ownership of `org.freedesktop.Notifications`. Both report Mesa Intel UHD Graphics (ICL GT1), OpenGL ES 3.2, Mesa 26.3.2-arch1.1. This is build and live startup evidence. The full regression suite, fresh-login startup with the delayed callback, and physical monitor hotplug were not reverified on this laptop during this checkpoint.
+
+## Intel laptop next-login startup failure · 21 December 2026
+
+The user reported that the Rust shell did not appear on boot. Both resident service logs contain a dev16 launch followed by a fatal Wayland registry error (`global wl_output (73) is unavailable`), then a successful subsequent launch. The compositor log confirms that eDP-1 was disabled during login with HDMI connected. The startup callback launched both services immediately, while the monitor policy applied after a 400 ms one-shot timer. The evidence indicates an output removal race during startup. With the user's permission, edited the laptop's local conf/startup.lua to invoke the repository script by its absolute path after a 1500 ms one-shot timer. Lua and shell syntax validation passed. An isolated Lua callback simulation of the edited file verified that all five original commands execute immediately and the timer invokes the desired script. The user reported that direct script startup at home works well. A fresh-login verification on the laptop remains open.
+
 ## Music notification artwork and matching metadata typography · 18 December 2026
 
 The user confirmed native song notifications appeared and requested embedded album artwork along with matching artist and title font, size and color in the notifications and media dropdown. Music notices now wait for the existing bounded artwork extraction to complete and send its local file URI using the standard image-path hint, with the existing themed icon as fallback. The native notification provider retains the originating application name and renders music metadata as two equally styled foreground lines. The live media panel also uses equal single-line artist/title styling.

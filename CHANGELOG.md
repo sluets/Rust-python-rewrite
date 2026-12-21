@@ -1,5 +1,13 @@
 # Changelog
 
+## Laptop current-source build and restart · 21 December 2026
+
+Rebuilt Rev 0.2-dev16 from commit `532679e` on the laptop after launching the updated checkout with the previous binary, which rejected the new scaling configuration. The user confirmed the shell was running. Both resident service logs confirm successful startup on Intel graphics. Fresh-login verification of the delayed startup remains pending.
+
+## Laptop login startup investigation · 21 December 2026
+
+Recorded the reported login failure and the matching Wayland output registry errors in both resident services. Updated the laptop's local startup.lua with a direct startup command after a 1500 ms one-shot timer. Lua and shell syntax checks and a simulated startup callback passed. Fresh-login verification remains pending on the laptop. The home PC's direct startup was reported working by the user.
+
 ## Music notification artwork and typography · 18 December 2026
 
 Send the available embedded cover through the desktop notification image-path hint after bounded artwork extraction. Give artist and title matching foreground text size and font on separate lines in music notifications and the media dropdown. All 191 combined checks passed, including artwork delivery and fallback, equal text styling and the previous notification behavior. Restarted the home shell and restored the resident player's playback.
