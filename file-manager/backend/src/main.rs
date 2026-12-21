@@ -15,6 +15,17 @@ const RSYNC_HASH: &str = "245d32392d01cab0f3e1fc358c600660a7e7001f304281eb372f96
 static EXIT_STATUS: AtomicI32 = AtomicI32::new(0);
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
+#[derive(Debug)]
+struct SourceChanged;
+
+impl std::fmt::Display for SourceChanged {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("source identity, metadata or content changed")
+    }
+}
+
+impl std::error::Error for SourceChanged {}
+
 fn fail<T>(message: impl Into<String>) -> Result<T> {
     Err(message.into().into())
 }
@@ -274,11 +285,15 @@ struct Record {
     staged_file: Option<Stamp>,
     worker: Option<Worker>,
     verdict: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reason: Option<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Worker {
     pid: u32,
     start: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    boot_id: Option<String>,
 }
 #[derive(Serialize, Deserialize)]
 struct Envelope {
@@ -291,10 +306,19 @@ struct Journal {
 }
 impl Journal {
     fn save(&mut self, state: &str, verdict: Option<&str>) -> Result<()> {
+        self.save_reason(state, verdict, None)
+    }
+    fn save_reason(
+        &mut self,
+        state: &str,
+        verdict: Option<&str>,
+        reason: Option<&str>,
+    ) -> Result<()> {
         let mut next = self.record.clone();
         next.sequence += 1;
         next.state = state.into();
         next.verdict = verdict.map(str::to_string);
+        next.reason = reason.map(str::to_string);
         let checksum = hash_bytes(&serde_json::to_vec(&next)?)?;
         let envelope = Envelope {
             record: next.clone(),
@@ -336,6 +360,14 @@ impl Journal {
         Ok(last.map(|record| Self { dir, record }))
     }
 }
+fn boot_id() -> Result<String> {
+    let id = fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
+    let id = id.trim();
+    if id.is_empty() {
+        return fail("missing kernel boot identity");
+    }
+    Ok(id.to_owned())
+}
 fn proc_start(pid: u32) -> Result<u64> {
     let value = fs::read_to_string(format!("/proc/{pid}/stat"))?;
     Ok(value
@@ -367,9 +399,9 @@ impl Context {
     fn open(journal_path: PathBuf, barrier: Option<String>) -> Result<Self> {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
-            .unwrap()
+            .ok_or("missing file manager source directory")?
             .parent()
-            .unwrap();
+            .ok_or("missing repository source directory")?;
         let journal_path = journal_path.canonicalize()?;
         if !journal_path.starts_with(repo.join("target/file-manager-tests")) {
             return fail("journal outside repository test area");
@@ -456,7 +488,7 @@ impl Context {
             || hash_file(&file)? != self.request.expected_sha256
             || stamp(&file)? != *expected
         {
-            return fail("source changed or disappeared");
+            return Err(Box::new(SourceChanged));
         }
         Ok(())
     }
@@ -482,6 +514,30 @@ fn result(verdict: &str, state: &str, detail: &str) {
         serde_json::json!({"verdict":verdict,"journal_state":state,"detail":detail})
     );
     EXIT_STATUS.store(if verdict == "Copied" { 0 } else { 1 }, Ordering::Relaxed);
+}
+
+fn recovery_required(journal: &mut Journal, reason: &str, detail: &str) -> Result<()> {
+    journal.save_reason("RecoveryRequired", Some("RecoveryRequired"), Some(reason))?;
+    result("RecoveryRequired", "RecoveryRequired", detail);
+    Ok(())
+}
+
+fn source_recovery_required(
+    ctx: &Context,
+    journal: &mut Journal,
+    error: &(dyn std::error::Error + 'static),
+) -> Result<()> {
+    let reason = match ctx.src.exists("f") {
+        Ok(false) => "SourceMissing",
+        Ok(true) if error.is::<SourceChanged>() => "SourceChanged",
+        Ok(true) => "SourceCheckFailed",
+        Err(_) => "SourceCheckFailed",
+    };
+    recovery_required(
+        journal,
+        reason,
+        &format!("source unavailable or changed: {error}"),
+    )
 }
 
 fn clean_stage(ctx: &Context, journal: &Journal) -> Result<()> {
@@ -544,15 +600,22 @@ fn finish_published(ctx: &Context, journal: &mut Journal) -> Result<()> {
         journal.save("Published", None)?;
         ctx.point("after_published_record_before_parent_sync")?;
         ctx.point("recovery_after_published_record_before_parent_sync")?;
-        file.sync_all()?;
-        stage.sync()?;
+        if let Err(error) = file
+            .sync_all()
+            .map_err(Into::into)
+            .and_then(|_| stage.sync())
+        {
+            return recovery_required(journal, "DestinationSync", &error.to_string());
+        }
     } else if !matches!(
         journal.record.state.as_str(),
         "CleanupIntent" | "DestinationDurable"
     ) {
         return fail("published stage missing before durable cleanup");
     }
-    ctx.dst.sync()?;
+    if let Err(error) = ctx.dst.sync() {
+        return recovery_required(journal, "DestinationSync", &error.to_string());
+    }
     ctx.point("after_parent_sync_before_durable_record")?;
     journal.save("DestinationDurable", None)?;
     ctx.point("after_durable_record_before_cleanup_intent")?;
@@ -607,6 +670,7 @@ fn spawn_worker(ctx: &Context, journal: &mut Journal, mode: u32, stage: &Dir) ->
         journal.record.worker = Some(Worker {
             pid: child.id(),
             start: proc_start(child.id())?,
+            boot_id: Some(boot_id()?),
         });
         journal.save("WorkerRegistered", None)?;
         ctx.point("after_registration_before_gate_release")?;
@@ -673,6 +737,7 @@ fn copy(ctx: &Context) -> Result<()> {
             staged_file: None,
             worker: None,
             verdict: None,
+            reason: None,
         },
     };
     ctx.point("before_durable_reserve_intent")?;
@@ -699,34 +764,27 @@ fn copy(ctx: &Context) -> Result<()> {
     let verified = ctx.staged_matches(&file, &journal.record.source)?;
     journal.record.staged_file = Some(verified);
     if let Err(error) = ctx.original(&journal.record.source) {
-        journal.save("RecoveryRequired", Some("RecoveryRequired"))?;
-        result(
-            "RecoveryRequired",
-            "RecoveryRequired",
-            &format!("source changed during transfer: {error}"),
-        );
-        return Ok(());
+        return source_recovery_required(ctx, &mut journal, error.as_ref());
     }
     journal.save("Verified", None)?;
     ctx.point("after_verification_record_before_sync")?;
     file.sync_all()?;
     stage.sync()?;
     ctx.dst.sync()?;
-    journal.save("StagingSynced", None)?;
+    journal.save_reason("StagingSynced", None, Some("PublishIntent"))?;
     if ctx.point("after_sync_and_publish_intent_before_rename")? {
         return finalize_failure(ctx, &mut journal, "CancelledBeforeCommit");
     }
     ctx.check_root()?;
     if let Err(error) = ctx.original(&journal.record.source) {
-        journal.save("RecoveryRequired", Some("RecoveryRequired"))?;
-        result(
-            "RecoveryRequired",
-            "RecoveryRequired",
-            &format!("source changed before publication: {error}"),
-        );
-        return Ok(());
+        return source_recovery_required(ctx, &mut journal, error.as_ref());
     }
-    if stamp(&file)? != *journal.record.staged_file.as_ref().unwrap()
+    let staged_identity = journal
+        .record
+        .staged_file
+        .as_ref()
+        .ok_or("missing verified staged identity")?;
+    if stamp(&file)? != *staged_identity
         || identity(&stage.regular("f")?)? != identity(&file)?
         || ctx.dst.sub(STAGE)?.id()? != stage.id()?
     {
@@ -758,13 +816,16 @@ fn recover(ctx: &Context) -> Result<()> {
     if journal.record.request_digest != ctx.request_digest {
         return fail("request changed since durable reservation");
     }
-    if let Some(worker) = &journal.record.worker
-        && group_alive(worker)
-    {
-        return fail(format!(
-            "worker group {} start {} still active; recovery stopped",
-            worker.pid, worker.start
-        ));
+    if let Some(worker) = &journal.record.worker {
+        if worker.boot_id.as_deref() != Some(boot_id()?.as_str()) {
+            return fail("worker boot identity unavailable or changed; recovery stopped");
+        }
+        if group_alive(worker) {
+            return fail(format!(
+                "worker group {} start {} still active; recovery stopped",
+                worker.pid, worker.start
+            ));
+        }
     }
     if journal.record.state == "Finalized" {
         result(
@@ -780,7 +841,11 @@ fn recover(ctx: &Context) -> Result<()> {
     }
     if ctx.dst.exists(STAGE)? && journal.record.stage.is_none() {
         if journal.record.state != "RecoveryRequired" {
-            journal.save("RecoveryRequired", Some("RecoveryRequired"))?;
+            return recovery_required(
+                &mut journal,
+                "UnprovenStageIdentity",
+                "unproven staging identity; retained for review",
+            );
         }
         result(
             "RecoveryRequired",
@@ -792,7 +857,8 @@ fn recover(ctx: &Context) -> Result<()> {
     let may_publish = matches!(
         journal.record.state.as_str(),
         "StagingSynced" | "Published" | "DestinationDurable" | "CleanupIntent"
-    );
+    ) || (journal.record.state == "RecoveryRequired"
+        && journal.record.reason.as_deref() == Some("DestinationSync"));
     if ctx.dst.exists("f")? && may_publish {
         return finish_published(ctx, &mut journal);
     }
@@ -801,6 +867,14 @@ fn recover(ctx: &Context) -> Result<()> {
         "Published" | "DestinationDurable" | "CleanupIntent"
     ) {
         return fail("journal says published but destination missing");
+    }
+    if journal.record.state == "RecoveryRequired" {
+        result(
+            "RecoveryRequired",
+            "RecoveryRequired",
+            "unresolved journal recovery reason; retained for review",
+        );
+        return Ok(());
     }
     ctx.original(&journal.record.source)?;
     if ctx.dst.exists("f")? {
