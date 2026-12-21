@@ -320,6 +320,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         power_feed,
         debug,
         menu_anchors: [None; 10],
+        dismiss: Default::default(),
         pointer_xy: (0., 0.),
         focus: None,
         keyboard_focus: None,
@@ -511,6 +512,9 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .as_ref()
                 .and_then(|audio| audio.default)
                 != snapshot.default;
+            let glyph_changed =
+                crate::audio::volume_glyph(app.model.snapshot().live_audio.as_ref())
+                    != crate::audio::volume_glyph(Some(&snapshot));
             let icon_changed = app
                 .model
                 .snapshot()
@@ -521,7 +525,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                         != icons.path(Some(&snapshot))
                 });
             app.model.update_audio(snapshot);
-            if icon_changed {
+            if glyph_changed || icon_changed {
                 for (&id, surface) in &mut app.surfaces {
                     surface.frames.dirty |= surface_kind(id) == SurfaceKind::Bar;
                 }

@@ -36,6 +36,19 @@ impl Snapshot {
             .find(|output| Some(output.index) == self.default)
     }
 }
+fn volume_level(snapshot: Option<&Snapshot>) -> usize {
+    match snapshot.and_then(Snapshot::selected) {
+        Some(output) if output.muted || output.volume == 0 => 0,
+        Some(output) if output.volume <= 33 => 1,
+        Some(output) if output.volume <= 66 => 2,
+        _ => 3,
+    }
+}
+
+pub fn volume_glyph(snapshot: Option<&Snapshot>) -> &'static str {
+    ["\u{f075f}", "\u{f026}", "\u{f027}", "\u{f028}"][volume_level(snapshot)]
+}
+
 /// Resolve the installed status images once, independently of render frames.
 pub struct VolumeIcons {
     paths: [Option<String>; 4],
@@ -55,12 +68,7 @@ impl VolumeIcons {
     }
 
     pub fn path(&self, snapshot: Option<&Snapshot>) -> Option<&str> {
-        let level = match snapshot.and_then(Snapshot::selected) {
-            Some(output) if output.muted || output.volume == 0 => 0,
-            Some(output) if output.volume <= 33 => 1,
-            Some(output) if output.volume <= 66 => 2,
-            _ => 3,
-        };
+        let level = volume_level(snapshot);
         self.paths[level].as_deref().or(self.paths[3].as_deref())
     }
 
@@ -254,19 +262,20 @@ fn volume_icon_follows_default_output_level_and_mute() {
             channels: vec![],
         }],
     };
-    for (volume, muted, expected) in [
-        (0, false, "muted"),
-        (1, false, "low"),
-        (33, false, "low"),
-        (34, false, "medium"),
-        (66, false, "medium"),
-        (67, false, "high"),
-        (150, false, "high"),
-        (100, true, "muted"),
+    for (volume, muted, expected, glyph) in [
+        (0, false, "muted", "\u{f075f}"),
+        (1, false, "low", "\u{f026}"),
+        (33, false, "low", "\u{f026}"),
+        (34, false, "medium", "\u{f027}"),
+        (66, false, "medium", "\u{f027}"),
+        (67, false, "high", "\u{f028}"),
+        (150, false, "high", "\u{f028}"),
+        (100, true, "muted", "\u{f075f}"),
     ] {
         snapshot.outputs[0].volume = volume;
         snapshot.outputs[0].muted = muted;
         assert_eq!(icons.path(Some(&snapshot)), Some(expected));
+        assert_eq!(volume_glyph(Some(&snapshot)), glyph);
     }
     assert_eq!(icons.path(None), Some("high"));
 }
