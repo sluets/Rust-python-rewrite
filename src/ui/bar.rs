@@ -1,9 +1,11 @@
 use super::*;
 use crate::hyprland::workspaces::Label;
 
-// Private-use utility glyphs. Shape and measure with
+// Private-use bar glyphs. Shape and measure with
 // the patched font explicitly, independent of the configured text font.
-const UTILITY_ICON_FONT: &str = "JetBrainsMono Nerd Font Propo";
+const BAR_ICON_FONT: &str = "JetBrainsMono Nerd Font Propo";
+const PLAY_GLYPH: &str = "\u{f040a}";
+const PAUSE_GLYPH: &str = "\u{f03e4}";
 
 fn utility_icon(module: Module) -> Option<&'static str> {
     match module {
@@ -88,15 +90,21 @@ impl View<'_> {
             [format!("II  {label}"), ">  Paused".into()]
         };
         let media_status = live && m.live_media.is_some() && !media_hidden;
-        let status_icon = if m.playing { "▶" } else { "Ⅱ" };
-        let status_size = media_size * 0.78;
+        let status_icon = if m.playing { PLAY_GLYPH } else { PAUSE_GLYPH };
+        let status_size = media_size * 1.15;
+        let status_gap = if media_status {
+            measure("  ", media_size, media_font, false).max(media_size * 0.5)
+        } else {
+            0.
+        };
         let status_width = if media_status {
-            measure("▶", status_size, media_font, false).max(measure(
-                "Ⅱ",
+            measure(PLAY_GLYPH, status_size, BAR_ICON_FONT, false).max(measure(
+                PAUSE_GLYPH,
                 status_size,
-                media_font,
+                BAR_ICON_FONT,
                 false,
-            )) + 4.
+            )) + status_gap
+                + 2.
         } else {
             0.
         };
@@ -240,7 +248,7 @@ impl View<'_> {
             let strong = emphasis && b.hover.bold.unwrap_or(false);
             let icon_font = live && utility_icon(module).is_some();
             let label_font = if icon_font {
-                UTILITY_ICON_FONT
+                BAR_ICON_FONT
             } else if module == Media {
                 media_font
             } else {
@@ -260,7 +268,12 @@ impl View<'_> {
                     "Timer 88:88"
                 })
                 .max(label_width(&text)),
-                Media => label_width(&media[0]).max(label_width(&media[1])) + status_width,
+                // Round the combined intrinsic width before subtracting the icon
+                // slot, so floating-point cancellation cannot elide a fitting title.
+                Media if media_status => {
+                    (label_width(&media[0]).max(label_width(&media[1])) + status_width).ceil()
+                }
+                Media => label_width(&media[0]).max(label_width(&media[1])),
                 _ => label_width(&text),
             };
             let sizing = match b.widths.get(&module).copied().unwrap_or(0) {
@@ -408,17 +421,24 @@ impl View<'_> {
                         let text_width = label_width(&shown).min((content - icon_space).max(0.));
                         let left = inner.0 + (inner.2 - text_width - icon_space).max(0.) * 0.5;
                         if icon_space > 0. {
+                            // Preserve the glyph's slot if a narrow fixed width
+                            // forces the optional space after the title to shrink.
+                            let gap =
+                                (icon_space - (status_width - status_gap)).clamp(0., status_gap);
                             s.paint.push(Paint::StyledLabel(
                                 Rect(
-                                    left + text_width + 2.,
-                                    inner.1,
-                                    (icon_space - 2.).max(0.),
+                                    left + text_width + gap,
+                                    // The visible Material glyph sits two logical pixels
+                                    // high at an 18 px media font. Scale the optical correction
+                                    // with the text size and leave the title offset independent.
+                                    inner.1 + media_size / 9.,
+                                    (icon_space - gap).max(0.),
                                     inner.3,
                                 ),
                                 status_icon.into(),
                                 status_size,
                                 color,
-                                media_font.into(),
+                                BAR_ICON_FONT.into(),
                                 false,
                             ));
                         }
@@ -445,7 +465,7 @@ impl View<'_> {
                         label_size * fit,
                         color,
                         if icon_font {
-                            UTILITY_ICON_FONT.into()
+                            BAR_ICON_FONT.into()
                         } else {
                             t.font.clone()
                         },
@@ -557,7 +577,7 @@ fn live_utility_icons_use_font_glyphs_and_keep_actions() {
     ];
     let measure = |text: &str, size, font: &str, _| {
         if glyphs.iter().any(|(glyph, _)| text == *glyph) {
-            assert_eq!(font, UTILITY_ICON_FONT);
+            assert_eq!(font, BAR_ICON_FONT);
         }
         text.chars().count() as f32 * size * 0.5
     };
@@ -565,7 +585,7 @@ fn live_utility_icons_use_font_glyphs_and_keep_actions() {
     for (glyph, action) in glyphs {
         assert!(scene.paint.iter().any(|paint| matches!(
             paint, Paint::StyledLabel(_, text, _, _, font, _)
-                if text == glyph && font == UTILITY_ICON_FONT
+                if text == glyph && font == BAR_ICON_FONT
         )));
         let bounds = scene.hits.iter().find(|(_, a)| *a == action).unwrap().0;
         assert_eq!(
@@ -628,7 +648,7 @@ fn live_utility_minimum_width_preserves_full_hover_growth() {
         );
         assert!(hover.paint.iter().any(|paint| matches!(
             paint, Paint::StyledLabel(_, text, 24., _, font, true)
-                if text == glyph && font == UTILITY_ICON_FONT
+                if text == glyph && font == BAR_ICON_FONT
         )));
         assert_eq!(
             hover

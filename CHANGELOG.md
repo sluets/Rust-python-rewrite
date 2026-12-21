@@ -1,5 +1,17 @@
 # Changelog
 
+## Media playback vertical alignment · 21 December 2026
+
+Apply an independent downward offset to the Material playback glyphs, equivalent to two logical pixels at the 18-pixel media font size. The title’s existing vertical offset, horizontal spacing and click geometry are preserved. All 182 ordinary tests passed and a live paused capture confirmed alignment within half a pixel.
+
+## Media playback icon refinement · 21 December 2026
+
+Use the selected Material play and rectangular pause glyphs at 115% of the media size. Separate the icon from the title by two measured media-font spaces, reducing the gap only when a narrow fixed module width requires it. Both states retain a common slot and stable hit geometry. All 182 ordinary tests, release build and config validation passed. The live bar restarted and displayed the new playing indicator and spacing.
+
+## MPRIS bar playback glyphs · 21 December 2026
+
+Replace the Unicode play triangle and Roman numeral pause marker with the matching Font Awesome play and pause glyphs, rendered through JetBrainsMono Nerd Font Propo. The glyphs use 90% of the media text size and share a reserved width to preserve title alignment and click geometry during playback transitions. All 182 ordinary tests passed, the release build and configuration validation passed, and the bar restarted successfully. No active player was available for live glyph review.
+
 ## Calculator expression and result layout · 21 December 2026
 
 Show the full entered calculation across the upper left of the calculator and align the live value or completed result to the right using measured text. Group earlier sums or differences where needed for the existing left-to-right evaluation order. Long results fit the available display width and ordinary keypad targets retain their positions. All 182 ordinary tests, four separate Intel GLES rendering checks and release/configuration validation passed.
