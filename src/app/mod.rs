@@ -1,5 +1,6 @@
 //! Shared native application state and surface identities.
 mod actions;
+mod dismiss;
 mod input;
 mod runtime;
 mod surface;
@@ -25,8 +26,8 @@ use std::{
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop,
     protocol::{
-        wl_callback, wl_compositor, wl_keyboard, wl_output, wl_pointer, wl_region, wl_registry,
-        wl_seat, wl_surface,
+        wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_output, wl_pointer, wl_region,
+        wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
     },
 };
 use wayland_protocols::{
@@ -151,6 +152,7 @@ fn geometry(b: &layer::ZwlrLayerSurfaceV1, c: &Bar) {
 #[derive(Default)]
 struct Globals {
     compositor: Option<wl_compositor::WlCompositor>,
+    shm: Option<wl_shm::WlShm>,
     wm: Option<xdg_wm_base::XdgWmBase>,
     shell: Option<layers::ZwlrLayerShellV1>,
     outputs: HashMap<Id, wl_output::WlOutput>,
@@ -186,6 +188,7 @@ struct App {
     power_feed: Option<crate::power::Feed>,
     desktop_launcher: Option<crate::desktop::Catalog>,
     menu_anchors: [Option<bar_menu::Anchor>; 10],
+    dismiss: dismiss::Layers,
     pointer_xy: (f32, f32),
     focus: Option<Id>,
     keyboard_focus: Option<Id>,

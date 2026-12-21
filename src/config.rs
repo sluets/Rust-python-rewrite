@@ -141,6 +141,8 @@ pub struct Bar {
     pub max_title_chars: u32,
     pub media_font: Option<String>,
     pub media_font_size: Option<u32>,
+    #[serde(default = "default_utility_glyphs")]
+    pub utility_glyphs: bool,
     pub tray: Option<TrayStyle>,
     #[serde(default)]
     pub brackets: Brackets,
@@ -185,6 +187,9 @@ pub struct BarHover {
     pub border: Option<Color>,
     #[serde(default, deserialize_with = "optional_color")]
     pub pressed: Option<Color>,
+}
+fn default_utility_glyphs() -> bool {
+    true
 }
 fn default_left_click_menus() -> bool {
     true

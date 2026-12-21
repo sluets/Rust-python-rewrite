@@ -1040,6 +1040,7 @@ fn volume_status_image_matches_dedicated_tray_alignment() {
         tray::{Item, Snapshot as TraySnapshot},
     };
     let mut config = Config::fixture();
+    config.bar.utility_glyphs = false;
     config.theme.size = 20;
     config.bar.modules = vec![Module::Network, Module::Bluetooth, Module::Volume];
     config.bar.tray = Some(toml::from_str("icon_size = 20\nicon_color = 'monochrome'").unwrap());
@@ -1064,6 +1065,31 @@ fn volume_status_image_matches_dedicated_tray_alignment() {
         },
         &config.bar.modules,
     );
+    config.bar.utility_glyphs = true;
+    let scene = View {
+        config: &config,
+        model: model.snapshot(),
+        hover: None,
+        pressed: None,
+    }
+    .live_bar(400., 38., None, measure);
+    for (glyph, action) in [
+        ("\u{f1eb}", Action::TrayDedicated(11)),
+        ("\u{f00af}", Action::TrayDedicated(12)),
+        ("\u{f028}", Action::Volume),
+    ] {
+        assert!(scene.paint.iter().any(|paint| matches!(paint,
+            Paint::StyledLabel(_, text, _, _, font, _) if text == glyph && font == "JetBrainsMono Nerd Font Propo"
+        )));
+        assert!(scene.hits.iter().any(|(_, hit)| *hit == action));
+    }
+    assert!(
+        !scene
+            .paint
+            .iter()
+            .any(|paint| matches!(paint, Paint::TraySource(..) | Paint::TintedImage(..)))
+    );
+    config.bar.utility_glyphs = false;
     for offset in [-2, 2] {
         config.bar.text_y_offset = offset;
         let scene = View {

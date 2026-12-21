@@ -10,6 +10,23 @@ macro_rules! handler{
  }}
 delegate_noop!(App: ignore wl_compositor::WlCompositor);
 delegate_noop!(App: ignore wl_region::WlRegion);
+delegate_noop!(App: ignore wl_shm::WlShm);
+delegate_noop!(App: ignore wl_shm_pool::WlShmPool);
+delegate_noop!(App: ignore wl_buffer::WlBuffer);
+handler!(
+    wl_surface,
+    WlSurface,
+    dismiss::Output,
+    |_a, _o, _e, _id, _q| {}
+);
+handler!(
+    layer,
+    ZwlrLayerSurfaceV1,
+    dismiss::Output,
+    |a, o, e, id, q| {
+        a.dismiss_event(*id, o, e, q);
+    }
+);
 delegate_noop!(App: ignore layers::ZwlrLayerShellV1);
 delegate_noop!(App: ignore fraction_manager::WpFractionalScaleManagerV1);
 delegate_noop!(App: ignore wp_viewporter::WpViewporter);
@@ -27,6 +44,7 @@ handler!(wl_registry, WlRegistry, (), |a, r, e, _id, q| {
             "wl_compositor" if version >= 4 => {
                 g.compositor = Some(r.bind(name, version.min(6), q, ()))
             }
+            "wl_shm" => g.shm = Some(r.bind(name, 1, q, ())),
             "wl_output" => {
                 g.outputs
                     .insert(name, r.bind(name, version.min(4), q, name));
@@ -57,6 +75,7 @@ handler!(wl_registry, WlRegistry, (), |a, r, e, _id, q| {
                     seat.release()
                 }
                 a.leave();
+                a.dismiss.focused = None;
                 a.set_keyboard_focus(None);
                 a.keyboard = Default::default();
                 return;
@@ -65,6 +84,7 @@ handler!(wl_registry, WlRegistry, (), |a, r, e, _id, q| {
                 a.notification_suspended = false;
                 g.output_names.remove(&name);
                 a.surfaces.remove(&name);
+                a.dismiss.remove(name);
                 g.closed.remove(&name);
                 a.hidden_bars.remove(&name);
                 if a.focus == Some(name) {
@@ -294,6 +314,7 @@ handler!(wl_seat, WlSeat, (), |a, seat, e, _id, q| {
             }
         } else {
             a.leave();
+            a.dismiss.focused = None;
             if let Some(c) = a.globals.cursor.take() {
                 c.destroy()
             }
@@ -364,6 +385,19 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
     if a.globals.pointer.as_ref() != Some(pointer) {
         return;
     }
+    // The desktop click surface only exists while an anchored menu is open.
+    if let wl_pointer::Event::Button {
+        button,
+        state: WEnum::Value(wl_pointer::ButtonState::Pressed),
+        ..
+    } = &e
+    {
+        if a.dismiss.focused.is_some() {
+            a.dismiss_bar_menus(None);
+            return;
+        }
+        a.dismiss_for_press(*button);
+    }
     match e {
         wl_pointer::Event::Enter {
             serial,
@@ -371,6 +405,17 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
             surface_x,
             surface_y,
         } => {
+            if let Some(output) = surface.data::<dismiss::Output>()
+                && a.dismiss.matches(output.0, &surface)
+            {
+                a.leave();
+                a.dismiss.focused = Some(output.0);
+                if let Some(c) = &a.globals.cursor {
+                    c.set_shape(serial, cursor::Shape::Default);
+                }
+                return;
+            }
+            a.dismiss.focused = None;
             let id = surface
                 .data::<Id>()
                 .copied()
@@ -396,6 +441,12 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
             ..
         } => a.scroll_view(value),
         wl_pointer::Event::Leave { surface, .. } => {
+            if let Some(output) = surface.data::<dismiss::Output>()
+                && a.dismiss.focused == Some(output.0)
+                && a.dismiss.matches(output.0, &surface)
+            {
+                a.dismiss.focused = None;
+            }
             if a.focus
                 .and_then(|id| a.surfaces.get(&id))
                 .is_some_and(|s| s.wl == surface)

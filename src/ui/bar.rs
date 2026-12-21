@@ -1,15 +1,15 @@
 use super::*;
 use crate::hyprland::workspaces::Label;
 
-// The same private-use glyphs used in the Python bar. Shape and measure with
+// Private-use utility glyphs. Shape and measure with
 // the patched font explicitly, independent of the configured text font.
-const UTILITY_ICON_FONT: &str = "JetBrainsMono Nerd Font";
+const UTILITY_ICON_FONT: &str = "JetBrainsMono Nerd Font Propo";
 
 fn utility_icon(module: Module) -> Option<&'static str> {
     match module {
-        Module::Network => Some("\u{f060a}"),
+        Module::Network => Some("\u{f1eb}"),
         Module::Bluetooth => Some("\u{f00af}"),
-        Module::Volume => Some("\u{f057e}"),
+        Module::Volume => Some(crate::audio::volume_glyph(None)),
         _ => None,
     }
 }
@@ -101,7 +101,7 @@ impl View<'_> {
             0.
         };
         let live_tray = if live { m.live_tray.as_ref() } else { None };
-        let volume_icon = if live {
+        let volume_icon = if live && !b.utility_glyphs {
             m.volume_icons
                 .as_ref()
                 .and_then(|icons| icons.path(m.live_audio.as_ref()))
@@ -122,7 +122,11 @@ impl View<'_> {
         for &module in &b.modules {
             let mut item = |text: String, action, active| {
                 let text = if live {
-                    utility_icon(module).map_or(text, str::to_owned)
+                    if module == Volume {
+                        crate::audio::volume_glyph(m.live_audio.as_ref()).to_owned()
+                    } else {
+                        utility_icon(module).map_or(text, str::to_owned)
+                    }
                 } else {
                     text
                 };
@@ -247,7 +251,9 @@ impl View<'_> {
                 Space => 0.,
                 Tray => tile + step * count.saturating_sub(1) as f32,
                 Volume if volume_icon.is_some() => label_size.min(h - 8.),
-                _ if matches!(action, Some(Action::TrayDedicated(_))) => label_size.min(h - 8.),
+                _ if !b.utility_glyphs && matches!(action, Some(Action::TrayDedicated(_))) => {
+                    label_size.min(h - 8.)
+                }
                 Timer => label_width(if m.timer.duration >= 3600 {
                     "Timer 88:88:88"
                 } else {
@@ -335,7 +341,9 @@ impl View<'_> {
                         .filter(|item| item.id == id),
                     _ => None,
                 };
-                if dedicated.is_some() || module == Volume && volume_icon.is_some() {
+                if !b.utility_glyphs
+                    && (dedicated.is_some() || module == Volume && volume_icon.is_some())
+                {
                     let d = (content * fit).min(inner.3).max(0.);
                     let bounds = Rect(
                         inner.0 + (inner.2 - d) / 2.,
@@ -532,7 +540,7 @@ fn live_workspaces_draw_active_labels_with_distinct_hit_targets() {
 }
 
 #[test]
-fn live_utility_icons_use_python_glyphs_and_keep_actions() {
+fn live_utility_icons_use_font_glyphs_and_keep_actions() {
     let mut config = Config::fixture();
     config.bar.modules = vec![Module::Network, Module::Bluetooth, Module::Volume];
     let model = crate::mock::MockProvider::default();
@@ -543,9 +551,9 @@ fn live_utility_icons_use_python_glyphs_and_keep_actions() {
         pressed: None,
     };
     let glyphs = [
-        ("\u{f060a}", Action::Network),
+        ("\u{f1eb}", Action::Network),
         ("\u{f00af}", Action::Bluetooth),
-        ("\u{f057e}", Action::Volume),
+        ("\u{f028}", Action::Volume),
     ];
     let measure = |text: &str, size, font: &str, _| {
         if glyphs.iter().any(|(glyph, _)| text == *glyph) {

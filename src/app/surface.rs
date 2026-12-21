@@ -444,6 +444,7 @@ impl App {
                 self.create(id, q)
             }
         }
+        self.sync_dismiss_layers(q);
         let lab_scale = self.surface_scale(&self.config, 0);
         let mut moved = [false; 10];
         let mut failures = Vec::new();

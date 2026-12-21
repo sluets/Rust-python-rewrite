@@ -19,6 +19,8 @@ max_title_chars = 0
 # Live media text font/size; omit these to inherit the theme.
 media_font = "Noto Sans Mono"
 media_font_size = 18
+# Crisp font glyphs for WiFi, Bluetooth and volume; false restores service artwork.
+utility_glyphs = true
 
 [tray]
 # Icon colors: "original", "monochrome" (theme foreground), or "accent".

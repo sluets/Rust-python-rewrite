@@ -1,5 +1,13 @@
 # Changelog
 
+## Utility glyph hover and bar menu dismissal · 21 December 2026
+
+Use the proportional Nerd Font face for utility glyph measurement and rendering so the wide Wi-Fi symbol fits with its hover brackets. Keep anchored bar menus visible during pointer movement and dismiss them on outside clicks. A temporary transparent input surface consumes a desktop dismissal click and releases immediately after the menu closes. Clicks on other bar modules retain their normal actions. All 180 ordinary tests passed. Live Intel capture shows the complete hovered Wi-Fi glyph, and the clock survived pointer departure and closed on a desktop click. The user reported the revised behavior looked good during interactive review.
+
+## Font glyphs for dedicated bar controls · 21 December 2026
+
+Use Font Awesome Wi-Fi and volume glyphs with the Material Bluetooth glyph in the live bar, rendered through the JetBrainsMono Nerd Font text path. Preserve native menu actions and tooltips, with muted, low, medium and high volume glyphs following the cached output state. The Wi-Fi and Bluetooth glyphs are fixed symbols. Set utility_glyphs = false in bar.toml to restore native service artwork. General tray items retain their images. All 179 ordinary tests passed outside the restricted sandbox, the release build and configuration validation passed, and a live Intel compositor capture shows the new glyphs. Both resident services restarted successfully.
+
 ## Laptop current-source build and restart · 21 December 2026
 
 Rebuilt Rev 0.2-dev16 from commit `532679e` on the laptop after launching the updated checkout with the previous binary, which rejected the new scaling configuration. The user confirmed the shell was running. Both resident service logs confirm successful startup on Intel graphics. Fresh-login verification of the delayed startup remains pending.
