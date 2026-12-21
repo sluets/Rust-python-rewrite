@@ -1,19 +1,19 @@
 # Self-contained Shell Lab theme. The name records the source only.
-theme = "kanagawa"
+theme = "nightfox"
 
 [colors]
-bg0 = "#1f1f28"
-bg1 = "#16161d"
-bg2 = "#223249"
-fg0 = "#dcd7ba"
-yellow = "#c0a36e"
-blue = "#7e9cd8"
-aqua = "#6a9589"
-red = "#c34043"
-green = "#76946a"
-orange = "#ffa066"
-purple = "#957fb8"
-gray = "#727169"
+bg0 = "#192330"
+bg1 = "#212e3f"
+bg2 = "#29394f"
+fg0 = "#cdcecf"
+yellow = "#dbc074"
+blue = "#719cd6"
+aqua = "#63cdcf"
+red = "#c94f6d"
+green = "#81b29a"
+orange = "#f4a261"
+purple = "#9d79d6"
+gray = "#71839b"
 
 [style]
 # Shared frame opacity. Remove to use alpha from the background color.
@@ -21,7 +21,7 @@ background_opacity = 0.95
 background = "$bg0"
 panel = "$bg1"
 foreground = "$fg0"
-accent = "$orange"
+accent = "$purple"
 secondary = "$blue"
 font = "JetBrains Mono"
 size = 20
@@ -37,6 +37,6 @@ animation_ms = 180
 # All outer frames. 0 runs left to right, 90 top to bottom.
 [border_gradient]
 enabled = true
-start = "$orange"
+start = "$purple"
 end = "$blue"
 angle = 0

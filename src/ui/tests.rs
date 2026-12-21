@@ -1365,41 +1365,80 @@ fn live_media_font_is_used_for_measurement_ellipsis_and_paint() {
     config.bar.media_font_size = Some(18);
     config.bar.widths.insert(Module::Media, 100);
     let mut model = MockProvider::default();
-    model.update_media(
-        crate::media::Reading {
-            owner: ":1.42".into(),
-            artist: "Artist".into(),
-            title: "A much longer title".into(),
-            playing: true,
-            ..Default::default()
-        },
-        0,
-        false,
-    );
-    let view = View {
-        config: &config,
-        model: model.snapshot(),
-        hover: None,
-        pressed: None,
+    let mut reading = crate::media::Reading {
+        owner: ":1.42".into(),
+        artist: "Artist".into(),
+        title: "A much longer title".into(),
+        playing: true,
+        ..Default::default()
     };
     let measure = |text: &str, size: f32, font: &str, _: bool| {
+        if matches!(text, "\u{f040a}" | "\u{f03e4}") {
+            assert_eq!(font, "JetBrainsMono Nerd Font Propo");
+            assert_eq!(size, 18. * 1.15);
+            // Give the two icons different widths to verify their shared slot.
+            return size * if text == "\u{f040a}" { 0.7 } else { 0.6 };
+        }
         if text != "[" && text != "]" {
             assert_eq!(font, "Noto Sans Mono");
-            let expected = if matches!(text, "▶" | "Ⅱ") {
-                18. * 0.78
-            } else {
-                18.
-            };
-            assert_eq!(size, expected);
+            assert_eq!(size, 18.);
         }
         text.chars().count() as f32 * size * 0.6
     };
-    let scene = view.live_bar(400., 38., Some(&[]), measure);
-    assert!(scene.paint.iter().any(|p| matches!(
-        p, Paint::StyledLabel(_, text, 18., _, font, false)
-            if text.ends_with('…') && font == "Noto Sans Mono"
-    )));
-    assert_eq!(scene.hits[0].1, Action::Media);
+    let mut first = None;
+    for (playing, glyph) in [(true, "\u{f040a}"), (false, "\u{f03e4}")] {
+        reading.playing = playing;
+        model.update_media(reading.clone(), 0, false);
+        let scene = View {
+            config: &config,
+            model: model.snapshot(),
+            hover: None,
+            pressed: None,
+        }
+        .live_bar(400., 38., Some(&[]), measure);
+        let title_bounds = scene
+            .paint
+            .iter()
+            .find_map(|p| match p {
+                Paint::StyledLabel(bounds, text, 18., _, font, false)
+                    if text.ends_with('…') && font == "Noto Sans Mono" =>
+                {
+                    Some(*bounds)
+                }
+                _ => None,
+            })
+            .unwrap();
+        let bounds = scene
+            .paint
+            .iter()
+            .find_map(|p| match p {
+                Paint::StyledLabel(bounds, text, size, _, font, false)
+                    if text == glyph
+                        && font == "JetBrainsMono Nerd Font Propo"
+                        && *size == 18. * 1.15 =>
+                {
+                    Some(*bounds)
+                }
+                _ => None,
+            })
+            .unwrap();
+        assert!(
+            (bounds.0
+                - title_bounds.0
+                - title_bounds.2
+                - measure("  ", 18., "Noto Sans Mono", false))
+            .abs()
+                < 0.01
+        );
+        assert!((bounds.1 - title_bounds.1 - 2.).abs() < 0.01);
+        assert_eq!(scene.hits[0].1, Action::Media);
+        if let Some((previous_bounds, previous_hit)) = first {
+            assert_eq!(bounds, previous_bounds);
+            assert_eq!(scene.hits[0], previous_hit);
+        } else {
+            first = Some((bounds, scene.hits[0]));
+        }
+    }
 }
 
 #[test]
