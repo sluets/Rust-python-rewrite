@@ -2,6 +2,8 @@
 
 The four original Shell Lab palettes retain their named colors. The remaining presets adapt Tinted Theming Base16 schemes. Shell Lab assigns the UI roles and border endpoints. The source files and author credits are linked below. See TINTED-LICENSE.txt.
 
+The custom `charcoal` preset is an original monochrome palette with dark charcoal panels and silver text, available in `config/themes/charcoal.toml`.
+
 | Preset | Source | Author | Border |
 |---|---|---|---|
 | ayu-dark | [Ayu Dark](https://github.com/tinted-theming/schemes/blob/6f92e2d42f1ecff784a7a7b2e1dc9da00a97b8b6/base16/ayu-dark.yaml) | Tinted Theming (https://github.com/tinted-theming), Ayu Theme (https://github.com/ayu-theme) | orange → blue |
