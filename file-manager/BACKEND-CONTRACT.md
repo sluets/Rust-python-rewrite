@@ -8,7 +8,7 @@ Copy one ordinary, user-owned regular file to one absent name on a local, capabi
 
 Initial regular-file fixtures have link count one, mode `0644` or `0600`, no required extended metadata, and known source ownership and destination group. Set and verify the destination's ordinary mode and supported modification time. Reject source privilege bits in this first milestone and explicitly verify that the staged and published files have none. The later metadata milestone must cover deliberate stripping of special mode bits and their ACL interactions. The initial transfer argument set is to be verified in the implementation tests; it must omit preservation of privileged modes and include an explicit mode-normalization step. The initial engine does not adopt a broad rsync option bundle as its behavior contract.
 
-See [first-milestone oracle](COPY-MILESTONE.md) and its [structured fixture data](fixtures/copy-v1.json). The earlier C01–C10 and M01–M07 rows are future feature specifications, with barrier-specific refinement below. No implementation or successful harness run is implied by the specification.
+See [first-milestone oracle](COPY-MILESTONE.md), its [structured fixture data](fixtures/copy-v1.json) and [home-PC runbook](HOME-TEST-RUNBOOK.md). The earlier C01–C10 and M01–M07 rows are future feature specifications, with barrier-specific refinement below. The local copy-v1 implementation has passed preliminary laptop tests; this does not qualify the later contracts.
 
 ## Filesystem and metadata policy
 
