@@ -33,6 +33,15 @@ SPEC = json.loads((REPO / "file-manager/fixtures/copy-v1.json").read_text())
 SPEC_CASES = {case["id"]: case for case in SPEC["cases"]}
 
 
+def validate_spec():
+    if len(SPEC_CASES) != len(SPEC["cases"]):
+        raise RuntimeError("duplicate oracle case ID")
+    for name, entry in SPEC["contents"].items():
+        data = entry["utf8"].encode()
+        if len(data) != entry["size"] or digest_bytes(data) != entry["sha256"]:
+            raise RuntimeError(f"oracle content digest or size mismatch: {name}")
+
+
 def quick_options(case):
     """Translate the declarative case's fault controls into the test adapter."""
     name = case["id"]
@@ -201,6 +210,35 @@ def read_journal(journal):
     return last
 
 
+def boot_id():
+    return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+
+
+def journal_label(record, truncated_tail=False):
+    if record is None:
+        return "none"
+    state = record["state"]
+    if state == "Finalized" and record.get("reason") is not None:
+        raise RuntimeError("finalized journal carries an unexpected recovery reason")
+    if state == "RecoveryRequired" and record.get("verdict") != "RecoveryRequired":
+        raise RuntimeError("recovery-required journal has incorrect verdict")
+    if state not in ("Finalized", "RecoveryRequired") and record.get("verdict") is not None:
+        raise RuntimeError("nonterminal journal carries a terminal verdict")
+    discriminator = record.get("verdict") if state == "Finalized" else record.get("reason")
+    label = state + (":" + discriminator if discriminator else "")
+    return label + ("+truncated_tail" if truncated_tail else "")
+
+
+def check_journal_label(journal, record, expected):
+    truncated = expected.endswith("+truncated_tail")
+    if truncated and (journal / "pending-injected-truncated-tail").read_bytes() != b'{"record":':
+        raise RuntimeError("incomplete journal tail was not injected")
+    actual = journal_label(record, truncated)
+    if actual != expected:
+        raise RuntimeError(f"journal expected {expected}, got {actual}")
+    return actual
+
+
 def proc_info(pid):
     try:
         fields = Path(f"/proc/{pid}/stat").read_text().rsplit(") ", 1)[1].split()
@@ -235,6 +273,11 @@ def stop_owned_children(journal, log):
         # not derive authority to signal any unrelated process from corrupt data.
         record = None
     worker = record.get("worker") if record else None
+    if worker and worker.get("boot_id") != boot_id():
+        # Old journal PIDs cannot establish ownership on this boot. Only our
+        # actual adopted children may be signaled in that situation.
+        emit(log, "worker_boot_identity_untrusted", worker=worker)
+        worker = None
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
         reap_adopted()
@@ -340,7 +383,7 @@ def supervisor_death(engine, journal, log, unverifiable=False):
         raise RuntimeError("nested supervisor death left working processes")
     emit(log, "supervisor_death_reaped", coordinator=ready["coordinator"], worker=ready["worker"])
     if not unverifiable:
-        return invoke(engine, journal, log, operation="recover")
+        return {"verdict": "Interrupted", "worker_count": 0, "observed_identities": {}}
 
     # A deliberately mismatched worker identity must block recovery. Use only
     # an isolated child created for this test, never an arbitrary host PID.
@@ -349,7 +392,7 @@ def supervisor_death(engine, journal, log, unverifiable=False):
         identity_data = proc_info(blocker.pid)
         record = read_journal(journal)
         record.update(sequence=record["sequence"] + 1,
-                      worker={"pid": blocker.pid, "start": identity_data["start"] + 1})
+                      worker={"pid": blocker.pid, "start": identity_data["start"] + 1, "boot_id": boot_id()})
         encoded = json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode()
         envelope = {"record": record, "sha256": hashlib.sha256(encoded).hexdigest()}
         file = journal / f"record-{record['sequence']:08d}.json"
@@ -362,6 +405,23 @@ def supervisor_death(engine, journal, log, unverifiable=False):
         if response.get("verdict") != "RecoveryRequired" or output.returncode == 0 or blocker.poll() is not None:
             raise RuntimeError("unverifiable worker did not block recovery or was signaled")
         emit(log, "unverifiable_worker_refused", response=response, blocker=blocker.pid)
+        # The PID belongs to our disposable blocker, but a previous boot's
+        # identity must never authorize signaling or recovery on this boot.
+        record["sequence"] += 1
+        record["worker"]["boot_id"] = "00000000-0000-0000-0000-000000000000"
+        record["worker"]["start"] = identity_data["start"]
+        encoded = json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode()
+        envelope = {"record": record, "sha256": hashlib.sha256(encoded).hexdigest()}
+        file = journal / f"record-{record['sequence']:08d}.json"
+        with file.open("x") as handle:
+            json.dump(envelope, handle, separators=(",", ":"))
+            handle.flush()
+            os.fsync(handle.fileno())
+        output = subprocess.run([str(engine), "recover", str(journal)], capture_output=True, timeout=15)
+        response = json.loads(output.stdout)
+        if response.get("verdict") != "RecoveryRequired" or "boot identity" not in response.get("detail", "") or output.returncode == 0 or blocker.poll() is not None:
+            raise RuntimeError("foreign boot worker identity did not block recovery safely")
+        emit(log, "foreign_boot_worker_refused", response=response, blocker=blocker.pid)
         response.update(exit_code=output.returncode, worker_count=0)
         return response
     finally:
@@ -387,6 +447,7 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
         output = b""
         fired = False
         partial = None
+        observed_identities = {}
         try:
             if barrier:
                 with selectors.DefaultSelector() as selector:
@@ -399,6 +460,12 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
                     raise RuntimeError(f"expected barrier {barrier}, received {observed}")
                 emit(log, "fault_fired", barrier=barrier, action=barrier_action, pid=process.pid)
                 fired = True
+                fixture = Path(json.loads((journal / "request.json").read_text())["fixture"])
+                for alias, relative in (("stage_dir", "dst/.fm-staging-copy-v1"),
+                                        ("stage_file", "dst/.fm-staging-copy-v1/f")):
+                    path = fixture / relative
+                    if path.exists() and not path.is_symlink():
+                        observed_identities[alias] = list(identity(path))
                 if barrier_action in ("kill", "journal-tail", "journal-corrupt", "journal-false-published"):
                     if barrier_action == "journal-tail":
                         with (journal / "pending-injected-truncated-tail").open("xb") as incomplete:
@@ -415,6 +482,7 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
                     elif barrier_action == "journal-false-published":
                         record = read_journal(journal)
                         record.update(sequence=record["sequence"] + 1, state="Published")
+                        record.pop("reason", None)
                         encoded = json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode()
                         envelope = {"record": record, "sha256": hashlib.sha256(encoded).hexdigest()}
                         path = journal / f"record-{record['sequence']:08d}.json"
@@ -432,6 +500,7 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
                 elif barrier_action == "conflict":
                     request = json.loads((journal / "request.json").read_text())
                     write_fixture_file(Path(request["fixture"]) / "dst/f", b"third\n")
+                    observed_identities["third_file"] = list(identity(Path(request["fixture"]) / "dst/f"))
                     process.stdin.write(b"continue\n")
                     process.stdin.flush()
                 elif barrier_action == "compete":
@@ -512,12 +581,14 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
     if (barrier and barrier_action in ("kill", "journal-tail", "journal-corrupt", "journal-false-published")) or fault in ("worker-wait", "partial-wait"):
         if not fired or process.returncode != -signal.SIGKILL or results:
             raise RuntimeError("kill fault did not produce the required interrupted outcome")
-        return {"verdict": "Interrupted", "worker_count": worker_count, "partial": partial}
+        return {"verdict": "Interrupted", "worker_count": worker_count, "partial": partial,
+                "observed_identities": observed_identities}
     if len(results) != 1:
         raise RuntimeError(f"expected exactly one terminal result, got {results}")
     result = results[0]
     result["worker_count"] = worker_count
     result["exit_code"] = process.returncode
+    result["observed_identities"] = observed_identities
     return result
 
 
@@ -541,6 +612,61 @@ def case_payload(recipe):
     raise RuntimeError("unknown fixture generator")
 
 
+def oracle_inventory(inventory_name, initial_name, pre, payload, record=None, observed=None, partial=None):
+    """Materialize the declarative inventory without consulting actual file contents."""
+    initial_entries = SPEC["common_inventory"] | SPEC["inventories"][initial_name]
+    aliases = {entry["identity"]: pre[path]["identity"] for path, entry in initial_entries.items()
+               if path in pre and "identity" in pre[path]}
+    if record:
+        for alias, obj in (("stage_dir", record.get("stage")), ("stage_file", (record.get("staged_file") or {}).get("id"))):
+            if obj:
+                aliases[alias] = [obj["dev"], obj["ino"]]
+    for alias, value in (observed or {}).items():
+        if alias in aliases and aliases[alias] != value:
+            raise RuntimeError(f"independently observed {alias} differs from recorded identity")
+        aliases[alias] = value
+    if partial:
+        aliases["worker_temp"] = partial["identity"]
+    inventory = {}
+    for relative, entry in (SPEC["common_inventory"] | SPEC["inventories"][inventory_name]).items():
+        path = relative.replace("{stage}", "dst/.fm-staging-copy-v1")
+        if "{worker_temp}" in path:
+            if not partial:
+                raise RuntimeError("partial-worker inventory has no observed temporary name")
+            path = path.replace("{worker_temp}", partial["name"])
+        object_id = aliases.get(entry["identity"])
+        if entry["type"] == "directory":
+            inventory[path] = directory(object_id)
+            continue
+        if entry["type"] != "regular":
+            raise RuntimeError(f"unsupported copy-v1 oracle type: {entry['type']}")
+        data = payload if entry["content"] == "new" else SPEC["contents"][entry["content"]]["utf8"].encode()
+        mode = int(entry.get("mode", SPEC["fixture_rules"]["file_mode"]), 8)
+        group = pre[f"{path.split('/')[0]}/guard"]["gid"]
+        item = regular(data, mode, identity=object_id, gid=group)
+        item["links"] = entry.get("link_count", 1)
+        if entry["identity"] == "worker_temp":
+            item.pop("mtime_ns")
+        inventory[path] = item
+    return inventory
+
+
+def verify_checkpoint(case, journal, spec, state_name, pre, payload, result, log, observed):
+    state = SPEC["states"][state_name]
+    record = read_journal(journal)
+    actual_state = check_journal_label(journal, record, state["journal"])
+    inventory = oracle_inventory(state["inventory"], spec["initial"], pre, payload, record,
+                                 observed, result.get("partial"))
+    # A process killed after persisting Finalized:Copied has interrupted result
+    # delivery, even though the durable operation verdict is already Copied.
+    expected_result = "Interrupted" if result.get("verdict") == "Interrupted" and state["verdict"] == "Copied" else state["verdict"]
+    errors = verify(case, inventory, expected_result, result, manifest_digest(inventory))
+    emit(log, "checkpoint_verification", case=spec["id"], expected=state_name,
+         journal_state=actual_state, mismatches=errors)
+    if errors:
+        raise RuntimeError(f"{spec['id']}: checkpoint differs: {errors}")
+
+
 def run_case(run_data, journals, name, payload, rsync, external, log, barrier=None, expected="Copied", occupied=None, mode=0o644, barrier_action="kill", fault=None, recovery_barrier=None, hardlinked=False, no_replace_supported=True, recipe=None):
     case = run_data / f"case-{name}"
     journal = journals / name
@@ -554,26 +680,19 @@ def run_case(run_data, journals, name, payload, rsync, external, log, barrier=No
                "source_dir": mounted_identity(case / "src"), "dest_dir": mounted_identity(case / "dst"),
                "rsync": str(rsync), "expected_sha256": digest_bytes(payload), "expected_size": len(payload),
                "allow_external": external, "no_replace_supported": no_replace_supported}
-    post = dict(pre)
-    if expected == "Copied":
-        post["dst/f"] = regular(payload, mode, gid=(case / "dst").stat().st_gid)
-    elif barrier_action == "conflict":
-        post["dst/f"] = regular(b"third\n", gid=(case / "dst").stat().st_gid)
-    elif expected == "RecoveryRequired" and barrier == "after_mkdir_before_stage_identity_record":
-        post["dst/.fm-staging-copy-v1"] = directory()
-    elif barrier_action in ("journal-corrupt", "journal-false-published"):
-        post["dst/.fm-staging-copy-v1"] = directory()
-        post["dst/.fm-staging-copy-v1/f"] = regular(payload, gid=(case / "dst").stat().st_gid)
-    elif barrier_action == "supervisor-unverifiable":
-        post["dst/.fm-staging-copy-v1"] = directory()
-    elif barrier_action in ("source-remove", "source-change"):
-        if barrier_action == "source-remove":
-            del post["src/f"]
-        else:
-            post["src/f"] = regular(b"third\n", identity=pre["src/f"]["identity"], gid=pre["src/f"]["gid"])
-        if expected == "RecoveryRequired":
-            post["dst/.fm-staging-copy-v1"] = directory()
-            post["dst/.fm-staging-copy-v1/f"] = regular(payload, gid=(case / "dst").stat().st_gid)
+    spec = SPEC_CASES.get(name)
+    if spec is None:
+        if not name.startswith("soak-") or recipe is None:
+            raise RuntimeError(f"no declarative oracle for case {name}")
+        spec = SPEC_CASES["N01"]
+    terminal = SPEC["states"][spec["terminal"]]
+    if expected != terminal["verdict"]:
+        raise RuntimeError(f"{name}: runner verdict differs from fixture specification")
+    initial = oracle_inventory(spec["initial"], spec["initial"], pre, payload)
+    if initial != pre:
+        raise RuntimeError(f"{name}: generated initial fixture differs from oracle inventory")
+    pre = initial
+    post = oracle_inventory(terminal["inventory"], spec["initial"], pre, payload)
     pre_digest = manifest_digest(pre)
     post_digest = manifest_digest(post)
     durable_json(journal / "request.json", request)
@@ -589,81 +708,25 @@ def run_case(run_data, journals, name, payload, rsync, external, log, barrier=No
         result = supervisor_death(ENGINE, journal, log, barrier_action == "supervisor-unverifiable")
     else:
         result = invoke(ENGINE, journal, log, barrier=barrier, barrier_action=barrier_action, fault=fault)
+    observed = dict(result.get("observed_identities", {}))
     if barrier_action in ("journal-corrupt", "journal-false-published"):
         result = invoke(ENGINE, journal, log, operation="recover")
-    elif (barrier and barrier_action in ("kill", "journal-tail")) or fault in ("worker-wait", "partial-wait"):
-        spec = SPEC_CASES[name]
-        interrupted = SPEC["states"][spec["interrupted"]]
-        checkpoint = read_journal(journal)
-        actual_state = checkpoint["state"] if checkpoint else "none"
-        expected_state = interrupted["journal"].split(":", 1)[0]
-        if actual_state != expected_state:
-            raise RuntimeError(f"{name}: interrupted journal expected {expected_state}, got {actual_state}")
-        if barrier_action == "journal-tail" and (journal / "pending-injected-truncated-tail").read_bytes() != b'{"record":':
-            raise RuntimeError("incomplete journal tail was not injected")
-        inventory = dict(pre)
-        for relative, entry in SPEC["inventories"][interrupted["inventory"]].items():
-            if relative == "src/f":
-                continue
-            path = relative.replace("{stage}", "dst/.fm-staging-copy-v1")
-            if "{worker_temp}" in path:
-                partial = result.get("partial")
-                if not partial:
-                    raise RuntimeError("missing independently captured partial-file identity")
-                path = path.replace("{worker_temp}", partial["name"])
-                inventory[path] = regular(b"ne", 0o600, partial["identity"])
-                inventory[path].pop("mtime_ns")
-                continue
-            if entry["type"] == "directory":
-                inventory[path] = directory()
-                if checkpoint and checkpoint.get("stage"):
-                    stage = checkpoint["stage"]
-                    inventory[path]["identity"] = [stage["dev"], stage["ino"]]
-            else:
-                inventory[path] = regular(SPEC["contents"][entry["content"]]["utf8"].encode(),
-                                          gid=(case / "dst").stat().st_gid)
-                if checkpoint and checkpoint.get("staged_file"):
-                    staged = checkpoint["staged_file"]["id"]
-                    inventory[path]["identity"] = [staged["dev"], staged["ino"]]
-        mismatch = verify(case, inventory, "Interrupted", result, manifest_digest(inventory))
-        emit(log, "interrupted_state_verification", case=name, expected=spec["interrupted"],
-             journal_state=actual_state, mismatches=mismatch)
-        if mismatch:
-            raise RuntimeError(f"{name}: interrupted state differs: {mismatch}")
+    elif (barrier and barrier_action in ("kill", "journal-tail")) or fault in ("worker-wait", "partial-wait") or barrier_action == "supervisor-death":
+        verify_checkpoint(case, journal, spec, spec["interrupted"], pre, payload, result, log, observed)
         if recovery_barrier:
             result = invoke(ENGINE, journal, log, operation="recover", barrier=recovery_barrier)
-            recovery_state = SPEC["states"][spec["recovery_interrupted"]]
-            checkpoint = read_journal(journal)
-            if checkpoint["state"] != recovery_state["journal"].split(":", 1)[0]:
-                raise RuntimeError(f"{name}: interrupted recovery journal differs")
-            recovery_expected = dict(pre)
-            if recovery_state["inventory"] in ("stage_empty", "published_stage_empty"):
-                recovery_expected["dst/.fm-staging-copy-v1"] = directory()
-                stage = checkpoint["stage"]
-                recovery_expected["dst/.fm-staging-copy-v1"]["identity"] = [stage["dev"], stage["ino"]]
-            if recovery_state["inventory"] == "published_stage_empty":
-                recovery_expected["dst/f"] = regular(payload)
-                staged = checkpoint["staged_file"]["id"]
-                recovery_expected["dst/f"]["identity"] = [staged["dev"], staged["ino"]]
-            errors = verify(case, recovery_expected, "Interrupted", result, manifest_digest(recovery_expected))
-            emit(log, "recovery_interrupted_state", case=name, mismatches=errors)
-            if errors:
-                raise RuntimeError(f"{name}: interrupted recovery state differs: {errors}")
-        result = invoke(ENGINE, journal, log, operation="recover")
-    elif fault in ("publish-sync", "journal-sync-8"):
-        if result["verdict"] != "RecoveryRequired" or result["exit_code"] == 0:
-            raise RuntimeError(f"publish sync failure was reported incorrectly: {result}")
+            observed.update(result.get("observed_identities", {}))
+            verify_checkpoint(case, journal, spec, spec["recovery_interrupted"], pre, payload, result, log, observed)
         result = invoke(ENGINE, journal, log, operation="recover")
     elif fault and result["verdict"] == "RecoveryRequired":
-        # An rsync error may leave descendants for the supervisor to reap.
         if result["exit_code"] == 0:
             raise RuntimeError("failed transfer reported zero exit")
+        if "interrupted" in spec:
+            verify_checkpoint(case, journal, spec, spec["interrupted"], pre, payload, result, log, observed)
         result = invoke(ENGINE, journal, log, operation="recover")
-    else:
-        if result["verdict"] == "RecoveryRequired" and expected != "RecoveryRequired":
-            # Recovery may complete an interrupted commit, but an unplanned error is evidence of a failed case.
-            raise RuntimeError(f"unexpected recovery-required result: {result}")
-    if barrier_action == "journal-corrupt":
+    elif result["verdict"] == "RecoveryRequired" and expected != "RecoveryRequired":
+        raise RuntimeError(f"unexpected recovery-required result: {result}")
+    if terminal["journal"] == "corrupt_history":
         try:
             read_journal(journal)
         except (ValueError, RuntimeError):
@@ -672,32 +735,26 @@ def run_case(run_data, journals, name, payload, rsync, external, log, barrier=No
             raise RuntimeError("corrupt journal was accepted")
     else:
         record = read_journal(journal)
-    mismatches = verify(case, post, expected, result, post_digest, require_commit=(expected == "Copied"))
-    if expected == "Copied" and (not record or record["state"] != "Finalized" or record["verdict"] != "Copied"):
-        mismatches.append("missing valid independently parsed durable terminal journal")
-    if expected == "Copied" and record and record.get("staged_file"):
-        published_id = record["staged_file"]["id"]
+    mismatches = []
+    if terminal["journal"] != "corrupt_history":
         try:
-            matches_identity = identity(case / "dst/f") == (published_id["dev"], published_id["ino"])
-        except OSError:
-            matches_identity = False
-        if not matches_identity:
-            mismatches.append("published object identity differs from journaled staged file")
+            check_journal_label(journal, record, terminal["journal"])
+        except RuntimeError as error:
+            mismatches.append(str(error))
+    observed.update(result.get("observed_identities", {}))
+    resolved_post = oracle_inventory(terminal["inventory"], spec["initial"], pre, payload, record, observed)
+    if set(resolved_post) != set(post) or any(resolved_post[path].get(field) != value for path, entry in post.items() for field, value in entry.items()):
+        mismatches.append("resolved inventory differs from predeclared terminal oracle")
+    mismatches += verify(case, resolved_post, expected, result, manifest_digest(resolved_post), require_commit=(expected == "Copied"))
+    saved_oracle = json.loads((journal / "oracle.json").read_text())
+    if saved_oracle["post_digest"] != post_digest or manifest_digest(saved_oracle["post"]) != post_digest:
+        mismatches.append("saved oracle changed during operation")
     if expected == "Copied" and result.get("exit_code") != 0:
         mismatches.append("copied result had nonzero exit")
+    if expected == "Copied" and (not record or not record.get("staged_file")):
+        mismatches.append("copied result missing journaled staged-file identity")
     if expected != "Copied" and result.get("exit_code") == 0:
         mismatches.append("unsuccessful result had zero exit")
-    if expected not in ("Copied", "RecoveryRequired") and record and (record["state"] != "Finalized" or record["verdict"] != expected):
-        mismatches.append("unexpected terminal journal verdict")
-    if expected == "RecoveryRequired":
-        if barrier_action == "journal-false-published":
-            if not record or record["state"] != "Published":
-                mismatches.append("contradictory journal was modified during recovery")
-        elif barrier_action == "supervisor-unverifiable":
-            if not record or record["state"] != "WorkerRegistered":
-                mismatches.append("unverifiable-worker journal changed during refused recovery")
-        elif barrier_action != "journal-corrupt" and (not record or record["state"] != "RecoveryRequired" or record["verdict"] != expected):
-            mismatches.append("recovery-required result lacks explicit journal state")
     passed = not mismatches
     checked_bytes = sum(entry.get("size", 0) for entry in post.values()) if passed else 0
     result["verified_bytes"] = checked_bytes
@@ -710,6 +767,7 @@ def run_case(run_data, journals, name, payload, rsync, external, log, barrier=No
 
 
 def run_qualification(root, log):
+    validate_spec()
     root.mkdir(mode=0o700)
     results = qualify(root)
     for item in results:
@@ -717,6 +775,14 @@ def run_qualification(root, log):
     failures = [item for item in results if not item["clean_control"] or not item["detected"]]
     if failures:
         raise RuntimeError(f"verifier failed qualification: {failures}")
+    for record, wrong_label in (({"state": "RecoveryRequired", "reason": "SourceChanged", "verdict": "RecoveryRequired"}, "RecoveryRequired:SourceMissing"),
+                                ({"state": "Finalized", "verdict": "Copied"}, "Finalized:FailedBeforeCommit")):
+        try:
+            check_journal_label(root, record, wrong_label)
+        except RuntimeError as error:
+            emit(log, "journal_oracle_sabotage", detected=True, reason=str(error))
+        else:
+            raise RuntimeError("journal oracle accepted incorrect reason or verdict")
     def falsely_claim_no_replace(oldfd, oldname, newfd, newname, flags):
         os.rename(oldname, newname, src_dir_fd=oldfd, dst_dir_fd=newfd)
         ctypes.set_errno(errno.EEXIST)
@@ -755,8 +821,9 @@ def read_case(case, journal):
     oracle = json.loads((journal / "oracle.json").read_text())
     verdict = json.loads((journal / "verdict.json").read_text())
     record = read_journal(journal)
-    if not verdict["pass"] or not record or record["state"] != "Finalized" or record["verdict"] != "Copied":
+    if not verdict["pass"] or not record:
         raise RuntimeError(f"{case.name}: no verified terminal copy record")
+    check_journal_label(journal, record, "Finalized:Copied")
     errors = verify(case, oracle["post"], oracle["verdict"], verdict["result"], oracle["post_digest"], True)
     published_id = record["staged_file"]["id"]
     if identity(case / "dst/f") != (published_id["dev"], published_id["ino"]):
@@ -942,8 +1009,9 @@ def main():
                     name = case_spec["id"]
                     verdict = SPEC["states"][case_spec["terminal"]]["verdict"]
                     attempted += 1
-                    attempted_bytes += 4
-                    _, result = run_case(run_data, journals, name, b"new\n", rsync, bool(drive), log,
+                    payload = SPEC["contents"]["new"]["utf8"].encode()
+                    attempted_bytes += len(payload)
+                    _, result = run_case(run_data, journals, name, payload, rsync, bool(drive), log,
                                          expected=verdict, **quick_options(case_spec))
                     completed += 1
                     verified_bytes += result["verified_bytes"]

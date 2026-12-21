@@ -1,5 +1,9 @@
 # Changelog
 
+## Standalone file-manager implementation review · 21 December 2026
+
+Make copy-v1 oracle checks exact for journal reasons, terminal verdicts and declared filesystem inventories. Replace unchecked staging identity lookup and scope persisted worker identities to their kernel boot. Preserve unresolved recovery objects and retain the existing single-file no-replace milestone. Local qualification and retain-all read-back passed; home-drive qualification remains pending.
+
 ## Standalone file-manager copy milestone · 21 December 2026
 
 Add a separate locked Rust single-file copy engine, independent Python verifier, durable operation journal, process supervisor, fixture-driven quick suite, bounded soak and read-back/replay tools. Initial laptop tests pass 48 deterministic cases, verifier and capability sabotage controls, and 978 copies across seven principal seeded runs. The home-drive overnight verification and expanded filesystem operations remain pending. Instructions are in [HOME-TEST-RUNBOOK.md](file-manager/HOME-TEST-RUNBOOK.md).
