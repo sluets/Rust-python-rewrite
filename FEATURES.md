@@ -2,6 +2,84 @@
 
 ## Copy-v1 review · 22 December 2026
 
+Reviewed six GLib/GIO Trash and local error-handling changes. UP-GIO025–28 cover later removal feasibility, restore metadata ordering, containing-mount routing and failed replacement staging. No local tests.
+
+Reviewed seven GLib/GIO monitor changes and retrieved event/monitor-selection source. UP-GIO020–24 cover overflow visibility, unpaired rename notifications, monitor teardown, idle dispatch and remote polling fallback. No local monitor tests.
+
+Reviewed six GLib/GIO cancellation and asynchronous stream changes. UP-GIO016–19 cover bounded copy calls, both stream-close completions, cancellation state and callback lifetime. No local tests.
+
+Continued GLib/GIO review with six historical durability patches and retrieved source inspection. UP-GIO013–15 cover synchronization policy, reverted filesystem shortcuts and directory-sync error reporting. No local durability tests.
+
+Resumed GLib/GIO review with six additional patches and current source inspection. UP-GIO009–12 cover asynchronous close/completion, descriptor cleanup, whole-file length conversion and truncation. The retrieved async replacement close result concern is static, with no observed local runtime failure or test execution.
+
+Consolidated 38 KIO/Dolphin findings into 13 shared gate-mapped mechanism families, checked that every finding ID is represented, and recorded current copy-v1 priorities and future application integration. No tests executed.
+
+Continued Dolphin review with six preview, queue and selection patches. UP-DOL015–18 address preview lifetime, deduplicated scheduling, cached count invalidation and pending selection reconciliation. No local tests.
+
+Continued Dolphin review with six background-job and test-reliability changes. UP-DOL010–14 cover scan ownership, working-directory independence, count/size completeness, event refresh and isolated asynchronous observation. No local tests.
+
+Continued Dolphin review with six additional historical patches. UP-DOL006–09 cover clipboard validity, actual paste/drop outputs, pane activation and repeated inline rename. No local tests.
+
+Started Dolphin application history review (9,705 reachable commits at recorded HEAD), examining six selected patches. UP-DOL001–05 cover clipboard latency, model refresh, view/selection binding, information job lifetime and repeat Empty Trash activation. No local tests.
+
+Reviewed six additional KIO changes and revisited batch progress worker portions. UP-KIO017–20 cover batch execution ordering, mount lookup latency, filesystem replacement policy and fault-observation timing. No local tests.
+
+Reviewed four additional KIO batch coordinator changes and selected tests. UP-KIO013–16 cover fallback, partial completion, cancellation, empty-file progress and batch replacement contracts. Full worker implementation review pending. No local tests.
+
+Resumed KIO deeper review. Examined five additional patches with selected regression additions; UP-KIO008–12 cover name conversion, apply-all decisions, listing-root cache, skip scope and case-only rename. No local tests.
+
+Completed the ten-topic initial rsync review sequence with a 35-finding gate index and eight current qualification mechanism families. Verified all finding IDs are represented. Existing and proposed fixture coverage remains distinct; no local tests executed.
+
+Completed initial upstream regression source review (item 9), enumerating 376 pinned test paths and inspecting six selected scripts. UP-RS035 records applicability and local oracle requirements. No test execution.
+
+Completed initial mount identity review (item 8). Inspected three historical rsync patches, pinned source/manual and local identity/readback code. UP-RS033–34 cover filesystem versus mount boundaries and recovery evidence across remount. No local tests.
+
+Completed initial directory lifecycle review (item 7). Examined three rsync changes, including selected backup patch portions, and added UP-RS031–32 for deletion queue/accounting and directory backup preservation. No local tests.
+
+Completed initial permission and metadata review (item 6). Inspected four historical rsync patches and current metadata verifier, adding UP-RS027–30 for timestamp precision, attribute preservation and destination group inheritance. No local tests.
+
+Completed initial temporary-file cleanup review (item 5). Reviewed three pinned-history patches; UP-RS024–26 cover partial retry classification, original error provenance and partial-storage failure. Existing AR and worker cleanup requirements remain pending. No local tests.
+
+Completed initial symlink and recursive traversal review (item 4). Three patches are included in the pinned rsync history; UP-RS021–23 cover invalid link values, empty-directory hierarchy scheduling and link timestamp policy. No local tests.
+
+Completed initial destination containment review (item 3), examining two historical rsync patches included in the pin. UP-RS019–20 cover failed final placement and occupied unreadable destinations. No local tests.
+
+Completed initial source validation review (item 2), inspecting three historical rsync patches. UP-RS018 consolidates source mutation coverage and defines source-selection identity and later move-removal requirements. No local tests.
+
+Recorded the ten-item rsync review sequence and completed initial descriptor lifetime review, including two historical descriptor leak patches present in the pin. UP-RS017 proposes resource-limit and failure accounting cases. No tests executed.
+
+Reviewed five additional rsync patches, pinned source paths and three upstream symlink regression sources. Added UP-RS012–16 and identified source-level worker temporary-name cleanup/placement and FIFO substitution concerns. Master G1 checklist now requires worker-boundary qualification. See [checkpoint 3](file-manager/upstream-defects/RSYNC.md#checkpoint-3--pinned-worker-io-and-namespace-authority). No runtime tests or changes.
+
+Retrieved seven additional public histories (Dolphin, PCManFM-Qt, libfm-qt, COSMIC Files, Yazi, Solid and Ark). Verified all 18 clones are non-shallow and record blob:none filters, with 144,483 reachable commits in total. See the [source inventory](file-manager/upstream-defects/INVENTORY.md). New histories await review. No local tests or runtime changes.
+
+Resumed rsync source review, listing 39 post-pin commits across seven core transfer source paths and examining selected portions of ten pre-pin/post-pin changes. Added UP-RS005–11, including worker-internal cleanup ownership, required metadata, cancellation timing, hardlink failures and quota admission. [Checkpoint 2](file-manager/upstream-defects/RSYNC.md#checkpoint-2--deeper-transfer-review). No local qualification tests.
+
+Independently audited the initial upstream collection. All 62 original commit references and eleven HEAD/count records matched local histories. Reviewed additional rsync and Nemo patches, corrected a move gate assignment, and recorded outstanding source and issue coverage in [the audit](file-manager/upstream-defects/AUDIT.md). No local qualification tests.
+
+Retrieved libarchive history (9,014 commits reachable from retrieved HEAD) and examined four patches. Recorded proposed G8 cases for secure extraction options and error propagation, conflicting link metadata, entry-count overflow and sparse extraction. No dependency is currently implied. See [libarchive checkpoint](file-manager/upstream-defects/LIBARCHIVE.md). No local tests or implementation changes.
+
+Retrieved UDisks2 history (4,437 commits reachable from retrieved HEAD) and examined four patches. Recorded mount-point reservation and failure cleanup, cancellation-result and private-mount security review prompts. Formatting is explicitly out of product scope. See [UDisks2 checkpoint](file-manager/upstream-defects/UDISKS2.md). No local tests or implementation changes.
+
+Retrieved libfm history (3,273 commits reachable from retrieved HEAD) and examined six patches. Recorded six proposed regression families for partial cross-device source deletion, failed cut/paste, active-file cancellation, progress accounting, Trash drag/drop and uncertain filesystem identity. See [PCManFM/libfm checkpoint](file-manager/upstream-defects/LIBFM.md). No local tests or implementation changes.
+
+Retrieved Caja history (1,843 commits reachable from retrieved HEAD) and examined four changes. Recorded Trash restore name and encoding cases, shared eject failure behavior and a deferred undo finding. See [Caja checkpoint](file-manager/upstream-defects/CAJA.md). No local tests or implementation changes.
+
+Retrieved Nemo history (2,700 commits reachable from retrieved HEAD) and examined five patches grouped into four proposed fixture families, including conflict-dialog readiness and removable-device eject/progress state. See [Nemo checkpoint](file-manager/upstream-defects/NEMO.md). No local tests or runtime changes.
+
+Retrieved Thunar history (13,388 commits reachable from retrieved HEAD) and examined six patches grouped into five proposed fixture families. Documented its byte comparison and direct-I/O verification approach and relevant limits, with local evaluation pending. See [Thunar checkpoint](file-manager/upstream-defects/THUNAR.md).
+
+Retrieved Nautilus history (27,804 commits reachable from retrieved HEAD) and examined ten patches grouped into nine proposed fixture families. Includes a cancellation fix/revert pair and unsafe Trash traversal fix. See [Nautilus checkpoint](file-manager/upstream-defects/NAUTILUS.md). No local tests or implementation changes.
+
+Retrieved GVfs history (6,834 commits reachable from retrieved HEAD) and examined six fixes involving mount registration, Trash restore, safe-eject notifications, callback lifetime and journal corruption. See [GVfs checkpoint](file-manager/upstream-defects/GVFS.md) for proposed gate-specific fixtures. No local tests or runtime changes.
+
+Retrieved GLib history (33,905 commits reachable from retrieved HEAD) and examined eight fixes, recording seven applicable proposed regression families and one Windows-specific exclusion. Includes a recent replacement data-loss fix and shared inotify watch cancellation. See [GLib/GIO checkpoint](file-manager/upstream-defects/GLIB-GIO.md). No runtime-version or local regression result established.
+
+Retrieved KIO history (9,159 commits reachable from retrieved HEAD) and examined seven changes involving removable-drive error/cancellation flushing, directory-relative copy, no-replace rename, partial deletion notifications, merge batching, progress accounting and cancellation cleanup. Recorded UP-KIO001–07 as proposed coverage refinements with two resume checkpoints. No local regression run or dependency change.
+
+Documented the [maintenance plan](file-manager/MAINTENANCE.md) covering periodic upstream review, controlled dependency qualification, recovery compatibility, diagnostics and shell maintenance. Planning update only.
+
+Upstream research checkpoint 1 retrieved rsync history (8,157 commits reachable from retrieved HEAD) and examined two upstream patches. UP-RS001 and UP-RS002 identify proposed refinements to mixed transfer-error and source-change scenarios. No new backend tests or dependency changes. See [rsync checkpoint](file-manager/upstream-defects/RSYNC.md).
+
 Document the user-requested incremental folder copy feature, including missing-only copy, verified comparison, changed-file conflict decisions and a separately gated mirror proposal. Added 14 proposed regression families IC01–14. Implementation and test results remain pending.
 
 Planned a historical upstream defect survey covering file managers and dependencies, with source checkpoints, mechanism-based deduplication, gate mapping, executable regression requirements and continuing maintenance review. Collection and fixture expansion remain pending. See [historical defect review](file-manager/UPSTREAM-RESEARCH.md#historical-defect-review).

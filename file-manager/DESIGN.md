@@ -8,6 +8,8 @@ See [filesystem and system risk assessment](RISK-ASSESSMENT.md) for the proposed
 
 See [upstream research](UPSTREAM-RESEARCH.md) for established file-manager source repositories, initial findings and the review sequence before real filesystem operations are implemented.
 
+See [maintenance and dependency qualification](MAINTENANCE.md) for ongoing upstream review, controlled updates, release compatibility and rollback.
+
 See [backend validation and endurance plan](BACKEND-VALIDATION.md) for the headless test architecture, integrity checks, logging and proposed home-PC drive tests. Frontend development follows backend validation and review.
 
 See [backend operation contract](BACKEND-CONTRACT.md) for proposed metadata/conflict policies, expected states, durable recovery journal and deterministic fault points. Agree the contract and validate the verifier before implementing copy; move and other mutation features follow their own gates.
