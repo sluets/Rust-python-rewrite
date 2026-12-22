@@ -38,3 +38,27 @@ G3/G4. Distinguish links, targets, dangling targets and link-follow policy in in
 ## Resume
 
 5 findings across 5 selected patches. Broader history and linked issue review remain open. Continue Solid.
+
+## Checkpoint 2 · cancellation, batch rename and directory metadata
+
+Three additional selected patches inspected at the same pinned history.
+
+### UP-YAZ006 — cancellation acknowledgement and settled operation state
+
+Source: [80b3b846](https://github.com/sxyazi/yazi/commit/80b3b8465dd91ee2a6565b3e8a9565831949fa74). The scheduler introduces a shared completion token with a first-result transition, and cancellation may still schedule a remaining hook. The token communicates task status; it does not establish the final on-disk inventory.
+
+G0/G1/G10. Test repeated cancel, simultaneous completion, queued work and remaining cleanup, including worker shutdown. A cancellation request stops further authorized mutations at defined boundaries; final result must reflect verified inventory and recovery requirements. Pending.
+
+### UP-YAZ007 — bulk rename depends on an explicit operation plan
+
+Source: [cc02615c](https://github.com/sxyazi/yazi/commit/cc02615c7cfba9371273e16b911bfa0776f55a16). The new rename planner orders linear dependencies and groups mutually dependent names into cycles. The selected actor and planning portions replace earlier ordering logic. Planning alone does not establish whether all mutations will succeed atomically.
+
+G5/G6. Qualify chains, cycles, duplicate targets, late occupancy and cancellation between steps. Require stable identities, journaled per-step outcomes and recovery of every original object. Pending.
+
+### UP-YAZ008 — directory entries retain separate link metadata
+
+Source: [7249dc1d](https://github.com/sxyazi/yazi/commit/7249dc1db84f69952c0e55a15f163181b2481628). A custom VFS directory reader now carries a distinct entry metadata object, allowing link metadata to remain available independently of the resolved file metadata.
+
+G3/G4/G9. Test provider listings with differing link and target attributes, unavailable target and changed identity, and qualify the provider's actual metadata capabilities before mutation. Pending; related UP-YAZ005.
+
+Eight findings across eight selected patches. Broader review remains open.
