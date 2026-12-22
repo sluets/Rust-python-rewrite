@@ -26,8 +26,16 @@ The [source inventory](INVENTORY.md) records all 18 retrieved revisions, commit 
 
 Keep source clones and generated search output under ignored `raw/`. Keep reviewed findings, scope, evidence links and checkpoint notes in tracked Markdown files. Update the component checkpoint at every completed review batch. Preserve existing scenario and fixture IDs, and label proposed cases pending until implemented and independently tested.
 
-## Resume
+## Resume · session handoff, 22 December 2026
 
 The [ten-item rsync review sequence](REVIEW-SEQUENCE.md) records the user-requested topic order. All ten initial topic reviews are checkpointed; see the [35-finding coverage index](RSYNC-COVERAGE.md). Current KIO/Dolphin batches are [consolidated](KDE-COVERAGE.md). Consolidate GLib/GIO checkpoints before deeper GVfs review; remaining rsync, KDE and GIO research stays open.
 
-See the [independent audit](AUDIT.md) for verified source inventory, corrections, additional findings and outstanding review scope. Resume rsync first for copy-v1, followed by the remaining operation-specific review. The initial pass of the original eleven repositories is checkpointed. Six additional first passes remain pending after starting Dolphin. Other projects remain resumable from their component checkpoints. Record exact commit hashes and distinguish automated search results from individually examined changes.
+### Next session
+
+1. Create `GIO-COVERAGE.md`, mapping UP-GIO001–28 (39 inspected patches across six checkpoints) to shared mechanisms, owning gates, existing AR/copy-v1 requirements and outstanding fixture variants. Record the Windows-specific exclusion and check every finding ID is represented. Use the rsync and KDE coverage indexes as precedents.
+2. Update the master validation plan and indexes with the consolidation, then continue deeper [GVfs review](GVFS.md) at its recorded HEAD. Priorities are Trash payload/metadata lifecycle, local and remote operation outcomes, mount identity, cancellation and event delivery.
+3. Continue remaining component reviews in the work queue. Six additional repositories still need their first review pass. Broader histories, linked issues, follow-up fixes, release notes and advisories remain open for all components as applicable.
+
+The [independent audit](AUDIT.md) records the earlier collection and corrections. The [source inventory](INVENTORY.md) provides the exact retrieved revisions for all 18 repositories (144,483 reachable commits). Raw partial clones are ignored, so another PC may need to retrieve missing source objects at the recorded revisions. Keep the documented checkpoint and finding IDs stable.
+
+Research is paused after GIO checkpoint 6. No local regression execution or backend implementation was performed during these deeper reviews. G0/G1 qualification remains open, including AR01–16 and applicable upstream regression variants. Current evidence does not unlock G2.
