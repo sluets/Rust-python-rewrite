@@ -1,5 +1,33 @@
 # Changelog
 
+## Upstream research index · 22 December 2026
+
+All 18 pinned repositories have initial selected-patch checkpoints. Verified 247 unique finding IDs and cataloged them in `file-manager/upstream-defects/FINDING-INDEX.md`. Broader review and executable fixture qualification remain open. No tests executed.
+
+## Ark initial review · 22 December 2026
+
+Recorded 5 defensive findings across 6 selected pinned public patches. No local tests or implementation changes. Continue cross-component consolidation.
+
+## Solid initial review · 22 December 2026
+
+Recorded 5 defensive findings across 6 selected pinned public patches. No local tests or implementation changes. Continue Ark.
+
+## Yazi initial review · 22 December 2026
+
+Recorded 5 defensive findings across 5 selected pinned public patches. No local tests or implementation changes. Continue Solid.
+
+## COSMIC Files initial review · 22 December 2026
+
+Recorded 7 defensive findings across 8 selected pinned public patches. No local tests or implementation changes. Continue Yazi.
+
+## libfm-qt initial review · 22 December 2026
+
+Record eight patch inspections and eight pending findings in the application/library pair. Continue COSMIC Files.
+
+## PCManFM-Qt initial review · 22 December 2026
+
+Record six patch inspections and five defensive application findings. Continue libfm-qt.
+
 ## libarchive research follow-up · 22 December 2026
 
 Record eight patch/test inspections and five new defensive archive qualification requirements. Resume PCManFM-Qt/libfm-qt.

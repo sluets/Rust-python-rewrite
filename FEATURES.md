@@ -1,5 +1,33 @@
 # Verification ledger
 
+## Upstream research index · 22 December 2026
+
+All 18 pinned repositories have initial selected-patch checkpoints. Verified 247 unique finding IDs and cataloged them in `file-manager/upstream-defects/FINDING-INDEX.md`. Broader review and executable fixture qualification remain open. No tests executed.
+
+## Ark initial review · 22 December 2026
+
+Recorded 5 defensive findings across 6 selected pinned public patches. No local tests or implementation changes. Continue cross-component consolidation.
+
+## Solid initial review · 22 December 2026
+
+Recorded 5 defensive findings across 6 selected pinned public patches. No local tests or implementation changes. Continue Ark.
+
+## Yazi initial review · 22 December 2026
+
+Recorded 5 defensive findings across 5 selected pinned public patches. No local tests or implementation changes. Continue Solid.
+
+## COSMIC Files initial review · 22 December 2026
+
+Recorded 7 defensive findings across 8 selected pinned public patches. No local tests or implementation changes. Continue Yazi.
+
+## libfm-qt initial review · 22 December 2026
+
+Inspected eight pinned libfm-qt patches, including the dependent mount-interaction fix. Recorded eight defensive requirements for fallback and conflict authority, removal scope, clipboard, job lifetime, hidden-cache reconciliation and service responsiveness. No tests executed.
+
+## PCManFM-Qt initial review · 22 December 2026
+
+Inspected six pinned public application patches, forming five pending fixture families for mount/view lifetime, rename state, transient selection, dependency-pair interactions and drop hit routing. Qt remains a reference only; no tests executed.
+
 ## libarchive research follow-up · 22 December 2026
 
 Inspected eight additional published libarchive patches/test sources, including both independent-audit candidates. Nine findings across 12 patches, covering incomplete archives, final close, omitted entries, actual stream outcome and sparse metadata. No tests executed or dependency changes.

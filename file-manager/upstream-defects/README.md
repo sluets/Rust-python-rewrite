@@ -16,11 +16,11 @@ Started 22 December 2026. Review one component at a time, starting with rsync be
 | 8 | UDisks2 | 10 findings across 15 selected patches; [checkpoint 2](UDISKS2.md) |
 | 9 | libarchive | 9 findings across 12 selected patches; [checkpoint 2](LIBARCHIVE.md) |
 | 10 | Dolphin | Current batches consolidated, [KDE coverage](KDE-COVERAGE.md); broader review pending |
-| 11 | PCManFM-Qt / libfm-qt | Both histories retrieved, review pending |
-| 12 | COSMIC Files | History retrieved, review pending |
-| 13 | Yazi | History retrieved, review pending |
-| 14 | Solid | History retrieved, review pending |
-| 15 | Ark | History retrieved, review pending |
+| 11 | PCManFM-Qt / libfm-qt | [PCManFM-Qt](PCMANFM-QT.md), 5 findings; [libfm-qt](LIBFM-QT.md), 8 findings; initial passes complete |
+| 12 | COSMIC Files | [COSMIC-FILES.md](COSMIC-FILES.md), 7 findings across 8 selected patches |
+| 13 | Yazi | [YAZI.md](YAZI.md), 5 findings across 5 selected patches |
+| 14 | Solid | [SOLID.md](SOLID.md), 5 findings across 6 selected patches |
+| 15 | Ark | [ARK.md](ARK.md), 5 findings across 6 selected patches |
 
 The [source inventory](INVENTORY.md) records all 18 retrieved revisions, commit counts and scope. The seven additional repositories identified by the audit are available for review.
 
@@ -34,7 +34,7 @@ The [ten-item rsync review sequence](REVIEW-SEQUENCE.md) records the user-reques
 
 1. Completed: [GIO-COVERAGE.md](GIO-COVERAGE.md) maps all 28 finding IDs from the six prior patch checkpoints, including the Windows-specific exclusion, existing related fixtures and shared pending requirements.
 2. Completed: master plan/indexes updated, [GVfs](GVFS.md) raw clone restored at its recorded HEAD, all nine named handoff candidates and fifteen additional patches inspected, with 24 total finding IDs consolidated in [GVFS-COVERAGE.md](GVFS-COVERAGE.md).
-3. Completed the named [Nautilus](NAUTILUS.md) handoff/audit candidates and additional application fixes. Completed the [Thunar](THUNAR.md) handoff candidates and related follow-ups. Completed deeper [Nemo](NEMO.md) and [Caja](CAJA.md) batches; completed [libfm](LIBFM.md) handoff candidates; completed [UDisks2](UDISKS2.md) deeper mount lifecycle batch; completed [libarchive](LIBARCHIVE.md) audit follow-ups; resume PCManFM-Qt / libfm-qt first passes next. All 18 pinned raw histories are now available on the home PC and their commit counts matched. Six additional repositories still need their first review pass. Broader histories, linked issues, follow-up fixes, release notes and advisories remain open for all components as applicable.
+3. Completed the named [Nautilus](NAUTILUS.md) handoff/audit candidates and additional application fixes. Completed the [Thunar](THUNAR.md) handoff candidates and related follow-ups. Completed deeper [Nemo](NEMO.md) and [Caja](CAJA.md) batches; completed [libfm](LIBFM.md) handoff candidates; completed [UDisks2](UDISKS2.md) deeper mount lifecycle batch; completed [libarchive](LIBARCHIVE.md) audit follow-ups; completed [PCManFM-Qt](PCMANFM-QT.md) initial review; completed [libfm-qt](LIBFM-QT.md) initial pass; completed [COSMIC Files](COSMIC-FILES.md) initial pass; completed [Yazi](YAZI.md) initial pass; completed [Solid](SOLID.md) initial pass; completed [Ark](ARK.md) initial pass; completed [cross-component finding index](FINDING-INDEX.md); resume the G0/G1 fixture mapping and broader operation-specific research next. All 18 pinned histories are available and have initial selected-patch checkpoints. The [finding index](FINDING-INDEX.md) catalogs 247 unique finding IDs. Broader histories, linked issues, follow-up fixes, release notes and advisories remain open for all components as applicable.
 
 The [independent audit](AUDIT.md) records the earlier collection and corrections. The [source inventory](INVENTORY.md) provides the exact retrieved revisions for all 18 repositories (144,483 reachable commits). Raw partial clones are ignored, so another PC may need to retrieve missing source objects at the recorded revisions. Keep the documented checkpoint and finding IDs stable.
 
