@@ -1,5 +1,9 @@
 # Verification ledger
 
+## File-manager research continuation · 22 December 2026
+
+Consolidated all 28 GLib/GIO findings from 39 previously reviewed patches into shared gate and regression families. Restored the pinned public GVfs history on the home PC (6,834 reachable commits), inspected 21 additional ancestor patches from the named handoff queue and related job/refusal candidates, and consolidated all 21 GVfs findings. New findings cover Trash policy/metadata/count reconciliation, subscription and cancellation lifecycle, incomplete replies, stale queued requests, backup fallback, complete byte accounting and mount identity. No local tests or upstream builds executed. The [handoff](file-manager/upstream-defects/README.md) now resumes with Nautilus, and [master validation](file-manager/MASTER-VALIDATION.md) retains G0/G1 blockers.
+
 ## File-manager bulk tree workload completion · 22 December 2026
 
 The experimental home tree candidate passed 12/12 seeded trees (483,000 source files, 14,324,872,938 logical payload bytes) in 7,362.736 s, with 28,649,746,248 independently terminal-verified bytes and a complete same-mount rehash of the same byte count. No unexpected failures or remaining workers reported. SSD wear 4%, media errors 0, error-log counter unchanged, ext4 errors 0. Post-remount tree rehash remains pending. The work master review was synchronized with the home source and evidence. Both locked offline all-target Cargo checks (shell and standalone backend) passed after synchronization; no live rebuild or new endurance run was performed. Existing G0/G1 recovery and verification blockers, G2/G3 and automatic tree recovery remain open; the experiment stays isolated. See [test ledger](file-manager/TEST-LEDGER.md#round-3-completion-and-master-plan-reconciliation--22-december-2026).
