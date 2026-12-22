@@ -2,6 +2,8 @@
 
 ## Copy-v1 review · 22 December 2026
 
+Recorded user-directed Codex technical readiness authority and future GUI capability-dispatch requirements. Isolated native GUI development may overlap later backend testing. G0/G1 remain open; no implementation or tests in this documentation change.
+
 Updated upstream research progress, source inventory and session handoff after GIO checkpoint 6. GIO consolidation and deeper GVfs review remain pending. No additional tests.
 
 Reviewed six GLib/GIO Trash and local error-handling changes. UP-GIO025–28 cover later removal feasibility, restore metadata ordering, containing-mount routing and failed replacement staging. No local tests.

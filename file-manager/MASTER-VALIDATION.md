@@ -178,9 +178,21 @@ G0 and G1 are current work. G2–G10 are later proposals. Out means excluded fro
 | G7 | G6 plus private Trash, restore and collision handling before separately confirmed irreversible deletion |
 | G8 | G3–4 plus constrained extraction, quotas and conflict handling. Extract-and-delete additionally requires G7 and complete committed extraction |
 | G9 | Device discovery and mount controls qualify independently. Run removal and changed-mount cases from G1 onward for every enabled operation |
-| G10 | Headless event contracts can start early. User review of backend and endurance precedes native GUI. Enable each action only after its own gate, then previews and private portal tests |
+| G10 | Headless event contracts and isolated native GUI development may overlap backend qualification after research. Enable real actions only after the technical readiness decision for their owning gates, then qualify frontend integration, previews and private portal tests |
 
 Keep root operation, broad escalation, system policy edits, raw disk access, formatting, partitioning, repair, silent permanent deletion and unapproved metadata loss excluded. Proposed deferrals include MTP, network mutation guarantees, generic undo, sleep inhibition and new copy accelerators. Encrypted media can report locked or denied while unlock UX remains undecided. Background automount with all windows closed remains a product decision.
+
+### Integration and release readiness
+
+**User-approved rule, 22 December 2026.** Codex is responsible for the technical readiness decision. The user retains final product and release approval. An ordinary request to merge frontend and backend early, enable an unqualified operation, or use valuable files does not waive qualification. If readiness is withheld, state the exact missing evidence and continue authorized work toward closure.
+
+- After the research phase, native GUI development may proceed alongside headless qualification, using simulated backend events and isolated disposable fixtures. Keep real operation dispatch disabled until the relevant technical decision is recorded. Qualified read-only integration may proceed under its own gate.
+- Review each applicable contract, regression fixture and confirmed fault independently. Require exact expected inventories and verdicts, repeat recovery, capability-profile evidence, earlier affected regression passes, and the agreed laptop and home-drive endurance evidence. Unavailable or untriggered required cases remain open. Resolve data loss, corruption, exposure, false success and ambiguous recovery defects before enabling the affected capability.
+- Record a dated technical decision in the validation evidence for each capability and release candidate, with build revision, dependency versions, fixture versions, supported filesystem profiles, test results, known limitations and remaining disabled capabilities. A positive decision requires the owning gate and prerequisites to be closed. Elapsed time, operation counts, user preference and GUI completion do not substitute for evidence.
+- When the real GUI adapter is implemented, enforce enabled capabilities at the backend dispatch boundary as well as in the interface. Default to disabled for unqualified capabilities or filesystem profiles. Simulation must use a separate adapter and must not reach real mutation dispatch. Qualify the disabled path and the transition to enabled operation using synthetic fixtures.
+- A change that invalidates qualification reopens the affected gate and requires renewed technical review before promotion. Before everyday use, repeat the relevant backend and end-to-end frontend regressions, review the complete candidate and obtain both technical sign-off and user release approval.
+
+Current decision: G0/G1 remain open. No real GUI mutation capability is approved. This rule specifies future implementation requirements; no GUI dispatch enforcement has been implemented yet.
 
 ### G1 exit checklist
 

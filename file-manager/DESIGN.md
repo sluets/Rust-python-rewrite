@@ -2,7 +2,7 @@
 
 **22 December 2026 · Copy-v1 qualification remains open.** See the [master validation plan](MASTER-VALIDATION.md) for the independent review, regression requirements and scenario index. The earlier 48-case result covers only the registered suite and has outstanding fault evidence gaps.
 
-**Design discussion, 21 December 2026.** The user approved the three-pane direction and subsequently chose backend-first development with extensive integrity and stress testing ahead of GUI implementation. Implementation and visual sign-off remain ahead.
+**Design discussion, 21 December 2026.** The user approved the three-pane direction and subsequently chose backend-first development with extensive integrity and stress testing before live GUI operation integration. Implementation and visual sign-off remain ahead.
 
 See [filesystem and system risk assessment](RISK-ASSESSMENT.md) for the proposed safeguards and validation sequence.
 
@@ -127,14 +127,14 @@ See [incremental copy contract](BACKEND-CONTRACT.md#incremental-copy-and-folder-
 | 1 | Review [single-file copy milestone](COPY-MILESTONE.md) and its data fixtures; qualify independent verifier against deliberately corrupted fixtures; standalone runner, journal and structured logs |
 | 2 | One regular-file copy to an absent name, with deterministic interruption, synchronization, concurrency and recovery tests; then expand copy capabilities one at a time before same- and cross-filesystem moves |
 | 3 | Dedicated home-drive endurance and backend review; later separate Trash, archive and device failure gates |
-| 4 | Three-pane native GUI, shortcuts, real filesystem browsing, sorting, selection and directory watching |
+| 4 | Three-pane native GUI, shortcuts, simulated browsing, sorting, selection and directory watching; qualified read-only integration |
 | 5 | Live device controls, right-click menus, clipboard, tested file operations and application associations, followed by frontend integration checks |
 | 6 | Previews |
 | 7 | System-wide Open/Save portal integration |
 
 The earlier estimate of 10–15 development iterations preceded the decision to conduct extended backend validation. Reassess scope and effort after establishing the headless engine and measuring test results.
 
-Start with the actual backend using repository-local synthetic files. Exercise the same code intended for the eventual GUI. Extend testing to the designated home-PC drive after identification and authorization, independently of the running resident shell. Build the native frontend only after backend endurance evidence has been reviewed. The proposed visual layout remains the agreed direction for later design work.
+Start with the actual backend using repository-local synthetic files. Exercise the same code intended for the eventual GUI. Extend testing to the designated home-PC drive after identification and authorization, independently of the running resident shell. After the research phase, build the isolated native frontend alongside overnight headless testing. Real operation integration waits for Codex to record technical readiness under the [integration and release rule](MASTER-VALIDATION.md#integration-and-release-readiness). The proposed visual layout remains the agreed direction.
 
 ## System file picker integration
 

@@ -2,6 +2,8 @@
 
 ## Copy-v1 review · 22 December 2026
 
+Record mandatory evidence-based technical sign-off for file manager integration and release; permit parallel isolated native GUI development after research.
+
 Synchronize upstream research status and record the next-session handoff after GLib/GIO checkpoint 6.
 
 Record GLib/GIO Trash lifecycle and local filesystem error findings UP-GIO025–28.

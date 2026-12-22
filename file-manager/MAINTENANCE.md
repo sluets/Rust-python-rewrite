@@ -59,6 +59,8 @@ Record baselines for small-file throughput, large-file throughput, comparison an
 
 Investigate a new defect using disposable fixtures. Confirm the failure, add the regression, fix the relevant mechanism and rerun related cases. Reopen any gate whose evidence is invalidated. Review upstream defect collections as features expand and after release. Retain historical evidence under its original build/version identity.
 
+Each file manager candidate must satisfy the [integration and release readiness rule](MASTER-VALIDATION.md#integration-and-release-readiness), including renewed Codex technical sign-off for affected gates and user release approval before promotion.
+
 ## Shell and desktop maintenance
 
 The shell should also receive security fixes, compatibility checks following compositor, graphics or library updates, and corrections for actual functional or performance problems. A cosmetic dependency release or optional enhancement alone need not trigger an upgrade.
