@@ -1,4 +1,6 @@
 //! Copy-milestone engine. Only a harness-owned regular `src/f` to absent `dst/f`.
+mod tree;
+
 use serde::{Deserialize, Serialize};
 use std::ffi::CString;
 use std::fs::{self, File, OpenOptions};
@@ -274,6 +276,8 @@ struct Request {
     expected_size: u64,
     allow_external: bool,
     no_replace_supported: bool,
+    #[serde(default)]
+    tree: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Record {
@@ -634,6 +638,22 @@ fn finish_published(ctx: &Context, journal: &mut Journal) -> Result<()> {
     Ok(())
 }
 fn spawn_worker(ctx: &Context, journal: &mut Journal, mode: u32, stage: &Dir) -> Result<()> {
+    spawn_transfer(
+        ctx,
+        journal,
+        ctx.src.proc_path().join("f"),
+        stage.proc_path().join("f"),
+        &format!("--chmod=F{mode:o}"),
+    )
+}
+
+fn spawn_transfer(
+    ctx: &Context,
+    journal: &mut Journal,
+    source: PathBuf,
+    destination: PathBuf,
+    option: &str,
+) -> Result<()> {
     let rsync = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW)
@@ -646,9 +666,9 @@ fn spawn_worker(ctx: &Context, journal: &mut Journal, mode: u32, stage: &Dir) ->
     command
         .arg("worker")
         .arg(&ctx.request.rsync)
-        .arg(ctx.src.proc_path().join("f"))
-        .arg(stage.proc_path().join("f"))
-        .arg(format!("--chmod=F{mode:o}"))
+        .arg(source)
+        .arg(destination)
+        .arg(option)
         .arg(parent.to_string())
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -992,8 +1012,9 @@ fn main_inner() -> Result<()> {
         Err(error) => return Err(error),
     };
     match operation {
-        "copy" => copy(&ctx),
-        "recover" => recover(&ctx),
+        "tree-copy" if ctx.request.tree => tree::copy_tree(&ctx),
+        "copy" if !ctx.request.tree => copy(&ctx),
+        "recover" if !ctx.request.tree => recover(&ctx),
         _ => fail("unknown operation"),
     }
 }

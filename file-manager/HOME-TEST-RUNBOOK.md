@@ -94,3 +94,52 @@ python3 -B file-manager/run-validation.py replay \
 ```
 
 Do not delete retained failure cases, recovery objects or journals while investigating. Successful completion of this first run provides evidence only for this narrow copy milestone and the evaluated filesystem/toolchain/runtime. It does not approve replacement, moves, archive extraction, permanent deletion, GUI integration or other filesystems.
+
+## Home-PC quick qualification · 21 December 2026
+
+The user designated the empty Samsung SSD 970 EVO 1 TB for synthetic test writes and run-owned fixture cleanup. Inventory identified `/dev/nvme0n1`, ext4, UUID `196a7b46-a20d-4ccd-aa53-316e2c8ce86b`, mounted at `/home/archlinux/970EVO`. The volume held only `lost+found` before the run and had 870 GiB available. The separate repository ext4 filesystem had 1.7 TiB available. The home PC uses an AMD Ryzen 7 7800X3D and Linux 7.3.8-arch1-1.
+
+The installed `/usr/bin/rsync` reported `3.5.2-g41bbd895`, matched the pinned SHA-256 `245d32392d01cab0f3e1fc358c600660a7e7001f304281eb372f962a62c31b0e` byte for byte, and resolved all shared libraries. The runner therefore used `--rsync /usr/bin/rsync` explicitly. The locked offline release build and strict Clippy completed successfully. Source revision `30e9c52` and built engine SHA-256 `2bcf5f8d8e2d527f3fad3f4d51fbf1179832d85f382f9a8f07132445ce014d47` identify this run.
+
+| Check | Run ID | Result |
+|---|---|---|
+| Independent checker | `20261221-165949-db90c100` | PASS, 16 sabotage cases with clean controls, one expected-failure control, two journal-oracle sabotage checks and separate capability sabotage |
+| Repository-local quick | `20261221-165950-df1e2a9e` | PASS, 48/48 in 10.281 s |
+| 970 EVO quick | `20261221-170000-5bff0ae1` | PASS, 48/48 in 9.842 s |
+
+Both quick suites independently checked 1,760 terminal bytes and passed all three capability probes (occupied-name and absent-name no-replace, directory synchronization). Expected recovery and cancellation outcomes passed. The run ended without unexpected errors or remaining transfer processes. The drive fixtures remain in `/home/archlinux/970EVO/file-manager-run-20261221-170000-5bff0ae1` (1.3 MiB allocated). The complete logs remain under repository-local `target/file-manager-tests/run-<run-id>/`.
+
+Next step is the user-requested evening endurance run. The available capacity permits retain-all mode with a suitably bounded payload and live-data budget, followed by independent read-back after a clean remount. Repeat the drive identity and free-space checks before starting, and use the explicitly verified rsync executable as above. No endurance run or remount was performed during quick qualification.
+
+## Overnight launch · 21 December 2026
+
+The user explicitly authorized the eight-hour retain-all run on the 970 EVO with up to 140 GiB of retained synthetic fixtures. Run `20261221-220909-993c46e8` started at 22:09 local time using the verified `/usr/bin/rsync`, seed 20261221, 64 GiB attempted logical transfer limit, 140 GiB live-data limit, 128 MiB staging limit, 64 MiB file limit, 30,000 operations and one-second interval. Initial qualification passed. The run remains in progress; final evidence and subsequent read-back will be tracked in [TEST-LEDGER.md](TEST-LEDGER.md).
+
+For the morning review, collect drive-health counters before any remount and again after read-back. Compare with the [mid-run SMART baseline](TEST-LEDGER.md#970-evo-hardware-health-baseline--21-december-2026) and check relevant kernel and ext4 error records. Keep any health changes correlated with the run timestamps and failure evidence.
+
+## Round 3 tree-copy qualification · 22 December 2026
+
+The isolated new build avoids modifying the executable already running copy-v1. Build and run repository-local tests with the pinned toolchain and cache:
+
+```sh
+CARGO_HOME="$PWD/target/local-cargo" TMPDIR="$PWD/target/local-tmp" \
+  CARGO_TARGET_DIR="$PWD/target/file-manager-tree-build" \
+  cargo build --offline --locked --release --manifest-path file-manager/backend/Cargo.toml
+python3 -B file-manager/run-tree-validation.py quick
+python3 -B file-manager/run-tree-validation.py bulk --counts 1000 --seeds 20261222
+```
+
+The drive workload requires the prior duration-complete PASS and clean-remount read-back, local tree qualification and an expressly authorized drive. The transition helper waits for the prior summary, captures drive-health data, requests normal unmount/remount through UDisks2, rehashes the previous corpus, performs tree quick qualification and runs the next workload. It stops on an unmet prerequisite, so a denied or failed mount requires review. For the confirmed home test drive and this specific prior run:
+
+```sh
+systemd-inhibit --what=sleep --mode=block \
+  --why="File manager tree qualification and endurance" \
+  bash file-manager/run-home-tree-round.sh 20261221-220909-993c46e8 \
+  /home/archlinux/970EVO 196a7b46-a20d-4ccd-aa53-316e2c8ce86b S467NX0KB16746D
+```
+
+The default bulk workload schedules 12 synthetic trees, three seeds across four sizes, 483,000 source files and 13.34 GiB logical payload. It retains all test roots, verifies each case and rereads the entire corpus at its end. Limits are 100,000 files per tree, up to four counts and three seeds, 64 GiB logical and 140 GiB estimated live data, plus free-space reserves. Per-operation failures stop the run and retain evidence. After the round, use a separately authorized normal clean remount and `python3 -B file-manager/run-tree-validation.py readback --run target/file-manager-tests/run-tree-<id>` for persisted verification. Read-back after an expected interrupted tree validates its retained stage/output and journal; it does not perform automatic recovery. Record results and drive-health deltas in the ledger.
+
+The original copy-v1 run completed with PASS (22,747/22,747) and the normal clean remount and complete 52,295,446,831-byte independent read-back also passed. The five drive tree quick cases passed. Bulk run `run-tree-20261222-061213-52ec6f73` is active, with health snapshots and exact evidence linked in the [test ledger](TEST-LEDGER.md#persisted-read-back-and-round-3-launch--22-december-2026).
+
+The 483,000-file tree workload completed all 12 trees and same-mount retained read-through successfully. The [round 3 completion report](TEST-LEDGER.md#round-3-completion-and-master-plan-reconciliation--22-december-2026) records counters, limitations and evidence paths. Before any new capability workload, follow the work checkout’s master gate order and review the outstanding AR cases. A separate authorized clean-remount read-back of the retained tree corpus is still pending.

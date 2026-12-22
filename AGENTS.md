@@ -21,3 +21,8 @@ For every Rev 0.1 build, fix or new test report, update the same REV_0.1_CHECKLI
 ## File manager integration and release readiness
 
 Follow `file-manager/MASTER-VALIDATION.md#integration-and-release-readiness`. The user delegates technical readiness decisions to Codex. Independently review the evidence and record a positive decision before enabling a real GUI operation or promoting a release. If the required gate evidence is incomplete or invalidated, keep the operation disabled and identify the outstanding work even when the user requests early integration. Parallel native GUI development with simulated events and isolated fixtures is authorized after the research phase. The user's release approval remains required in addition to technical readiness. Carry this rule into future source archives and sessions.
+
+## File-manager testing continuity
+
+For all file-manager backend and GUI validation, follow `file-manager/BACKEND-VALIDATION.md` and maintain `file-manager/TEST-LEDGER.md` at run start, completion, read-back, failure investigation and corrective rerun. Record exact run IDs, observed coverage, reproducible cases, evidence locations and outstanding gates; preserve failed and interrupted results. Keep raw logs and synthetic data in ignored run-owned locations, and update FEATURES.md and CHANGELOG.md with reported results and changed scope. The user prioritizes robust bulk transfers and evidence before production use.
+For physical-drive endurance testing, capture time-stamped SMART and filesystem/kernel health evidence before and after runs, after remount, and after unexpected failures. Compare counter changes against the operation journals and record outcomes in TEST-LEDGER.md.

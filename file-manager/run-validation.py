@@ -429,7 +429,7 @@ def supervisor_death(engine, journal, log, unverifiable=False):
         blocker.wait()
 
 
-def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action="kill", fault=None):
+def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action="kill", fault=None, timeout=120, barrier_timeout=90):
     args = [str(engine), operation, str(journal)] + ([barrier] if barrier else [])
     emit(log, "invoke", argv=args)
     parent = os.getpid()
@@ -452,7 +452,7 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
             if barrier:
                 with selectors.DefaultSelector() as selector:
                     selector.register(process.stdout, selectors.EVENT_READ)
-                    if not selector.select(timeout=90):
+                    if not selector.select(timeout=barrier_timeout):
                         raise TimeoutError(f"barrier {barrier} not reached")
                 line = process.stdout.readline()
                 observed = json.loads(line)
@@ -501,6 +501,15 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
                     request = json.loads((journal / "request.json").read_text())
                     write_fixture_file(Path(request["fixture"]) / "dst/f", b"third\n")
                     observed_identities["third_file"] = list(identity(Path(request["fixture"]) / "dst/f"))
+                    process.stdin.write(b"continue\n")
+                    process.stdin.flush()
+                elif barrier_action == "tree-conflict":
+                    request = json.loads((journal / "request.json").read_text())
+                    target = Path(request["fixture"]) / "dst/tree"
+                    target.mkdir(mode=0o700)
+                    write_fixture_file(target / "old", b"concurrent destination")
+                    observed_identities["third_tree"] = list(identity(target))
+                    observed_identities["third_file"] = list(identity(target / "old"))
                     process.stdin.write(b"continue\n")
                     process.stdin.flush()
                 elif barrier_action == "compete":
@@ -557,7 +566,7 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
                     os.kill(pid, signal.SIGKILL)
                 else:
                     process.kill()
-            rest, _ = process.communicate(timeout=120)
+            rest, _ = process.communicate(timeout=timeout)
             output += rest
         except BaseException:
             if process.poll() is None:

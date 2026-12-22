@@ -1,5 +1,28 @@
 # Changelog
 
+## File-manager bulk tree workload completion · 22 December 2026
+
+Record all 483,000 synthetic source files passing the experimental tree workload and same-mount retained rehash, with unchanged drive error counters. Reconcile the home and work validation documents, preserving master G0/G1 blockers and later qualification gates. Post-remount tree review remains pending. Locked offline all-target checks for both crates passed after the synchronization.
+
+## File-manager copy-v1 endurance completion · 22 December 2026
+
+Record the completed eight-hour 970 EVO copy-only endurance PASS, 22,747 verified operations, health deltas and successful clean remount. All retained cases passed independent post-remount read-back. The next tree quick qualification passed and bulk testing began.
+
+## Preliminary file-manager tree qualification · 22 December 2026
+
+Add the isolated experimental new-name tree-copy path, deterministic independent bulk-tree verifier, retained read-back and a gated home-drive transition helper. Local 48-case copy regression, five tree quick fixtures and 1,000-file bulk case passed. The next drive workload started after the previous endurance result, clean-remount verification and five-case drive tree qualification passed. No automatic interrupted-tree recovery yet.
+
+## File-manager drive-health tracking · 21 December 2026
+
+Record the designated SSD SMART and filesystem-health baseline during the active copy-v1 soak. Add before/after, remount and unexpected-error health evidence to the testing protocol, with timestamped counter comparisons and kernel error correlation.
+
+## Standalone file-manager testing rounds · 21 December 2026
+
+Document progressive reliability tests for large file collections and durable per-run evidence, including failure, replay and read-back history. Record the start of the user-authorized eight-hour 970 EVO retain-all run; completion and clean-remount read-back remain pending.
+
+## Standalone file-manager home-PC quick qualification · 21 December 2026
+
+Verify the pinned backend and independent verifier on the AMD home PC. Locked release build, strict Clippy, verifier qualification and all 48 deterministic cases passed on each of the repository ext4 filesystem and Samsung 970 EVO ext4 test drive. Retain the synthetic drive fixtures and record the exact drive identity and run IDs for the planned endurance test. No backend code change or package installation was required.
 ## Copy-v1 review · 22 December 2026
 
 Record the deferred public file manager CLI proposal for automation and agent workflows.

@@ -1,0 +1,120 @@
+# File manager test ledger
+
+**Updated 22 December 2026.** The [validation plan](BACKEND-VALIDATION.md#development-and-endurance-sequence) defines the progressive test rounds and [evidence retention requirements](BACKEND-VALIDATION.md#evidence-retention-and-review). This ledger tracks observed runs and acceptance status. Keep historical entries when rerunning tests; append the corrective result and link the failure.
+
+## Run index
+
+| Date | Machine / filesystem | Test / run ID | Observed result | Evidence |
+|---|---|---|---|---|
+| 21 Dec 2026 | Intel laptop / Btrfs | Copy-v1 development and qualification | Locked release build and strict Clippy; 48/48 deterministic cases, verifier sabotage and capability controls passed. Seven principal seeded runs: 978 copies, 797,549,155 logical payload bytes, 1,595,110,028 independently checked terminal bytes; local retain-all read-back and replay passed. Historical early failures retained for Btrfs compression metadata and nested worker descendants; fixes rerun. | Laptop `target/file-manager-tests/run-*`; individual IDs unavailable in this checkout. [Prior evidence](BACKEND-VALIDATION.md#current-status). |
+| 21 Dec 2026 | AMD home PC / ext4 | `20261221-165949-db90c100` | PASS, independent checker qualification and capability sabotage | `target/file-manager-tests/run-20261221-165949-db90c100` |
+| 21 Dec 2026 | AMD home PC / repository ext4 | `20261221-165950-df1e2a9e` | PASS, 48/48; 10.281 s; 192 attempted payload bytes; 1,760 independently verified terminal bytes | `target/file-manager-tests/run-20261221-165950-df1e2a9e` |
+| 21 Dec 2026 | AMD home PC / Samsung 970 EVO ext4 | `20261221-170000-5bff0ae1` | PASS, 48/48; 9.842 s; 192 attempted payload bytes; 1,760 independently verified terminal bytes | `target/file-manager-tests/run-20261221-170000-5bff0ae1` |
+| 21 Dec 2026 | AMD home PC / Samsung 970 EVO ext4 | `20261221-220909-993c46e8` | PASS, 22,747/22,747; duration reached, 28,881.489 s including final rehash; clean remount and independent full read-back PASS | `target/file-manager-tests/run-20261221-220909-993c46e8` |
+
+## Round 2 · overnight run in progress
+
+- Start: 21 December 2026, 22:09:09 local time. User explicitly authorized synthetic test writes to the designated 970 EVO and retention up to 140 GiB.
+- Environment: AMD Ryzen 7 7800X3D, Linux 7.3.8-arch1-1, `/dev/nvme0n1`, ext4 UUID `196a7b46-a20d-4ccd-aa53-316e2c8ce86b`, mounted at `/home/archlinux/970EVO`; 870 GiB available before launch, repository filesystem 1.7 TiB available.
+- Engine: source revision `30e9c52`, binary SHA-256 `2bcf5f8d8e2d527f3fad3f4d51fbf1179832d85f382f9a8f07132445ce014d47`; verified rsync 3.5.2-g41bbd895, SHA-256 `245d32392d01cab0f3e1fc358c600660a7e7001f304281eb372f962a62c31b0e`.
+- Limits: 28,800 seconds, 30,000 operations, seed 20261221, one-second interval, 64 GiB cumulative logical input, 140 GiB live fixtures, 128 MiB staging, 64 MiB per file, retain-all. First reached limit or unexpected failure ends scheduling. Sleep inhibitor used; visible terminal kept open.
+- Data: `/home/archlinux/970EVO/file-manager-run-20261221-220909-993c46e8`. Console transcript: `target/file-manager-tests/overnight-20261221-console.log`.
+- Initial observations: checker and capability probes passed; first copies independently verified. No terminal summary or clean-remount read-back yet. Overall result remains pending.
+
+### Completion report fields
+
+For this and subsequent runs, record run ID, round, machine, date and time, source revision, build/utility hashes, command and seed, filesystem/device identity, actual elapsed time and stop reason, scheduled/attempted/completed/rejected files and operations, logical and independently hashed bytes, batch/read-back bytes, expected and unexpected errors, mismatches, canary changes, false successes, worker and staging state, CPU/RSS/descriptors/space trend, remount identity and rehash verdict, evidence paths, coverage gaps, acceptance decision and next action. Add each failure's case ID, observed state, replay recipe, root cause, fix revision and rerun ID. Mark unavailable fields explicitly.
+
+The initial home-PC runbook records build and quick qualification evidence in more detail. [Runbook](HOME-TEST-RUNBOOK.md).
+
+## 970 EVO hardware-health baseline · 21 December 2026
+
+First available snapshot during round 2, after the test had started. UDisks SMART cache timestamp 22:12:02 local time; collected around 22:20. Drive serial `S467NX0KB16746D`, firmware `2B2QEXE7`, NVMe 1.3. Direct `smartctl` access was denied and noninteractive sudo required a password; the existing UDisks service supplied the detailed cached SMART data. The controller was live. This is a mid-run reference; no pre-run SMART snapshot was collected.
+
+| Counter | Observed value |
+|---|---:|
+| SMART critical warning flags | None |
+| Percentage used | 4% |
+| Available spare / threshold | 100% / 10% |
+| Media/data integrity errors | 0 |
+| NVMe error-log entries (lifetime) | 21,078 |
+| Total data written | 93,822,565,888,000 bytes |
+| Total data read | 95,491,036,160,000 bytes |
+| Power-on hours | 15,679 |
+| Controller busy time | 5,371 minutes |
+| Power cycles | 6,093 |
+| Unsafe shutdowns | 1,616 |
+| SMART temperature | 305 K (about 32 °C) |
+| Live hwmon composite temperature at collection | 29.85 °C |
+| Warning / critical temperature time | 0 / 0 |
+| Last reported self-test status | success |
+| ext4 `errors_count` | 0 |
+
+Boot journal entries matching `nvme0` or `EXT4-fs` on this device showed initialization and mounting; one `missing or invalid SUBNQN field` message was logged at device initialization. No matching I/O error, controller reset or filesystem error appeared in the reviewed output. The historical NVMe error-log count is recorded for comparison; inspect changes and actual error details when available before attributing a failure to hardware or code. Record SMART and filesystem/kernel evidence again at completion, after remount and at unexpected failures. The cached SMART timestamp must accompany each snapshot so stale values are identifiable.
+
+Read-only evidence commands for the confirmed device (resolve the device, serial and UDisks path again if enumeration changes):
+
+```sh
+udisksctl info -b /dev/nvme0n1
+udisksctl info -p drives/Samsung_SSD_970_EVO_1TB_S467NX0KB16746D
+busctl --json=short call org.freedesktop.UDisks2 \
+  /org/freedesktop/UDisks2/drives/Samsung_SSD_970_EVO_1TB_S467NX0KB16746D \
+  org.freedesktop.UDisks2.NVMe.Controller SmartGetAttributes 'a{sv}' 0
+cat /sys/fs/ext4/nvme0n1/errors_count
+journalctl -k -b --no-pager -g 'nvme0|EXT4-fs.*nvme0n1'
+```
+
+When privileged access is available, `smartctl -x /dev/nvme0n1` can supply a more detailed report, including error-log details. Use read-only health collection during endurance runs. Keep raw kernel logs and SMART captures local; record sanitized counters, timestamps, changes, and relevant error details here.
+
+## Round 3 preparation · 22 December 2026
+
+A separately built experimental new-name tree engine uses the existing gated rsync worker and checksummed journal, with an exact per-file/directory manifest, private destination stage, verified file and directory synchronization and atomic no-replace publication of the tree. The active copy-v1 binary was kept at its original path; the new binary is `target/file-manager-tree-build/release/file-manager-copy`, SHA-256 `a612beea495ef93a210c3209a248a5959760c708d8f056dcf569c0f9393f0f2b` (source working tree based on `30e9c52`, with uncommitted tree changes). Scope is ordinary single-link files 0600/0644 and directories 0700 under synthetic private fixture roots, ordinary timestamps, no overwrite or source deletion. Interrupted tree stages and possibly published trees remain for manual review; automatic tree recovery and broader metadata support are pending.
+
+| Run ID | Test | Result |
+|---|---|---|
+| `run-tree-20261222-060549-2bf7e753` | Initial tree quick | FAIL, fixture preflight detected parent directories created by Python's recursive mkdir at 0755 instead of required 0700. No tree transfer attempted. Corrected generator to normalize directory modes and timestamps before execution. |
+| `run-tree-20261222-060559-aa506683` | Corrective quick | PASS, 4/4 tree cases (normal, existing destination, pre/post-publication kills); 152 source files, 3,736,330 independently checked bytes. |
+| `run-20261222-060631-965fbb8d` | Existing copy-v1 regression against separate new build | PASS, 48/48, 12.757 s, 1,760 verified bytes. |
+| `run-tree-20261222-060634-9d89c23a` | Quick after root mount-boundary guard and rebuild | PASS, 4/4, 152 source files, 3,736,330 verified bytes. |
+| `run-tree-20261222-060658-72ea2ef4` | Local bulk seed 20261222, 1,000-file tree | PASS, 58,925,883 independently verified terminal bytes, 23.718 s; retained corpus rehash passed. |
+| `run-tree-20261222-060749-492902b7` | Expanded quick with concurrent destination claim | PASS, 5/5, 160 source files, 3,910,027 independently verified bytes, 5.459 s. Late claim preserved the existing subtree and complete stage; interruption cases report no successful commit. |
+
+All above run directories reside in `target/file-manager-tests/` on the AMD home repository ext4 filesystem. Locked offline release build, Rust formatting and strict Clippy passed. No desktop GUI or production data used. The local 1,000-file run exercised a synthetic media/wallpaper/configuration mixture and empty nested directories. Tree quick cases retain the expected failure fixtures and independently rehash them. No power-cut or automatic tree recovery evidence yet.
+
+The user explicitly authorized normal clean unmount/remount of the 970 EVO and the next synthetic retain-all tree workload within 64 GiB logical input and 140 GiB live-data limits. At 06:09 the visible transition terminal started `file-manager/run-home-tree-round.sh` for previous run `20261221-220909-993c46e8`. It waits for the previous duration-complete PASS, then records health, remounts, independently rehashes the old retained data, qualifies the new tree engine on the drive and runs three seeds (20261222–20261224), each with 1,000, 10,000, 50,000 and 100,000 files. Planned total 483,000 files, 14,324,872,938 logical source bytes (13.34 GiB), with retained source and destination trees. The transition stops on a failed prerequisite. The console is `target/file-manager-tests/round3-20261222-console.log`; health snapshots are in `target/file-manager-tests/transition-20261221-220909-993c46e8-20261222-060906`. External tree qualification and bulk results remain pending as of launch.
+
+## Round 2 completion and remount · 22 December 2026
+
+Run `20261221-220909-993c46e8` returned PASS with `duration reached`. All 22,747 attempted copies completed, with no failed verdict, nonzero coordinator exit or nonzero residual worker count across the event records. 26,147,370,837 logical source bytes were attempted, 52,295,446,831 bytes independently terminal-verified, and 104,557,444,849 bytes independently batch-rehashed across 711 batch checks, including the final full-corpus pass. All 22,747 synthetic cases are retained. Elapsed time was 28,881.489 seconds (8 h 1 min 21.489 s, including final rehash); the requested workload reached its time limit. Evidence is the original run directory and console transcript above. The 2,275 resource samples showed a constant five open harness descriptors, peak harness RSS 197,588 KiB, peak child RSS 118,148 KiB, minimum sampled test free bytes 880,526,086,144 and log free bytes 1,785,474,043,904. Last sampled harness CPU time 449.865 s and cumulative child CPU time 780.689 s. These are observed resource samples rather than a comprehensive leak guarantee.
+
+The completion transition captured SSD health at 06:10:36; UDisks cache timestamp was 06:02:02. SMART critical warnings none, wear 4%, spare 100%, media errors 0, lifetime error-log entries 21,078 unchanged, unsafe shutdowns 1,616 unchanged, temperature 298 K (~25 °C), ext4 error count 0. Total written 93,880,274,432,000 bytes (+57,708,544,000 compared with the 22:12 baseline) and read 95,491,085,312,000 bytes (+49,152,000); these are cached device-wide counters, not exact workload-only physical I/O. No new matching I/O/controller/filesystem error appeared in the reviewed kernel output. Raw evidence: `transition-20261221-220909-993c46e8-20261222-060906/health-copy-v1-complete.txt` under `target/file-manager-tests/`.
+
+Normal UDisks unmount and remount succeeded at `/home/archlinux/970EVO` with the expected device UUID and serial; independent full-corpus post-remount read-back began at 06:10. Its final result is pending at this checkpoint.
+
+### Persisted read-back and round 3 launch · 22 December 2026
+
+The post-remount read-back completed at 06:12:08 with PASS, `mount_changed: true`, all 22,747 cases and 52,295,446,831 bytes independently hashed again. Run guard checks passed. Evidence is `target/file-manager-tests/run-20261221-220909-993c46e8/readback-1797937844291682043.jsonl`. This completes the round 2 single-file endurance and clean-remount gate on the tested ext4 hardware.
+
+SMART snapshot after read-back and before bulk launch (UDisks cache timestamp 06:12:02) reported critical warnings none, wear 4%, spare 100%, zero media errors, 21,078 error-log entries unchanged, 1,616 unsafe shutdowns unchanged, no ext4 errors, 306 K (~33 °C), cumulative written 93,881,091,072,000 bytes and read 95,576,902,656,000 bytes. Relative to the mid-run baseline these are +58,525,184,000 written and +85,866,496,000 read bytes, with no new matching kernel errors beyond ordinary unmount/remount messages. Raw health evidence is preserved in `health-after-copy-v1-readback.txt` and `health-before-bulk.txt` in the transition folder.
+
+| Date | Machine / filesystem | Run ID | Observed result |
+|---|---|---|---|
+| 22 Dec 2026 | AMD home PC / 970 EVO ext4 | `run-tree-20261222-061208-470cb4c7` | PASS, all five tree quick cases, 160 source files, 3,910,027 checked bytes, 3.835 s; full retained read-through passed. |
+| 22 Dec 2026 | AMD home PC / 970 EVO ext4 | `run-tree-20261222-061213-52ec6f73` | PASS, three seeds, 12/12 trees, 483,000 source files, 14,324,872,938 logical bytes, 28,649,746,248 terminal verified bytes, 7,362.736 s; same-mount full read-back passed. |
+
+Both run evidence directories are under `target/file-manager-tests/`; corresponding retained tree data is `/home/archlinux/970EVO/run-tree-<id>`. The bulk terminal was left open and sleep inhibited during testing. The transition helper recorded health on completion. Later clean-remount rehash remains pending.
+
+## Round 3 completion and master-plan reconciliation · 22 December 2026
+
+The 970 EVO bulk run `run-tree-20261222-061213-52ec6f73` finished at 08:14:55 local time with PASS. All 12 planned trees and all 483,000 source files completed, across seeds 20261222–20261224. Each tree had exactly its expected inventory and contents, terminal `Finalized:Copied`, zero worker count and zero coordinator exit status. Total attempted logical payload 14,324,872,938 bytes; independently terminal-verified 28,649,746,248 bytes. The complete retained corpus was independently reread in the same mount, with another 28,649,746,248 bytes hashed. Elapsed 7,362.736 s (2 h 2 min 42.736 s) including rehash. An additional clean-remount read-back is still pending. Peak sampled harness RSS 798,428 KiB, minimum sampled test free space 849,884,766,208 bytes. No unexpected failure, worker residue, or integrity mismatch was reported. Full evidence: `target/file-manager-tests/run-tree-20261222-061213-52ec6f73/summary.json`, `events.jsonl`, per-case oracle/verdict/journal, and the transition console. Retained data remains on `/home/archlinux/970EVO/run-tree-20261222-061213-52ec6f73`.
+
+| Files per tree | Seeds passed | Independently terminal-verified bytes per tree |
+|---:|---:|---:|
+| 1,000 | 3/3 | 58,925,883 |
+| 10,000 | 3/3 | 593,448,759 |
+| 50,000 | 3/3 | 2,965,672,343 |
+| 100,000 | 3/3 | 5,931,868,431 |
+
+The completion SMART snapshot (cache timestamp 08:12:02, collected after the run) showed 4% wear, 100% available spare, zero media/integrity errors, unchanged 21,078 lifetime NVMe error-log entries, unchanged 1,616 unsafe shutdowns, no critical warnings, zero ext4 errors, 302 K (~29 °C), zero warning/critical temperature time. Cumulative written 93,950,250,496,000 bytes (+69,159,424,000 since the pre-bulk cached snapshot) and read 95,599,245,824,000 bytes (+22,343,168,000). The counters are device-wide and cached. See `target/file-manager-tests/transition-20261221-220909-993c46e8-20261222-060906/health-bulk-complete.txt`.
+
+Work checkout `295427a` adds the independent AR01–16 review, upstream defect research, and [master validation gates](MASTER-VALIDATION.md#gate-sequence-and-scope). The home tree experiment was run against the earlier isolated candidate based on `30e9c52`, before that work was synchronized. The results establish narrow workload evidence for this experimental tree build. G0/G1 remain open, including the observed cleanup, destination-change and invalid-journal-history failures. G2/G3 prerequisites and automatic tree recovery also remain open. No production mutation capability is approved. Resume the master-plan research and deterministic correction sequence, then repeat affected regressions and endurance on the corrected candidate. Preserve the existing home results for comparison.

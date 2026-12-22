@@ -1,5 +1,29 @@
 # Verification ledger
 
+## File-manager bulk tree workload completion · 22 December 2026
+
+The experimental home tree candidate passed 12/12 seeded trees (483,000 source files, 14,324,872,938 logical payload bytes) in 7,362.736 s, with 28,649,746,248 independently terminal-verified bytes and a complete same-mount rehash of the same byte count. No unexpected failures or remaining workers reported. SSD wear 4%, media errors 0, error-log counter unchanged, ext4 errors 0. Post-remount tree rehash remains pending. The work master review was synchronized with the home source and evidence. Both locked offline all-target Cargo checks (shell and standalone backend) passed after synchronization; no live rebuild or new endurance run was performed. Existing G0/G1 recovery and verification blockers, G2/G3 and automatic tree recovery remain open; the experiment stays isolated. See [test ledger](file-manager/TEST-LEDGER.md#round-3-completion-and-master-plan-reconciliation--22-december-2026).
+
+## File-manager copy-v1 endurance completion · 22 December 2026
+
+The authorized 970 EVO eight-hour retain-all workload returned PASS after 28,881.489 s including final batch rehash. All 22,747 copies passed, with 26,147,370,837 logical bytes attempted, 52,295,446,831 terminal bytes independently verified and 104,557,444,849 batch-rehashed bytes. No residual transfer worker or nonzero coordinator exit was reported. The SSD SMART snapshot remained at 4% wear, 100% spare, zero media errors and unchanged lifetime error-log count; ext4 error count was zero. Clean unmount and remount succeeded, and all retained cases passed independent 52,295,446,831-byte post-remount read-back with changed mount identity. All five tree quick cases passed on the drive. The subsequent bulk run started at this checkpoint; its completed result is recorded above. [Test ledger](file-manager/TEST-LEDGER.md#round-2-completion-and-remount--22-december-2026).
+
+## Preliminary file-manager tree qualification · 22 December 2026
+
+The isolated new-name tree engine passed strict Clippy, locked release compilation, all 48 existing single-file regressions, five local tree quick cases and a 1,000-file local synthetic tree with independent terminal and retained-corpus verification. The initial fixture-mode failure was corrected and retained in the ledger. The tree path uses the gated rsync worker, checksummed journal, complete manifest, stage sync and atomic no-replace directory publication. Automatic tree recovery and broader file/metadata profiles remain pending. The user-authorized copy-v1 clean-remount read-back and drive tree quick qualification passed; the subsequent 483,000-file drive workload started, with the completed result recorded above. [Test ledger](file-manager/TEST-LEDGER.md#round-3-preparation--22-december-2026).
+
+## File-manager drive-health tracking · 21 December 2026
+
+Recorded the first 970 EVO SMART snapshot during the active overnight run through UDisks, with 4% used, 100% available spare, zero media errors, zero critical warning flags and zero ext4 errors. The existing 21,078 lifetime NVMe error-log entries are recorded for future delta comparison. Direct smartctl access required privileges and was unavailable. The [test ledger](file-manager/TEST-LEDGER.md#970-evo-hardware-health-baseline--21-december-2026) records exact counters, snapshot timing and collection commands. Future physical-drive rounds include before/after health checks, remount and failure correlation.
+
+## Standalone file-manager testing rounds · 21 December 2026
+
+The user prioritized reliable transfers of thousands of files and comprehensive test records. The [validation plan](file-manager/BACKEND-VALIDATION.md#development-and-endurance-sequence) now sets progressive bulk-copy, metadata/conflict, move, recovery, extended endurance and GUI acceptance rounds, with proposed synthetic trees up to 100,000 files. [TEST-LEDGER.md](file-manager/TEST-LEDGER.md) indexes prior evidence and the active eight-hour 970 EVO run `20261221-220909-993c46e8`. Initial qualification passed; overall result and clean-remount read-back remain pending. No new backend change or completed endurance result.
+
+## Standalone file-manager home-PC quick qualification · 21 December 2026
+
+The user designated the empty Samsung SSD 970 EVO 1 TB for synthetic file-manager testing. On the AMD Ryzen 7 7800X3D home PC (kernel 7.3.8-arch1-1), the locked offline release build and strict Clippy passed. Installed rsync 3.5.2-g41bbd895 matched the pinned executable SHA-256 and all shared-library dependencies resolved. The independent verifier passed its 16 sabotage cases, clean controls, expected-failure control, two additional journal-oracle sabotage checks and capability-probe sabotage. All 48 deterministic copy-v1 cases passed on both repository-local ext4 and the designated ext4 drive, with 1,760 terminal bytes independently checked per suite, including guards. Both filesystems passed absent-name and occupied-name no-replace and directory-sync capability probes. The 970 EVO run retained 1.3 MiB of fixtures. No unexpected failure or remaining transfer process was observed. Overnight endurance and clean-remount read-back remain pending. See [home test evidence](file-manager/HOME-TEST-RUNBOOK.md#home-pc-quick-qualification--21-december-2026).
+
 ## Copy-v1 review · 22 December 2026
 
 Added a deferred public CLI design proposal for verified operations and structured results. Original backend and GUI qualification retain priority. No implementation or tests.
