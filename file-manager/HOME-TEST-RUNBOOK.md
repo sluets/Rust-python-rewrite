@@ -55,6 +55,8 @@ Review the result and actual mount identity before proceeding. The `--allow-driv
 
 ## First overnight run
 
+For the successive overnight and workday runs, see the [extended qualification schedule](BACKEND-VALIDATION.md#extended-qualification-schedule). Select the next workload after reviewing the previous results, rotate seeds and workload profiles, and requalify affected deterministic cases after changes. The longer schedule includes planned adapters and later-gate operations. Run the currently supported commands within their qualified scope.
+
 Choose the duration, operation limit, logical transfer budget, live-data budget and maximum file/staging size after seeing the actual drive capacity and free space on the repository filesystem. The following is a starting eight-hour rolling-batch run. It has a one-second delay between copies, a 64 GiB attempted-transfer limit, a 256 MiB live fixture budget, at most 64 MiB per input file, and at most 128 MiB staging reservation. The run stops at whichever duration, count, budget or failure condition happens first. `PASS` indicates the cases that actually ran passed, and the summary reports the reason the run ended.
 
 ```sh

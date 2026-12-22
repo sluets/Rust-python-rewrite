@@ -2,6 +2,8 @@
 
 ## Copy-v1 review · 22 December 2026
 
+Documented public upstream testing practices and a proposed extended home-PC qualification schedule. See [upstream testing practices](file-manager/UPSTREAM-RESEARCH.md#public-upstream-testing-practices) and [endurance schedule](file-manager/BACKEND-VALIDATION.md#extended-qualification-schedule). Source survey and planning evidence only.
+
 **Qualification still open.** The [G1 checklist](file-manager/MASTER-VALIDATION.md#g1-exit-checklist) now requires executable AR01–16 cases and confirmation on both machines. AR09–16 are proposals. The new runner outcomes and cleanup rules are requirements awaiting implementation. No additional tests ran for this documentation update.
 
 The [master plan](file-manager/MASTER-VALIDATION.md) records AR01–08 and maps 272 review scenarios. Five additional synthetic laptop probes used the same release engine and fixture layout described below. Each included two recovery attempts. At `after_cleanup_intent_before_rmdir`, deleting dst/f or moving it aside and installing an identical copy under a different inode left a historical Copied result (AR04–05). At `after_sync_and_publish_intent_before_rename`, killing the coordinator and appending a checksummed sequence 7 derived from the prior record with state Finalized, verdict Copied and reason removed produced Copied twice with no destination and intact staging (AR06). This deliberately invalid transition needs rejection. Continuing with a rival destination and missing source preserved both the rival and staged original under RecoveryRequired (AR07). An unchanged control copied and replayed successfully (AR08).

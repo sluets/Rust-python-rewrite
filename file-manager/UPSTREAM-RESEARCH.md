@@ -216,3 +216,17 @@ Downloaded and signature-verified the Arch `rsync-3.5.2-3-x86_64` package, extra
 Rsync printed 100% during the failed write test, reinforcing the need to check process completion. It did return an explicit error and nonzero status, unlike the ambiguous libfm move return. These tests establish useful preliminary evidence for the choice, with cross-filesystem moves, directory merge conflicts, metadata policies, removable media interruptions and crash durability still awaiting validation. Rsync's default publication is per file, so a directory tree is not an indivisible transaction. The application's staging and commit rules remain relevant.
 
 **Selection:** use rsync as the preferred transfer engine for the standalone file manager, subject to the remaining failure and integration tests. Keep the prior libfm checkout and observations for reference. No upstream patches, system installations or production code changes were made.
+
+## Public upstream testing practices
+
+Reviewed 22 December 2026. Public test sources and release records show how mature projects approach regression testing and release qualification.
+
+| Project | Observed practice | Application to Shell Lab |
+|---|---|---|
+| KDE Dolphin / KIO | Parameterized transfer tests, existing-name conflicts, simulated user decisions, cross-partition moves and progress accounting during 200-file jobs. [KIO job tests](https://github.com/KDE/kio/blob/master/autotests/jobtest.cpp) | G2 conflict decisions, G6 move cases and G10 progress checks against completed items |
+| GNOME Nautilus | Headless and display test suites in CI, coverage reports and alpha/beta/release-candidate iterations. Release notes document fixes in archive cancellation, cross-volume conflicts, FAT names and enumeration. [CI configuration](https://github.com/GNOME/nautilus/blob/main/.gitlab-ci.yml) · [Release history](https://github.com/GNOME/nautilus/blob/main/NEWS) | G1 onward headless regressions, G8 archive cancellation and G10 isolated UI tests |
+| Ubuntu Nautilus package | Manual acceptance checks for creation, rename, move, Trash and restore. [Desktop test plan](https://ubuntu.com/project/docs/maintainers/test-plans/desktop-team/Nautilus/) | G10 end-to-end release checklist using the actual GUI |
+| GLib/GIO | Asynchronous file operations, cancellation, monitoring and symbolic-link replacement regressions. [File tests](https://github.com/GNOME/glib/blob/main/gio/tests/file.c) | G0 adapter qualification, G4 link behavior and G9–G10 event handling |
+| rsync | Disposable filesystem and mount fixtures, capacity exhaustion, metadata and path tests, version/platform matrices, optional memory instrumentation and release-archive qualification. [Test documentation](https://rsync.samba.org/ftp/unpacked/rsync/testsuite/) · [Test runner](https://github.com/RsyncProject/rsync/blob/master/runtests.py) | G0 checker and transfer qualification, G1 storage and resource errors, G4 filesystem profiles and release-package testing |
+
+These sources describe publicly visible tests. They do not establish a universal minimum copy count, soak duration or complete account of the projects' internal release testing. The proposed Shell Lab durations are local engineering targets. Review the specific upstream version used by the backend before running its tests or translating cases. Record the upstream revision and equivalent local fixture ID, including any differences in our expected preservation policy. Existing PC restrictions apply to all upstream test runs.

@@ -136,6 +136,24 @@ The durations below are proposed starting targets rather than measurements or pe
 
 After the GUI is connected, repeat the same backend suite and add UI-specific tests of selection, conflict dialogs, cancellation and operation results. Any change to the engine, transfer tool version or relevant filesystem handling reopens the affected regression checks. The plan calls for sustained validation before test data is replaced by valuable user files. Existing shell software remains independent of these tests.
 
+### Extended qualification schedule
+
+The user is willing to dedicate overnight and workday home-PC runs over several weeks to backend qualification. Use the following proposed starting schedule alongside the existing seven stages and [master gate sequence](MASTER-VALIDATION.md#gate-sequence-and-scope). Gate prerequisites apply to every workload. Only exercise enabled operations and qualified fault adapters. The [public upstream testing survey](UPSTREAM-RESEARCH.md#public-upstream-testing-practices) informs the workload selection.
+
+| Workload | Proposed duration or frequency | Evidence |
+|---|---|---|
+| Deterministic regressions and checker qualification | Every relevant change | All required cases, exact fault evidence, preserved inventories and repeated recovery |
+| Randomized fault combinations | 8–12 hours | Confirmed fault coverage by phase, type and seed |
+| High-density small-file jobs | 12–24 hours | Item counts, exact hashes, journal growth and resource trends |
+| Large-file and mixed-size copies | 12–24 hours | Byte totals, large-file boundaries, bounded memory and retained readback |
+| Repeated crash and recovery | Overnight | Exact interrupted states, durable decisions, worker exit and repeat recovery |
+| Mixed randomized operations | 24–72 hours after the corresponding gates qualify | Per-operation and per-item outcomes, conflicts and recovery |
+| Final cumulative endurance | Several days after fixes and gate-specific qualification | Reviewed manifests, remount evidence, bounded resources and no unresolved integrity failure |
+
+Rotate seeds, file sizes, name distributions, fixture shapes, capacity margins and interruption points. Keep each run independently bounded by the configured space, byte, time and operation budgets. Account for actual attempted and completed work, distinguish retained from reclaimed fixtures and record the hardware, filesystem, binary identity, fixture revision and seed. Review failures and requalify affected tests before the next long run. Repeat relevant boundary cases across different filesystem profiles as they become supported. Deliberate power cuts, detach and genuine storage exhaustion use the isolated storage arrangements above.
+
+Green endurance results accumulate evidence against the build tested. They do not close a gate with missing deterministic regressions or unresolved fault coverage. A 50,000-file workload of independent single-file jobs covers density, with directory-tree transactions separately qualified at G3. Evaluate remaining coverage at the end of each run to select the next workload. There is no fixed multi-week test quota.
+
 ## Current status
 
 The earlier repository-local evaluation demonstrated direct libfm/GIO overwrite failures and false-success reporting. Unmodified rsync passed a limited comparison that included recursive transfer, replacement, injected write and synchronization errors and interrupted replacement. Those tests were conducted against utilities, before construction of the headless operation engine.
