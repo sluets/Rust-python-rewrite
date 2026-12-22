@@ -2,6 +2,8 @@
 
 ## Copy-v1 review · 22 December 2026
 
+Synchronize upstream research status and record the next-session handoff after GLib/GIO checkpoint 6.
+
 Record GLib/GIO Trash lifecycle and local filesystem error findings UP-GIO025–28.
 
 Record GLib/GIO filesystem monitoring and event delivery review UP-GIO020–24.

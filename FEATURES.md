@@ -2,6 +2,8 @@
 
 ## Copy-v1 review · 22 December 2026
 
+Updated upstream research progress, source inventory and session handoff after GIO checkpoint 6. GIO consolidation and deeper GVfs review remain pending. No additional tests.
+
 Reviewed six GLib/GIO Trash and local error-handling changes. UP-GIO025–28 cover later removal feasibility, restore metadata ordering, containing-mount routing and failed replacement staging. No local tests.
 
 Reviewed seven GLib/GIO monitor changes and retrieved event/monitor-selection source. UP-GIO020–24 cover overflow visibility, unpaired rename notifications, monitor teardown, idle dispatch and remote polling fallback. No local monitor tests.
