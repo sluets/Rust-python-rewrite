@@ -65,3 +65,53 @@ Five reviewed patches grouped into four proposed regression families. No local r
 ### UP-NEMO005 — copy metadata overrides destination ownership policy
 
 [58846d5db828125c50a2b9ef2e65b6db83d5a630](https://github.com/linuxmint/nemo/commit/58846d5db828125c50a2b9ef2e65b6db83d5a630), 24 March 2026, fixes issue 3730, already identified in the initial source survey. Patch removes the extra ALL_METADATA application to copied files and limits directory ALL_METADATA to moves. G1/G4/G6, E/D, K16/G03/G09. Review destination setgid directory inheritance, foreign source group, ordinary and privileged mode bits, directories and cross-device moves separately. The existing worker uses --no-owner and --no-group; independently verify final owner, group and policy mode after staging and publish, including inherited groups and metadata failures. No elevated execution needed for ordinary group-inheritance cases; unsupported fixtures remain open. Pending.
+
+## Checkpoint 2 · Move decisions, provider profiles and mount interaction
+
+All nine named handoff patches inspected as ancestors of pinned HEAD `4aea5878ddc2ce4ce0e086980f080b14ed6f1111` (2,700 reachable commits). The local partial clone was restored and matched the recorded count. Fifteen distinct selected patches including the ownership audit follow-up; no upstream or local tests.
+
+### UP-NEMO006 — fallback destination and initialized conflict policy
+
+Sources: [a4b2add54b1f687cd6ba11386c5d83cfdbaf9551](https://github.com/linuxmint/nemo/commit/a4b2add54b1f687cd6ba11386c5d83cfdbaf9551), 1 June 2026, issue 3772, and [78f2e09be9ce24d52cfb0c9ba1971826e5ea85fa](https://github.com/linuxmint/nemo/commit/78f2e09be9ce24d52cfb0c9ba1971826e5ea85fa), 20 December 2021. The former retains the chosen destination in the fallback object to avoid another conflict prompt; the latter initializes the auto-rename policy before move preparation. The first shares the mechanism of UP-NAU005, while the latter shows why default policy state must be explicit.
+
+G2/G3/G6, D/F/A, P02–09, M03, IC08/13, UP-NAU005/017, UP-THU003. Test unset, cancelled, Skip, Keep Both and confirmed replacement decisions; ensure no cached policy carries over to unrelated items. Force qualified fallback, late collision, lost response and retry. Preserve accepted name binding and actual per-item authorization. Pending.
+
+### UP-NEMO007 — Trash restoration must retain original name semantics
+
+Source: [28e7af2058f25f14021ec8a5a774126449ff27eb](https://github.com/linuxmint/nemo/commit/28e7af2058f25f14021ec8a5a774126449ff27eb), 22 February 2016, cites Nautilus `ecee8be850b8342c804de2ecc3e613b99a20a010`. The name fallback now consults the original-path Trash attribute before the ordinary copy-name field. This corroborates Caja and GVfs restoration identity issues rather than a distinct operation protocol.
+
+G7, D/F, D11–12, N50–52, UP-CAJA001, UP-GVFS003. Verify original raw-byte path separate from internal payload name, missing/ambiguous restore metadata and occupied restoration target. Do not infer a target from a display label or allow path escape. Pending.
+
+### UP-NEMO008 — local-looking path is not a verified filesystem identity
+
+Source: [99ea0a091ab712671f52fdf73ffb7eab4efb44d4](https://github.com/linuxmint/nemo/commit/99ea0a091ab712671f52fdf73ffb7eab4efb44d4), 8 November 2015. Queue admission adds a same-filesystem comparison alongside native-path checks before starting certain small copy/move jobs immediately. The change concerns scheduling, not source removal authority, and uses a first-source lookup.
+
+G1/G3/G9, D/F/A, N01–02, U11/U16–18, AR16, UP-RS033/034, UP-LFM006. Qualify local paths on distinct underlying mounts, unavailable or conflicting filesystem evidence, mixed-volume selection and provider change. Schedule under bounded resources using per-item capabilities; independently verify actual mount identity before any mutation. Pending.
+
+### UP-NEMO009 — filesystem-name conversion must use an explicit profile
+
+Sources: [cda3ee12b7fbebf9257a2a30425a2cd3fe1e198f](https://github.com/linuxmint/nemo/commit/cda3ee12b7fbebf9257a2a30425a2cd3fe1e198f) and [a1a085f4a16ec051bb23681d923ecfadae7b453a](https://github.com/linuxmint/nemo/commit/a1a085f4a16ec051bb23681d923ecfadae7b453a), 14 December 2020. The patches include native NTFS and a generic FUSE filesystem class in filename replacement logic. The commit explicitly notes that FUSE is not a specific filesystem format. These transformations are compatibility policy choices, not a universal property of the path or provider.
+
+G2/G4, D/F, S07–12, N10–14, UP-NAU010, UP-GIO006. Test supported filesystem-specific reserved names, length, case/normalization collisions and two names with equivalent converted results. Refuse or require an explicit accepted mapping; preserve raw originals and every conflicting target. Pending.
+
+### UP-NEMO010 — missing desktop mount-operation provider
+
+Source: [91037e9e165b1e3f38101bd44fad55ea8226614b](https://github.com/linuxmint/nemo/commit/91037e9e165b1e3f38101bd44fad55ea8226614b), 28 August 2026, linked Linux Mint Wayland issue 134. The new wrapper checks whether the GTK mount-operation handler exists and takes an alternate process-list presentation path when Wayland lacks it. This is an availability/lifecycle lesson for our native Wayland environment, not a GTK dependency requirement or authority to override busy mounts.
+
+G9/G10, F/A/D, U05–10/U15–18, V06, UP-GVFS004/013. Simulate absent, changed and delayed desktop authorization/interaction handler, busy volume, cancellation and denied request. Show unavailable/busy outcome, do not force unmount or kill unrelated processes, and verify actual device state. Pending.
+
+### UP-NEMO011 — zero or unavailable capacity requires explicit state
+
+Source: [ed62c9e1a50c5347aec1be3d5f9cf0fc5fa201c2](https://github.com/linuxmint/nemo/commit/ed62c9e1a50c5347aec1be3d5f9cf0fc5fa201c2), 1 May 2018. Some media provide all-zero capacity fields. The sidebar previously divided by total capacity; the fix guards positive total and keeps an unavailable indicator. UI arithmetic must also distinguish unknown from genuinely full, separately from mandatory transfer reservations.
+
+G0/G1/G9/G10, F/A, F01–03, N33, U16–17, UP-NAU007. Test zero/missing/contradictory capacity, stale sample and legitimate full media, checked ratios and byte arithmetic. Refuse work if required reservation evidence is unavailable and report the actual cause. Pending.
+
+### UP-NEMO012 — conflict display must account for incomplete metadata
+
+Source: [d8096a9af7b0afa3307300848cf61e8bae8b9795](https://github.com/linuxmint/nemo/commit/d8096a9af7b0afa3307300848cf61e8bae8b9795), 29 October 2026, issue 3828. The conflict dialog requests directory counts before presenting the compared entries and supplies fallback size text where unavailable, refining the earlier premature dialog response in UP-NEMO001.
+
+G2/G3/G10, F/A/D, P04–07, H03, R02–04/R10–15, UP-DOL011/012, UP-THU011. Test missing, delayed or cancelled metadata, changed directory while counting, failed count and late response. Present explicit partial/unknown information and require a valid immutable conflict binding before applying a decision. Pending.
+
+### Resume
+
+Twelve finding IDs recorded, including the nine named follow-up patches grouped into seven families. Consolidate shared application mechanisms with Nautilus, Thunar and Caja. Broader source histories and linked issue discussions remain open; no qualification result.

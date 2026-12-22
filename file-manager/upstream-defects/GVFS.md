@@ -196,3 +196,25 @@ All nine named handoff candidates have been inspected; six additional shared job
 ## Checkpoint 6 · coverage consolidation
 
 All 21 recorded finding IDs are mapped in [GVFS-COVERAGE.md](GVFS-COVERAGE.md), with shared GIO, KDE and rsync mechanisms and explicit deferred provider-specific behavior. No further patch review or executable tests in this consolidation. Continue the remaining component queue; broader GVfs source and issue review remains open.
+
+## Checkpoint 7 · Independent audit and watcher-thread follow-up
+
+Three additional recorded follow-up patches checked against the pinned HEAD, bringing the total to 30 selected patches. The two previously uncited GVfs candidates in the independent audit and the predecessor to the subscriber-list correction (UP-GVFS009) are now inspected. No runtime execution.
+
+### UP-GVFS022 — transfer completion omitted output close
+
+Source: [6af03154d8ca46bf91281cd30f84a2b9ede08689](https://github.com/GNOME/gvfs/commit/6af03154d8ca46bf91281cd30f84a2b9ede08689), 1 December 2020. The FTP pull implementation used a private copy loop then released the output object without explicitly closing it. The patch adopts a shared splice helper with the target-close flag and an error result. The upstream commit identifies possible data loss; the patch does not independently establish the helper's durable completion behavior. FTP remains deferred.
+
+G0/G1/G5/G10, D/F, F06/F20, RS05, UP-GIO009/017, UP-RS004, UP-GVFS015. Add to the existing close/sync outcome family: confirm completed data writes followed by a target-close failure, cancellation or late worker error; require exact post-state and no premature successful receipt. A transfer helper's explicit close flag needs independent qualification if adopted. Pending.
+
+### UP-GVFS023 — signed write failure converted to an unsigned count
+
+Source: [f45b677201abb6b8471fa5bc935afda420c28c39](https://github.com/GNOME/gvfs/commit/f45b677201abb6b8471fa5bc935afda420c28c39), 19 November 2009, linked GNOME bug 598561. The metadata builder stored the return of its write operation in an unsigned size, so the subsequent negative-error test could never succeed. The correction preserves the signed result. The issue's data-loss attribution was described as suspected by upstream; it is not a local reproduction.
+
+G0/G1/G7, D/F, F04–06/F16–17, N62–63, UP-RS012/025, UP-GIO015. Exercise negative errno, zero return, short positive writes and complete writes at journal, metadata and native worker boundaries with checked conversion only after success. Compare actual records and payloads; preserve earlier valid history, retain incomplete state and refuse to commit on failed required writes. Audit FFI signed-to-unsigned conversions and separate attempted bytes from completed bytes. Pending.
+
+### UP-GVFS024 — moving watcher I/O off the dispatch thread changes ownership requirements
+
+Source: [890b2a747bbcd9ed220fb217aba41b9ef0188ba1](https://github.com/GNOME/gvfs/commit/890b2a747bbcd9ed220fb217aba41b9ef0188ba1), 29 June 2023, linked Red Hat bug 2152538. Blocking Trash rescans and monitoring registration could stall the shared backend and callers when storage was stale. The patch introduces a dedicated worker context for watcher operations, queues monitoring asynchronously and waits for rescan where required. Later UP-GVFS009 fixes a subscriber-list race exposed by the resulting cross-thread event emission. This is a useful paired change/follow-up rather than evidence that a worker alone resolves all responsiveness issues.
+
+G7/G9/G10, A/F/D, R02/R07/R12–15, H09, X05–07, UP-GVFS009/012, UP-DOL010, UP-GIO019/022. Simulate slow/unavailable Trash volumes, watch setup before discovery and early registration response, queued rescans, shutdown/cancel and simultaneous view changes. Keep the UI responsive while a provider is unavailable, indicate incomplete inventory, require live identity before mutation, and verify the worker/subscriber lifecycle across queued and completed requests. Pending.

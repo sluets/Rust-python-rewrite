@@ -1,5 +1,25 @@
 # Changelog
 
+## Caja research follow-up · 22 December 2026
+
+Record ten additional Caja patch inspections and six new findings, retaining overlapping Nautilus/Nemo/GVfs references. Resume libfm.
+
+## Nemo research follow-up · 22 December 2026
+
+Record nine pinned Nemo fixes with seven new finding IDs. Resume Caja.
+
+## Thunar research follow-up · 22 December 2026
+
+Record the seven handoff candidates and related verification, intermediate-file and conflict-policy follow-ups. Add eight finding records. Resume Nemo/Caja comparison.
+
+## Nautilus research checkpoints · 22 December 2026
+
+Restore all 18 pinned public histories on the home PC and verify commit counts. Record 17 additional Nautilus patch inspections and 12 new findings with exact revision links and gate mapping. Resume Thunar next.
+
+## GVfs audit follow-up · 22 December 2026
+
+Record the remaining named GVfs audit candidates and watcher-thread predecessor, consolidating 24 findings across 30 reviewed patches. No backend changes or test execution.
+
 ## File-manager research continuation · 22 December 2026
 
 Consolidate the 28 GIO and 21 GVfs findings with existing rsync/KDE and master gate requirements. Retrieve the original pinned GVfs history on the home PC and inspect 21 additional public patches. Record new mechanisms, fixture requirements and the Nautilus handoff. No backend changes or test execution.

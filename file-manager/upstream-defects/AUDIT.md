@@ -46,3 +46,7 @@ git log HEAD --format='%H %s' -i --extended-regexp --grep='data.loss|data corrup
 ```
 
 Search results include unrelated commits. Path-scoped examination and explicit candidate dispositions are required for a deeper review. The initial pass is accepted as research input; comprehensive defect review remains open. No backend tests were run in this audit.
+
+**Home continuation:** both GVfs audit candidates were inspected at the original pinned history and are now recorded as UP-GVFS022–23. The watcher-thread predecessor to UP-GVFS009 is UP-GVFS024. See [GVfs checkpoint 7](GVFS.md#checkpoint-7--independent-audit-and-watcher-thread-follow-up).
+
+The two named Nautilus audit commits have now been inspected (UP-NAU016–17). See [Nautilus checkpoint 2](NAUTILUS.md#checkpoint-2--file-operation-follow-ups-and-independent-audit).

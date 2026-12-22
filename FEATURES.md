@@ -1,5 +1,25 @@
 # Verification ledger
 
+## Caja research follow-up · 22 December 2026
+
+Inspected ten additional pinned Caja patches, bringing the total to ten findings across 14 patches. Recorded shared creation errors, removable-mount reconciliation, fallback name scope, queue/zero-rate estimates, self-move and original Trash metadata requirements. No tests executed.
+
+## Nemo research follow-up · 22 December 2026
+
+Inspected all nine named Nemo candidates, adding seven mechanism groups for fallback decisions, Trash restore names, mount identity, filename conversion, missing Wayland handler, capacity and conflict metadata. Twelve findings recorded across 15 selected patches. No local tests.
+
+## Thunar research follow-up · 22 December 2026
+
+Inspected 11 Thunar patches (one previously cited) at its pinned history; 13 findings across 16 distinct inspected patches. New requirements cover independent digest failure, precise per-item transfer/removal diagnostics, optional undo versus required journals, nonempty Trash restore, status snapshot cancellation, stage ownership/replacement and contradictory metadata outcomes. No tests executed.
+
+## Nautilus research checkpoints · 22 December 2026
+
+Restored all 18 pinned upstream histories and verified their 144,483-commit inventory. Inspected 17 additional Nautilus patches, including all named handoff and audit candidates and relevant follow-ups, for 21 total findings across 27 patches. Added defensive requirements for naming, permission preservation, busy unmount, archive failure and worker lifetime, fallback authorization, clipboard and selection. No local tests.
+
+## GVfs audit follow-up · 22 December 2026
+
+Reviewed three recorded follow-up patches at the pinned GVfs revision. UP-GVFS022–24 cover omitted output close, signed write failure accounting and the watcher-thread change preceding a subscriber race. All 24 findings now map to existing or pending coverage; no tests executed.
+
 ## File-manager research continuation · 22 December 2026
 
 Consolidated all 28 GLib/GIO findings from 39 previously reviewed patches into shared gate and regression families. Restored the pinned public GVfs history on the home PC (6,834 reachable commits), inspected 21 additional ancestor patches from the named handoff queue and related job/refusal candidates, and consolidated all 21 GVfs findings. New findings cover Trash policy/metadata/count reconciliation, subscription and cancellation lifecycle, incomplete replies, stale queued requests, backup fallback, complete byte accounting and mount identity. No local tests or upstream builds executed. The [handoff](file-manager/upstream-defects/README.md) now resumes with Nautilus, and [master validation](file-manager/MASTER-VALIDATION.md) retains G0/G1 blockers.
