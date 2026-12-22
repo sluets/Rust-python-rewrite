@@ -9,9 +9,9 @@ Started 22 December 2026. Review one component at a time, starting with rsync be
 | 1 | rsync | Ten-topic review consolidated, [coverage index](RSYNC-COVERAGE.md); broader history review ongoing |
 | 2 | KIO | Current batches consolidated, [KDE coverage](KDE-COVERAGE.md); broader review pending |
 | 3 | GIO / GLib / GVfs | [GIO coverage index](GIO-COVERAGE.md) and [GVfs coverage index](GVFS-COVERAGE.md) consolidated; broader history pending |
-| 4 | Nautilus | First pass paused by user direction, [checkpoint 1](NAUTILUS.md) |
-| 5 | Thunar | First pass paused by user direction, [checkpoint 1](THUNAR.md) |
-| 6 | Nemo / Caja | First passes paused, [Nemo checkpoint 1](NEMO.md) and [Caja checkpoint 1](CAJA.md) |
+| 4 | Nautilus | 21 findings across 27 inspected patches; [checkpoint 3](NAUTILUS.md); broader review pending |
+| 5 | Thunar | 13 findings across 16 distinct inspected patches; [checkpoint 2](THUNAR.md); broader review pending |
+| 6 | Nemo / Caja | [Nemo checkpoint 2](NEMO.md), 12 findings; [Caja checkpoint 2](CAJA.md), 10 findings |
 | 7 | PCManFM / libfm | First pass paused, [checkpoint 1](LIBFM.md) |
 | 8 | UDisks2 | First pass paused, [checkpoint 1](UDISKS2.md) |
 | 9 | libarchive | First pass paused, [checkpoint 1](LIBARCHIVE.md) |
@@ -28,14 +28,14 @@ Keep source clones and generated search output under ignored `raw/`. Keep review
 
 ## Resume · session handoff, 22 December 2026
 
-The [ten-item rsync review sequence](REVIEW-SEQUENCE.md) records the user-requested topic order. All ten initial topic reviews are checkpointed; see the [35-finding coverage index](RSYNC-COVERAGE.md). Current KIO/Dolphin batches are [consolidated](KDE-COVERAGE.md). The GLib/GIO checkpoints are [consolidated](GIO-COVERAGE.md). Deeper GVfs review covered 21 additional patches and 15 new findings, with all 21 IDs [consolidated](GVFS-COVERAGE.md). Remaining rsync, KDE, GIO and GVfs research stays open.
+The [ten-item rsync review sequence](REVIEW-SEQUENCE.md) records the user-requested topic order. All ten initial topic reviews are checkpointed; see the [35-finding coverage index](RSYNC-COVERAGE.md). Current KIO/Dolphin batches are [consolidated](KDE-COVERAGE.md). The GLib/GIO checkpoints are [consolidated](GIO-COVERAGE.md). Deeper GVfs review covered 24 additional patches and 18 new findings, with all 24 IDs [consolidated](GVFS-COVERAGE.md). Remaining rsync, KDE, GIO and GVfs research stays open.
 
 ### Next session
 
 1. Completed: [GIO-COVERAGE.md](GIO-COVERAGE.md) maps all 28 finding IDs from the six prior patch checkpoints, including the Windows-specific exclusion, existing related fixtures and shared pending requirements.
-2. Completed: master plan/indexes updated, [GVfs](GVFS.md) raw clone restored at its recorded HEAD, all nine named handoff candidates and twelve additional patches inspected, with 21 total finding IDs consolidated in [GVFS-COVERAGE.md](GVFS-COVERAGE.md).
-3. Resume the [Nautilus checkpoint](NAUTILUS.md) next at recorded revision `46ddf262b21c963629d6f38396cac26a512cd4bd`, then Thunar and remaining components in the work queue. The home PC lacks the other ignored raw clones; retrieve each pinned public history when needed. Six additional repositories still need their first review pass. Broader histories, linked issues, follow-up fixes, release notes and advisories remain open for all components as applicable.
+2. Completed: master plan/indexes updated, [GVfs](GVFS.md) raw clone restored at its recorded HEAD, all nine named handoff candidates and fifteen additional patches inspected, with 24 total finding IDs consolidated in [GVFS-COVERAGE.md](GVFS-COVERAGE.md).
+3. Completed the named [Nautilus](NAUTILUS.md) handoff/audit candidates and additional application fixes. Completed the [Thunar](THUNAR.md) handoff candidates and related follow-ups. Completed deeper [Nemo](NEMO.md) and [Caja](CAJA.md) batches; resume [libfm](LIBFM.md) next, then remaining components. All 18 pinned raw histories are now available on the home PC and their commit counts matched. Six additional repositories still need their first review pass. Broader histories, linked issues, follow-up fixes, release notes and advisories remain open for all components as applicable.
 
 The [independent audit](AUDIT.md) records the earlier collection and corrections. The [source inventory](INVENTORY.md) provides the exact retrieved revisions for all 18 repositories (144,483 reachable commits). Raw partial clones are ignored, so another PC may need to retrieve missing source objects at the recorded revisions. Keep the documented checkpoint and finding IDs stable.
 
-GIO and current GVfs batches are consolidated. The home PC has the retrieved GVfs raw history; other raw histories were excluded from Git synchronization. The home tree workload passed before this review, as recorded in [TEST-LEDGER.md](../TEST-LEDGER.md). No new local regression execution or backend implementation was performed during these deeper reviews. G0/G1 qualification remains open, including AR01–16 and applicable upstream regression variants. Current evidence does not unlock G2.
+GIO and current GVfs batches are consolidated. The home PC has all 18 retrieved raw histories; they are ignored by Git. The home tree workload passed before this review, as recorded in [TEST-LEDGER.md](../TEST-LEDGER.md). No new local regression execution or backend implementation was performed during these deeper reviews. G0/G1 qualification remains open, including AR01–16 and applicable upstream regression variants. Current evidence does not unlock G2.
