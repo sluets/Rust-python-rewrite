@@ -1,19 +1,19 @@
 # Self-contained Shell Lab theme. The name records the source only.
-theme = "gruvbox"
+theme = "rose-pine-moon"
 
 [colors]
-bg0 = "#282828"
-bg1 = "#3c3836"
-bg2 = "#504945"
-fg0 = "#fbf1c7"
-yellow = "#fabd2f"
-blue = "#83a598"
-aqua = "#8ec07c"
-red = "#fb4934"
-green = "#b8bb26"
-orange = "#fe8019"
-purple = "#d3869b"
-gray = "#a89984"
+bg0 = "#232136"
+bg1 = "#2a273f"
+bg2 = "#393552"
+fg0 = "#e0def4"
+yellow = "#ea9a97"
+blue = "#c4a7e7"
+aqua = "#9ccfd8"
+red = "#eb6f92"
+green = "#3e8fb0"
+orange = "#f6c177"
+purple = "#f6c177"
+gray = "#908caa"
 
 [style]
 # Shared frame opacity. Remove to use alpha from the background color.
@@ -21,8 +21,8 @@ background_opacity = 0.95
 background = "$bg0"
 panel = "$bg1"
 foreground = "$fg0"
-accent = "$yellow"
-secondary = "$blue"
+accent = "$red"
+secondary = "$purple"
 font = "JetBrains Mono"
 size = 20
 radius = 10
@@ -37,6 +37,6 @@ animation_ms = 180
 # All outer frames. 0 runs left to right, 90 top to bottom.
 [border_gradient]
 enabled = true
-start = "$orange"
-end = "$yellow"
+start = "$red"
+end = "$purple"
 angle = 0
