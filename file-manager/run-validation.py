@@ -441,13 +441,49 @@ def journal_fault_evidence(lines, invocation, pid, journal, requested):
     expected = [invocation, "write", str(pid), str(sequence),
                 str(getattr(errno, requested["errno"])), str(journal / f"pending-{pid}-{sequence}")]
     observed = [line.split(" ", 6)[1:] for line in lines if line.startswith("FM_JOURNAL_FAULT ")]
-    unexpected = [line for line in lines if line.startswith(("FM_INJECTED ", "FM_WORKER_WAIT ", "FM_PARTIAL_WAIT "))]
+    unexpected = [line for line in lines if line.startswith(("FM_INJECTED ", "FM_IO_FAULT ", "FM_WORKER_WAIT ", "FM_PARTIAL_WAIT "))]
     return {"requested": expected, "observed": observed, "unexpected": unexpected,
             "fault_confirmed": observed == [expected] and not unexpected}
 
 
+def io_fault_evidence(lines, invocation, pid, worker_group, fixture, requested):
+    """Check persistent worker I/O faults or a single coordinator fault."""
+    stage = fixture / "dst/.fm-staging-copy-v1"
+    destination = fixture / "dst"
+    operations = {"stage_write": ("write", "worker"), "staging_file_sync": ("fsync", "worker"),
+                  "before_rename": ("renameat2", "coordinator"),
+                  "destination_parent_sync_after_rename": ("fsync", "coordinator")}
+    operation, role = operations[requested["at"]]
+    error = str(getattr(errno, requested["errno"]))
+    expected_group = worker_group if role == "worker" else pid
+    observed = [line.split(" ", 7)[1:] for line in lines if line.startswith("FM_IO_FAULT ")]
+    unexpected = [line for line in lines if line.startswith(("FM_INJECTED ", "FM_JOURNAL_FAULT ", "FM_WORKER_WAIT ", "FM_PARTIAL_WAIT "))]
+    confirmed = bool(observed) and expected_group is not None and not unexpected
+    occurrences = {}
+    for item in observed:
+        if len(item) != 7:
+            confirmed = False
+            continue
+        token, actual_operation, actor, group, occurrence, actual_error, target = item
+        occurrences[actor] = occurrences.get(actor, 0) + 1
+        if role == "worker":
+            target_path = Path(target)
+            target_matches = target_path.parent == stage and (target_path.name == "f" or target_path.name.startswith(".f."))
+            actor_matches = actor.isdecimal() and int(actor) > 0 and actor != str(pid)
+        else:
+            target_matches = target == (f"{stage / 'f'} -> {destination / 'f'}" if operation == "renameat2" else str(destination))
+            actor_matches = actor == str(pid)
+        confirmed &= (token == invocation and actual_operation == operation and actor_matches and
+                      group == str(expected_group) and occurrence == str(occurrences[actor]) and
+                      actual_error == error and target_matches)
+    if role == "coordinator" and len(observed) != 1:
+        confirmed = False
+    return {"requested": requested, "operation": operation, "role": role, "expected_group": expected_group,
+            "observed": observed, "unexpected": unexpected, "fault_confirmed": bool(confirmed)}
+
+
 def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action="kill", fault=None, timeout=120, barrier_timeout=90,
-           journal_fault=None):
+           journal_fault=None, io_fault=None):
     args = [str(engine), operation, str(journal)] + ([barrier] if barrier else [])
     emit(log, "invoke", argv=args)
     parent = os.getpid()
@@ -610,11 +646,20 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
         fired = evidence["fault_confirmed"]
         if not fired:
             raise FaultEvidenceError(f"journal fault did not match requested operation, errno, sequence and target: {evidence}")
-    elif fault and fault not in ("worker-wait", "partial-wait", "partial-worker-only"):
-        fired = any(line.startswith(f"FM_INJECTED {fault} ") for line in evidence_lines)
+    elif io_fault is not None:
+        record = read_journal(journal)
+        worker = record.get("worker") if record else None
+        worker_group = worker["pid"] if worker else None
+        fixture = Path(json.loads((journal / "request.json").read_text())["fixture"])
+        evidence = io_fault_evidence(evidence_lines, invocation, process.pid, worker_group, fixture, io_fault)
+        emit(log, "io_fault_evidence", invocation=invocation, **evidence)
+        fired = evidence["fault_confirmed"]
         if not fired:
-            raise RuntimeError(f"injection {fault} never fired")
-        emit(log, "fault_fired", injected=fault)
+            raise FaultEvidenceError(f"I/O fault did not match requested operation, role, errno, occurrence and target: {evidence}")
+    elif fault and fault not in ("worker-wait", "partial-wait", "partial-worker-only"):
+        raise FaultEvidenceError(f"no declarative I/O evidence expectation for {fault}")
+    elif not fault and any(line.startswith(("FM_IO_FAULT ", "FM_JOURNAL_FAULT ", "FM_INJECTED ", "FM_PARTIAL_WAIT ", "FM_WORKER_WAIT ")) for line in evidence_lines):
+        raise FaultEvidenceError("unexpected injection in invocation without a scheduled I/O fault")
     emit(log, "coordinator_exit", operation=operation, exit_code=process.returncode, events=events,
          fault_fired=fired, worker_count=worker_count)
     if (barrier and barrier_action in ("kill", "journal-tail", "journal-corrupt", "journal-false-published")) or fault in ("worker-wait", "partial-wait"):
@@ -747,12 +792,13 @@ def run_case(run_data, journals, name, payload, rsync, external, log, barrier=No
         result = supervisor_death(ENGINE, journal, log, barrier_action == "supervisor-unverifiable")
     else:
         journal_fault = next((event for event in spec["faults"] if event["action"] == "inject_journal_errno"), None)
+        io_fault = next((event for event in spec["faults"] if event["action"] == "inject_errno"), None)
         try:
             result = invoke(ENGINE, journal, log, barrier=barrier, barrier_action=barrier_action, fault=fault,
-                            journal_fault=journal_fault)
+                            journal_fault=journal_fault, io_fault=io_fault)
         except FaultEvidenceError as error:
             # An invalid schedule is still evidence. Preserve the full inventory
-            # and check the objects the journal-only fault may never change.
+            # and check the objects these faults may never change.
             actual = observe(case)
             violations = [f"protected object changed: {path}" for path, entry in pre.items()
                           if any(actual.get(path, {}).get(field) != value for field, value in entry.items())]
@@ -869,10 +915,41 @@ def run_qualification(root, log):
         emit(log, "journal_fault_checker_control", case=name, **evidence)
         if accepted != (name == "correct"):
             raise RuntimeError(f"journal fault checker incorrectly classified {name}")
+    worker_request = {"at": "stage_write", "action": "inject_errno", "errno": "ENOSPC"}
+    worker_group = 234
+    stage_target = root / "dst/.fm-staging-copy-v1/.f.test"
+    worker_marker = f"FM_IO_FAULT {invocation} write 235 {worker_group} 1 {errno.ENOSPC} {stage_target}"
+    worker_controls = {
+        "correct": [worker_marker],
+        "persistent-second-occurrence": [worker_marker, worker_marker.replace(" 234 1 ", " 234 2 ")],
+        "missing": [], "wrong-operation": [worker_marker.replace(" write ", " fsync ")],
+        "wrong-errno": [worker_marker.replace(f" {errno.ENOSPC} ", f" {errno.EIO} ")],
+        "wrong-group": [worker_marker.replace(" 234 ", " 567 ")],
+        "coordinator-as-worker": [worker_marker.replace(" 235 ", f" {pid} ")],
+        "wrong-occurrence": [worker_marker.replace(" 234 1 ", " 234 2 ")],
+        "wrong-target": [worker_marker.replace(str(stage_target), str(root / "dst/guard"))],
+        "stale-invocation": [worker_marker.replace(invocation, "stale")],
+        "unexpected-journal-fault": [worker_marker, marker],
+    }
+    for name, lines in worker_controls.items():
+        evidence = io_fault_evidence(lines, invocation, pid, worker_group, root, worker_request)
+        emit(log, "io_fault_checker_control", case=name, **evidence)
+        if evidence["fault_confirmed"] != (name in ("correct", "persistent-second-occurrence")):
+            raise RuntimeError(f"I/O fault checker incorrectly classified {name}")
+    coordinator_request = {"at": "before_rename", "action": "inject_errno", "errno": "EIO"}
+    rename_marker = f"FM_IO_FAULT {invocation} renameat2 {pid} {pid} 1 {errno.EIO} {stage_target.parent / 'f'} -> {root / 'dst/f'}"
+    coordinator_controls = {"correct": [rename_marker], "duplicate": [rename_marker, rename_marker],
+                            "wrong-destination": [rename_marker + ".other"]}
+    for name, lines in coordinator_controls.items():
+        evidence = io_fault_evidence(lines, invocation, pid, worker_group, root, coordinator_request)
+        emit(log, "io_fault_checker_control", case=f"rename-{name}", **evidence)
+        if evidence["fault_confirmed"] != (name == "correct"):
+            raise RuntimeError(f"rename fault checker incorrectly classified {name}")
     print(f"Verifier qualification PASS ({len(results)} cases)", flush=True)
     print("Capability-probe sabotage PASS", flush=True)
     print(f"Journal fault evidence controls PASS ({len(controls)} cases)", flush=True)
-    return len(results) + 2 + 1 + len(controls)
+    print(f"I/O fault evidence controls PASS ({len(worker_controls) + len(coordinator_controls)} cases)", flush=True)
+    return len(results) + 2 + 1 + len(controls) + len(worker_controls) + len(coordinator_controls)
 
 
 def safe_remove_case(case, run_root, root_identity, case_identity):

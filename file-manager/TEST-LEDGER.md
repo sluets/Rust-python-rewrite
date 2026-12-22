@@ -145,3 +145,18 @@ The legacy fault adapter was corrected to intercept actual pending-record writes
 All evidence is under `target/file-manager-tests/run-<run ID>/`, with `events.jsonl`, `summary.json`, case journals and retained data. Initial corrected E05–07 used engine SHA-256 `2bcf5f8d8e2d527f3fad3f4d51fbf1179832d85f382f9a8f07132445ce014d47`. Offline locked rebuild for K18 onward: `7ca202bcfd53b2b9ef7d8a37a4fa366f22ca09156c5f39f33012114c2fc571c2`. Interposer SHA-256 `ec3a78a04e6015100a09979aa79bdc05ac87400c580f93de254706ca010ad`. Source base `55c02cf` plus checkpoint changes; latest runs persist source revision and artifact hashes. The negative controls were run using a repository-local Python import of the runner with only `quick_options` overridden to select `journal-write-6-eio` or `None` for E05.
 
 **Decision:** G0 remains open. The three journal write adapters and corrected K18 boundary have local evidence. Distinct journal-sync/short-write/committed-tail cases, independent whole-group termination, full transition validation, all remaining fault evidence and repeat-recovery coverage remain pending. No external-drive actions or live GUI operations.
+
+### G0 checkpoint 2 · individual I/O fault evidence
+
+Extended actual error evidence to E01–04. Worker markers include the invocation, syscall, process ID, recorded worker group, occurrence, errno and target. Coordinator markers require the coordinator identity and exact destination or rename pair. Persistent worker faults may have multiple sequential occurrences; coordinator cases require one. A clean invocation rejects unexpected injection markers. The initial E02 case exercises the rsync receiver's fsync; coordinator staged-file sync remains a separate required variant.
+
+| Run ID | Observed result |
+|---|---|
+| `20261222-174519-fc1db09a` | E01 PASS, two receiver write ENOSPC occurrences, stage temporary file. |
+| `20261222-174520-6a91e5f1` | E02 PASS, receiver fsync EIO, stage temporary file. |
+| `20261222-174521-2fc06ace` | E03 PASS, coordinator renameat2 EIO, exact stage/f to dst/f pair. |
+| `20261222-174522-86c79c27` | E04 PASS, coordinator parent directory fsync EIO after publication, recovery verified. |
+| `20261222-174553-3a867a2d` | Negative control E01 requested write ENOSPC, actual receiver fsync EIO (via `quick_options` override to `stage-sync`). Inner INVALID, exit 1, protected inventory intact, zero counted passes. |
+| `20261222-174553-76b4de60` | 48/48 preliminary quick cases PASS, 44 checker controls PASS, all seven E01–07 observed fault schedules confirmed, 192 attempted bytes and 1,760 independently verified bytes in 10.094 s. |
+
+Run evidence in the same repository-local run directories. Source base `38b9718` plus checkpoint changes, engine unchanged at `7ca202bcfd53b2b9ef7d8a37a4fa366f22ca09156c5f39f33012114c2fc571c2`, rebuilt test shim SHA-256 `1c9199106e69b5c2f98e6cf0d12a9dde6b5e07fa43340327094da3b17fe41d57` with strict C warning flags. G0 remains open. Further error variants, full journal history semantics, process/action evidence, independent whole-group termination, and repeat recovery are required. No physical drive tests.

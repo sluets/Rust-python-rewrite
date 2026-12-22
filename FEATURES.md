@@ -1,5 +1,9 @@
 # Verification ledger
 
+## File manager G0 checkpoint 2 · 22 December 2026
+
+Extended exact evidence matching to E01–04 worker and coordinator I/O faults, and reject unexpected injection markers during clean invocations. Local 48/48 preliminary quick cases and 44 checker controls passed, with confirmed actual faults for E01–07. Live wrong-operation/errno negative control returned INVALID. G0 remains open. Run evidence in `file-manager/TEST-LEDGER.md`.
+
 ## File manager G0 checkpoint 1 · 22 December 2026
 
 Started repository-local G0 qualification. Reproduced the invalid legacy E05 fault, corrected journal write injection and strict evidence matching for E05–07, and moved K18 to its intended pre-sync boundary. Offline locked build and all 48 preliminary quick regressions passed; 30 checker controls and two live invalid-fault negative controls produced the expected results. G0 remains open. See `file-manager/TEST-LEDGER.md` for run IDs and hashes.

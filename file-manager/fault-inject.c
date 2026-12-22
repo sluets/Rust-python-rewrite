@@ -37,9 +37,20 @@ static bool mode_is(const char *mode) {
     return selected && !strcmp(selected, mode);
 }
 
-static void report(const char *name, int error) {
-    /* stderr is outside the target tree. */
-    fprintf(stderr, "FM_INJECTED %s errno=%d\n", name, error);
+static void report(const char *operation, int error, int fd, const char *name, int target_fd, const char *target_name) {
+    static unsigned occurrence;
+    const char *invocation = getenv("FM_INJECT_INVOCATION");
+    char path[4096], target[4096];
+    if (invocation && fd_path(fd, path, sizeof(path))) {
+        if (name && target_name && fd_path(target_fd, target, sizeof(target))) {
+            fprintf(stderr, "FM_IO_FAULT %s %s %ld %ld %u %d %s/%s -> %s/%s\n",
+                    invocation, operation, (long)getpid(), (long)getpgrp(), ++occurrence, error,
+                    path, name, target, target_name);
+        } else if (!name) {
+            fprintf(stderr, "FM_IO_FAULT %s %s %ld %ld %u %d %s\n",
+                    invocation, operation, (long)getpid(), (long)getpgrp(), ++occurrence, error, path);
+        }
+    }
     errno = error;
 }
 
@@ -77,7 +88,7 @@ ssize_t write(int fd, const void *data, size_t size) {
     ssize_t (*real_write)(int, const void *, size_t) = dlsym(RTLD_NEXT, "write");
     if (journal_write_fault(fd)) return -1;
     if (mode_is("stage-write") && matches(fd, "FM_INJECT_FIXTURE", "dst/.fm-staging-copy-v1/", true)) {
-        report("stage-write", ENOSPC);
+        report("write", ENOSPC, fd, NULL, -1, NULL);
         return -1;
     }
     if (mode_is("partial-wait") && size >= 2 && matches(fd, "FM_INJECT_FIXTURE", "dst/.fm-staging-copy-v1/", true)) {
@@ -98,7 +109,7 @@ ssize_t write(int fd, const void *data, size_t size) {
 int fsync(int fd) {
     int (*real_fsync)(int) = dlsym(RTLD_NEXT, "fsync");
     if (mode_is("stage-sync") && matches(fd, "FM_INJECT_FIXTURE", "dst/.fm-staging-copy-v1/", true)) {
-        report("stage-sync", EIO);
+        report("fsync", EIO, fd, NULL, -1, NULL);
         return -1;
     }
     if (mode_is("publish-sync") && matches(fd, "FM_INJECT_FIXTURE", "dst", false)) {
@@ -107,7 +118,7 @@ int fsync(int fd) {
         char destination[4096];
         snprintf(destination, sizeof(destination), "%s/dst", fixture);
         if (fd_path(fd, path, sizeof(path)) && !strcmp(path, destination) && faccessat(fd, "f", F_OK, AT_SYMLINK_NOFOLLOW) == 0) {
-            report("publish-sync", EIO);
+            report("fsync", EIO, fd, NULL, -1, NULL);
             return -1;
         }
     }
@@ -118,7 +129,7 @@ int renameat2(int olddir, const char *oldname, int newdir, const char *newname, 
     int (*real_rename)(int, const char *, int, const char *, unsigned) = dlsym(RTLD_NEXT, "renameat2");
     if (mode_is("publish-rename") && !strcmp(oldname, "f") && !strcmp(newname, "f") &&
         matches(olddir, "FM_INJECT_FIXTURE", "dst/.fm-staging-copy-v1", false)) {
-        report("publish-rename", EIO);
+        report("renameat2", EIO, olddir, oldname, newdir, newname);
         return -1;
     }
     return real_rename(olddir, oldname, newdir, newname, flags);
