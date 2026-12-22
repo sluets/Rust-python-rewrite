@@ -8,8 +8,8 @@ All seven remaining repositories identified in the independent audit have been r
 | [caja](https://github.com/mate-desktop/caja) | `205c9c78e8b5451c58e644399748b1ef06f343e6` | 2026-12-07 | 1,843 | Initial checkpoint saved |
 | [cosmic-files](https://github.com/pop-os/cosmic-files) | `77c026b39c1a4107efcb4465663e03b21a6f136d` | 2026-12-22 | 1,967 | Pending first pass |
 | [dolphin](https://github.com/KDE/dolphin) | `aa113fa925c630bf8d0bafc0071a2ce79c60c6b2` | 2026-12-22 | 9,705 | 18 findings; KDE index consolidated |
-| [glib](https://github.com/GNOME/glib) | `e712095f35f4f4d6398eece956869268b8c7c17c` | 2026-12-21 | 33,905 | 28 findings; six checkpoints, consolidation pending |
-| [gvfs](https://github.com/GNOME/gvfs) | `7d620adb12409c0d5bda9557b5b3f51985206c17` | 2026-12-22 | 6,834 | Initial checkpoint saved |
+| [glib](https://github.com/GNOME/glib) | `e712095f35f4f4d6398eece956869268b8c7c17c` | 2026-12-21 | 33,905 | 28 findings; six patch checkpoints and coverage index consolidated |
+| [gvfs](https://github.com/GNOME/gvfs) | `7d620adb12409c0d5bda9557b5b3f51985206c17` | 2026-12-22 | 6,834 | 21 findings; five patch checkpoints and coverage index consolidated |
 | [kio](https://github.com/KDE/kio) | `bdb0fa58f369974484d6e92c257fcc6423c963e9` | 2026-12-22 | 9,159 | 20 findings; KDE index consolidated |
 | [libarchive](https://github.com/libarchive/libarchive) | `2d3a853910193791ca11e71784542603e17f4924` | 2026-12-19 | 9,014 | Initial checkpoint saved |
 | [libfm](https://github.com/lxde/libfm) | `417cebe64330d5eea0d0e0a6461c26c96573320a` | 2026-12-21 | 3,273 | Initial checkpoint saved |
@@ -38,3 +38,5 @@ All seven remaining repositories identified in the independent audit have been r
 ## Review procedure
 
 Use the recorded HEAD rather than a moving branch when continuing a historical pass. Keep raw clones under ignored `raw/`. Track candidate queries, reviewed patches, linked issues, applicability, gate, severity, disposition and proposed fixture requirements in component checkpoint documents. Start with the current rsync copy-v1 qualification priorities, then examine any applicable data-loss, containment and false-success mechanisms in the remaining repositories. Issue records, advisories and releases require separate collection. The corpus inventory does not establish reviewed-defect or local regression counts.
+
+Home-PC continuation, 22 December 2026: tracked inventory and checkpoint files were synchronized from work, while ignored raw clones were absent. Re-retrieved GVfs into `raw/gvfs` without a checkout and independently confirmed its recorded commit and 6,834 reachable commits. Other raw clones will be retrieved as each component is resumed. No upstream build or installation.

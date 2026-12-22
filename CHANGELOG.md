@@ -1,5 +1,9 @@
 # Changelog
 
+## File-manager research continuation · 22 December 2026
+
+Consolidate the 28 GIO and 21 GVfs findings with existing rsync/KDE and master gate requirements. Retrieve the original pinned GVfs history on the home PC and inspect 21 additional public patches. Record new mechanisms, fixture requirements and the Nautilus handoff. No backend changes or test execution.
+
 ## File-manager bulk tree workload completion · 22 December 2026
 
 Record all 483,000 synthetic source files passing the experimental tree workload and same-mount retained rehash, with unchanged drive error counters. Reconcile the home and work validation documents, preserving master G0/G1 blockers and later qualification gates. Post-remount tree review remains pending. Locked offline all-target checks for both crates passed after the synchronization.

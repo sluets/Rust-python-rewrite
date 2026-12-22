@@ -265,3 +265,7 @@ G0/G1/G5, D/F, F18/F19, P03/P12, C06b, UP-GIO008/010. Extend staging-creation fa
 ### Resume
 
 Consolidate the 28 GLib/GIO findings into a mechanism-to-gate coverage index, reconcile overlapping G0/G1 requirements with the rsync and KDE indexes, then begin deeper GVfs review. The remaining broader GIO history, including symlink replacement candidates b1ebb7252 and 87e19535f, stays open. No live Trash or replacement tests have been performed in this batch.
+
+## Checkpoint 7 · coverage consolidation
+
+All 28 finding IDs from the six patch-review checkpoints are mapped in [GIO-COVERAGE.md](GIO-COVERAGE.md), including the Windows-specific exclusion and shared rsync/KDE mechanisms. This is an index of the previously recorded research, with no new GIO patch or test execution. Broader history and installed-runtime qualification remain open. Deeper GVfs review resumes next.
