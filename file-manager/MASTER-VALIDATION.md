@@ -182,6 +182,8 @@ G0 and G1 are current work. G2–G10 are later proposals. Out means excluded fro
 
 Keep root operation, broad escalation, system policy edits, raw disk access, formatting, partitioning, repair, silent permanent deletion and unapproved metadata loss excluded. Proposed deferrals include MTP, network mutation guarantees, generic undo, sleep inhibition and new copy accelerators. Encrypted media can report locked or denied while unlock UX remains undecided. Background automount with all windows closed remains a product decision.
 
+A supported [public CLI for automation and agents](DESIGN.md#deferred-public-command-line-interface) is deferred until the original file manager plan is complete. The existing headless test interface remains part of current qualification. A later public CLI must reuse the qualified engine and satisfy the same readiness requirements plus its own interface regressions.
+
 ### Integration and release readiness
 
 **User-approved rule, 22 December 2026.** Codex is responsible for the technical readiness decision. The user retains final product and release approval. An ordinary request to merge frontend and backend early, enable an unqualified operation, or use valuable files does not waive qualification. If readiness is withheld, state the exact missing evidence and continue authorized work toward closure.

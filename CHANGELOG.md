@@ -2,6 +2,8 @@
 
 ## Copy-v1 review · 22 December 2026
 
+Record the deferred public file manager CLI proposal for automation and agent workflows.
+
 Record mandatory evidence-based technical sign-off for file manager integration and release; permit parallel isolated native GUI development after research.
 
 Synchronize upstream research status and record the next-session handoff after GLib/GIO checkpoint 6.

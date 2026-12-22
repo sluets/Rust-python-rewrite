@@ -2,6 +2,8 @@
 
 ## Copy-v1 review · 22 December 2026
 
+Added a deferred public CLI design proposal for verified operations and structured results. Original backend and GUI qualification retain priority. No implementation or tests.
+
 Recorded user-directed Codex technical readiness authority and future GUI capability-dispatch requirements. Isolated native GUI development may overlap later backend testing. G0/G1 remain open; no implementation or tests in this documentation change.
 
 Updated upstream research progress, source inventory and session handoff after GIO checkpoint 6. GIO consolidation and deeper GVfs review remain pending. No additional tests.

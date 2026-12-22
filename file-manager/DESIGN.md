@@ -10,7 +10,7 @@ See [upstream research](UPSTREAM-RESEARCH.md) for established file-manager sourc
 
 See [maintenance and dependency qualification](MAINTENANCE.md) for ongoing upstream review, controlled updates, release compatibility and rollback.
 
-See [backend validation and endurance plan](BACKEND-VALIDATION.md) for the headless test architecture, integrity checks, logging and proposed home-PC drive tests. Frontend development follows backend validation and review.
+See [backend validation and endurance plan](BACKEND-VALIDATION.md) for the headless test architecture, integrity checks, logging and proposed home-PC drive tests. Isolated frontend development may overlap backend validation after research; live integration follows technical readiness review.
 
 See [backend operation contract](BACKEND-CONTRACT.md) for proposed metadata/conflict policies, expected states, durable recovery journal and deterministic fault points. Agree the contract and validate the verifier before implementing copy; move and other mutation features follow their own gates.
 
@@ -135,6 +135,16 @@ See [incremental copy contract](BACKEND-CONTRACT.md#incremental-copy-and-folder-
 The earlier estimate of 10–15 development iterations preceded the decision to conduct extended backend validation. Reassess scope and effort after establishing the headless engine and measuring test results.
 
 Start with the actual backend using repository-local synthetic files. Exercise the same code intended for the eventual GUI. Extend testing to the designated home-PC drive after identification and authorization, independently of the running resident shell. After the research phase, build the isolated native frontend alongside overnight headless testing. Real operation integration waits for Codex to record technical readiness under the [integration and release rule](MASTER-VALIDATION.md#integration-and-release-readiness). The proposed visual layout remains the agreed direction.
+
+## Deferred public command-line interface
+
+**Agreed 22 December 2026.** After completing the original file manager plan and qualifying the intended backend and GUI, consider exposing the same operation engine through a supported public CLI for scripts, automation and agents managing large local projects. This is deferred product work. The existing headless runner remains the current test interface, and the public CLI does not add a prerequisite to the original release.
+
+Potential commands cover verified copy, incremental folder copy, move, explicitly authorized replacement, Trash/restore, operation status and recovery. Provide a dry-run plan, explicit conflict choices, stable operation IDs, versioned machine-readable results, per-item outcomes, cancellation and recovery queries. Ordinary Linux utilities and Git remain appropriate for routine development tasks.
+
+Reuse the same typed requests, journal, verification pipeline and capability checks as the native GUI. Public commands must pass the same [technical readiness rule](MASTER-VALIDATION.md#integration-and-release-readiness), plus CLI-specific tests for malformed requests, arbitrary filename bytes, interrupted clients, retries, concurrent invocation, explicit conflict authorization, exit status and machine-readable output. Keep fault injection confined to the test interface. Public API syntax, packaging and integration with agent tooling remain undecided. No new network service is implied.
+
+Reference tools for the later design review include [rsync](https://download.samba.org/pub/rsync/rsync.1), [rclone](https://rclone.org/commands/) and its [job API](https://rclone.org/rc/), and [restic](https://github.com/restic/restic). Review their interface and failure semantics when this work enters scope.
 
 ## System file picker integration
 
