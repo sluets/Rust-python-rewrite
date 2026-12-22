@@ -1,12 +1,29 @@
 # Upstream finding index · 22 December 2026
 
-All 18 pinned repositories have an initial selected-patch checkpoint. The 247 unique IDs below represent documented finding groups, including related and overlapping mechanisms. The 144,483 reachable commits are the searchable inventory. The reviewed portions, source links and proposed qualification requirements are in the component records. No gate is closed by the index.
+All 18 pinned repositories have an initial selected-patch checkpoint. The 253 unique IDs below represent documented finding groups, including related and overlapping mechanisms. The 144,483 reachable commits are the searchable inventory. The reviewed portions, source links and proposed qualification requirements are in the component records. No gate is closed by the index.
 
 ## Current qualification priorities
 
 - G0/G1: start with AR01–16 and the existing fixture definitions. Review independent error propagation, successful short writes, source/target identity, original descriptor sync and close, output publication, cleanup ownership and bounded resources. COSMIC Files UP-COS001/003/005/006 directly corroborate these needs. Use the existing [rsync](RSYNC-COVERAGE.md), [GIO](GIO-COVERAGE.md), [GVfs](GVFS-COVERAGE.md) and [KDE](KDE-COVERAGE.md) indexes for related fixture mappings.
 - Later gates: carry source preservation through tree copy, link handling, conflict and move cleanup, deletion/Trash, archive extraction, provider and mount lifecycle, and asynchronous UI outcomes. Resolve overlapping mechanisms against the scenario registry before adding fixtures.
 - Continue independent synthetic regression definition and review against actual implementation. Broader history, follow-up commits, linked issues and release notes remain pending.
+
+## Rust application findings relevant to copy-v1
+
+The following is a proposed reconciliation of the COSMIC Files and Yazi findings with the current gate. Scenario IDs use the `review:` namespace and existing executable definitions use `copy-v1:`. AR IDs are the master-plan observations/proposed regressions. Each listed requirement remains pending until the relevant fixture and fault adapter are qualified.
+
+| Finding group | Related registered scenarios | Evidence still required |
+|---|---|---|
+| UP-COS001, descriptor batching | review:K04/K07; no equivalent descriptor-limit fixture identified | Confirm resource limits without losing sync/close results. Single-file resource cases belong to G1. Multi-file descriptor pressure belongs to G3. |
+| UP-COS003, sync and close | review:F06, copy-v1:E02/E04, AR03/AR14 | Distinguish worker and coordinator errors, original descriptor identity and parent sync. Inject close as its own confirmed fault. Compare output after correct durable boundary. |
+| UP-COS005, successful short writes | review:K04/F05 | Independently qualify the short-write adapter, bounded memory, exact bytes and remainder writes. Distinguish successful partial writes from injected failures. |
+| UP-COS006, cleanup ownership | review:F08/F13, AR01/02/07/09/10/12/13 | Inject cancellation or copy failure when source changes and foreign stage entries appear. Verify original surviving bytes and both repeated recovery outcomes. Cleanup failure retains required evidence. |
+| UP-COS007/010, alternate providers | review:F04/F05, F20, U11/AR16 | Current local-only copy profile refuses unsupported provider paths. Separate future provider fallback tests from G1 rejection and volume-identity checks. |
+| UP-YAZ004, operation errors | review:F04/F05/F20; copy-v1:W02/W03 for worker lifecycle only | Confirm item, stage, original cause and exact terminal result, with worker exit observed independently. Unique-name policy belongs to G2. |
+| UP-YAZ006, cancel versus settled state | review:F12–F15, AR01/12/13/15, copy-v1:Q01–Q03 | Confirm no surviving writer, no unauthorized cleanup, original reason retained and replay returns the historical receipt. Verify cancellation racing actual completion. |
+| UP-COS002, source cleanup after destination sync | review:F06, AR03/14 | Current copy path preserves source throughout. Carry verified durable destination requirement into G6 move without granting source-removal authority in G1. |
+
+The other Rust application findings map to later tree, link, rename, Trash, mount and UI gates in their component records. Neither alternate providers nor circular batch rename are required runtime capabilities of copy-v1. Compare overlapping cases with the [rsync coverage priorities](RSYNC-COVERAGE.md#current-qualification-priorities) when creating the executable regression definitions.
 
 ## Component catalog
 
@@ -31,7 +48,7 @@ All 18 pinned repositories have an initial selected-patch checkpoint. The 247 un
 - UP-CAJA009 — current-directory move requires a distinct decision
 - UP-CAJA010 — restore requires original path evidence
 
-### [COSMIC-FILES](COSMIC-FILES.md) · 7 findings
+### [COSMIC-FILES](COSMIC-FILES.md) · 10 findings
 
 - UP-COS001 — Bounded sync descriptors
 - UP-COS002 — Destination persistence before source cleanup
@@ -40,6 +57,9 @@ All 18 pinned repositories have an initial selected-patch checkpoint. The 247 un
 - UP-COS005 — Full writes per asynchronous chunk
 - UP-COS006 — Failed copy blocks source cleanup
 - UP-COS007 — Provider-specific read fallback
+- UP-COS008 — original Trash names and metadata identity
+- UP-COS009 — Trash recognition requires actual storage identity
+- UP-COS010 — provider failures and post-mount continuations
 
 ### [DOLPHIN](DOLPHIN.md) · 18 findings
 
@@ -303,10 +323,13 @@ All 18 pinned repositories have an initial selected-patch checkpoint. The 247 un
 - UP-UD2-009 — NVMe device graph and capacity may be incomplete during discovery
 - UP-UD2-010 — mount-list sentinel and busy error interpretation
 
-### [YAZI](YAZI.md) · 5 findings
+### [YAZI](YAZI.md) · 8 findings
 
 - UP-YAZ001 — Asynchronous create and rename errors
 - UP-YAZ002 — Orphaned Trash entries
 - UP-YAZ003 — Ambiguous provider conflict result
 - UP-YAZ004 — Per-operation error context
 - UP-YAZ005 — Link identity survives metadata following
+- UP-YAZ006 — cancellation acknowledgement and settled operation state
+- UP-YAZ007 — bulk rename depends on an explicit operation plan
+- UP-YAZ008 — directory entries retain separate link metadata

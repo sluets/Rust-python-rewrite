@@ -1,5 +1,13 @@
 # Changelog
 
+## Yazi research follow-up · 22 December 2026
+
+Three additional selected public patches inspected. Eight finding groups across eight patches, including cancellation, rename planning and link metadata. No tests executed.
+
+## COSMIC Files research follow-up · 22 December 2026
+
+Five additional public patches inspected, ten finding groups across thirteen selected patches. Added Trash and provider lifecycle requirements. No tests executed.
+
 ## Upstream research index · 22 December 2026
 
 All 18 pinned repositories have initial selected-patch checkpoints. Verified 247 unique finding IDs and cataloged them in `file-manager/upstream-defects/FINDING-INDEX.md`. Broader review and executable fixture qualification remain open. No tests executed.

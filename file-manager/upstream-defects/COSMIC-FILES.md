@@ -50,3 +50,27 @@ G1/G9. Test failure after a partial transfer and unavailable provider, verify ap
 ## Resume
 
 7 findings across 8 selected patches. Broader history and linked issue review remain open. Continue Yazi.
+
+## Checkpoint 2 · Trash identity and provider failures
+
+Five additional selected patches inspected at the same pinned history. Three additional finding groups.
+
+### UP-COS008 — original Trash names and metadata identity
+
+Sources: [6f249f9](https://github.com/pop-os/cosmic-files/commit/6f249f97ed7fb4931ab21d3da51dc61c1188e024), [dc36bdc](https://github.com/pop-os/cosmic-files/commit/dc36bdc8d3805b2b938b1337b4238d8a6f1178f1). Copying or moving out of Trash uses the original name rather than the collision-adjusted storage name. A companion correction decodes percent-encoded bytes before UTF-8 conversion; another appends the metadata suffix to the entire storage basename instead of replacing its extension.
+
+G7. Independently verify original identities for dotted names, non-ASCII names, multiple collision generations and missing or invalid metadata. Preserve backing data when original naming evidence is uncertain. Pending; related UP-NEMO007 and UP-LFM007.
+
+### UP-COS009 — Trash recognition requires actual storage identity
+
+Source: [8ef1082](https://github.com/pop-os/cosmic-files/commit/8ef1082a4ca6cf018ccb1ab7da7c96096c2ee303). Earlier detection recognized ordinary directories named files as Trash descendants. The patch consults known Trash roots, with a fallback based on the presence of an info directory. It also logs missing original paths in the listing. Our preservation qualification requires authoritative current root and mount identity, and explicit accounting of unrecognized entries.
+
+G7/G9. Test ordinary files directories, stale cached Trash roots after remount, unavailable metadata and visible valid siblings. No destructive operation based solely on naming conventions. Pending.
+
+### UP-COS010 — provider failures and post-mount continuations
+
+Sources: [9503516](https://github.com/pop-os/cosmic-files/commit/95035166d37e80f910186284eb303f4582ce0bad), [a93fc1d](https://github.com/pop-os/cosmic-files/commit/a93fc1d9eecc435eea00b4ef5a6970183299d0be). A mount task now returns a success indication so navigation does not retry after a failed mount. The MTP copy correction closes the open source and selects GIO fallback when opening the destination fails. Fallback capability requires separate qualification, especially where error categories or partial state differ.
+
+G1/G9/G10. Test destination-open failure, unsupported alternate provider, canceled mount and delayed success from a replaced provider. Verify no duplicate job, no source modification, explicit outcome and bounded retry. Pending; related UP-COS007.
+
+Ten findings across thirteen selected patches. Broader review remains open.

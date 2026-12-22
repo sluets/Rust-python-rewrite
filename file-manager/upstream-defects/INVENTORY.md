@@ -6,7 +6,7 @@ All seven remaining repositories identified in the independent audit have been r
 |---|---|---|---:|---|
 | [ark](https://github.com/KDE/ark) | `619fbbc7f065fa6e8332e9581ec3a9508f582a9c` | 2026-12-22 | 5,891 | 5 findings; initial checkpoint |
 | [caja](https://github.com/mate-desktop/caja) | `205c9c78e8b5451c58e644399748b1ef06f343e6` | 2026-12-07 | 1,843 | 10 findings; two patch checkpoints |
-| [cosmic-files](https://github.com/pop-os/cosmic-files) | `77c026b39c1a4107efcb4465663e03b21a6f136d` | 2026-12-22 | 1,967 | 7 findings; initial checkpoint |
+| [cosmic-files](https://github.com/pop-os/cosmic-files) | `77c026b39c1a4107efcb4465663e03b21a6f136d` | 2026-12-22 | 1,967 | 10 findings; two patch checkpoints |
 | [dolphin](https://github.com/KDE/dolphin) | `aa113fa925c630bf8d0bafc0071a2ce79c60c6b2` | 2026-12-22 | 9,705 | 18 findings; KDE index consolidated |
 | [glib](https://github.com/GNOME/glib) | `e712095f35f4f4d6398eece956869268b8c7c17c` | 2026-12-21 | 33,905 | 28 findings; six patch checkpoints and coverage index consolidated |
 | [gvfs](https://github.com/GNOME/gvfs) | `7d620adb12409c0d5bda9557b5b3f51985206c17` | 2026-12-22 | 6,834 | 24 findings; six patch checkpoints and coverage index consolidated |
@@ -21,7 +21,7 @@ All seven remaining repositories identified in the independent audit have been r
 | [solid](https://github.com/KDE/solid) | `6e73fcfa9e51faa9b7dbf527b8d0ab16fc83a189` | 2026-12-16 | 1,356 | 5 findings; initial checkpoint |
 | [thunar](https://github.com/xfce-mirror/thunar) | `253cf5f219427c6edda4b85dfcb8d62c27e666ff` | 2026-12-22 | 13,388 | 13 findings; two patch checkpoints |
 | [udisks](https://github.com/storaged-project/udisks) | `3189c93c5c3f04333ba3b096d8e4ca0d79270c1e` | 2026-12-15 | 4,437 | 10 findings; two patch checkpoints |
-| [yazi](https://github.com/sxyazi/yazi) | `cc02615c7cfba9371273e16b911bfa0776f55a16` | 2026-12-20 | 1,597 | 5 findings; initial checkpoint |
+| [yazi](https://github.com/sxyazi/yazi) | `cc02615c7cfba9371273e16b911bfa0776f55a16` | 2026-12-20 | 1,597 | 8 findings; two patch checkpoints |
 
 ## New review scope
 
