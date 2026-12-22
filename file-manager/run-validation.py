@@ -19,7 +19,7 @@ import time
 import uuid
 
 from verifier import (digest_bytes, directory, identity, make_fixture, manifest_digest,
-                      qualify, regular, verify, write_fixture_file)
+                      observe, qualify, regular, verify, write_fixture_file)
 
 REPO = Path(__file__).resolve().parent.parent
 LOG_ROOT = REPO / "target/file-manager-tests"
@@ -57,8 +57,8 @@ def quick_options(case):
         point = "after_sync_and_publish_intent_before_rename"
     action = first["action"]
     injection = {"E01": "stage-write", "E02": "stage-sync", "E03": "publish-rename",
-                 "E04": "publish-sync", "E05": "journal-sync-1", "E06": "journal-sync-6",
-                 "E07": "journal-sync-8", "K07": "worker-wait", "K08": "partial-wait",
+                 "E04": "publish-sync", "E05": "journal-write-1-enospc", "E06": "journal-write-6-eio",
+                 "E07": "journal-write-8-enospc", "K07": "worker-wait", "K08": "partial-wait",
                  "K08b": "partial-worker-only"}
     if name in injection:
         return options | {"fault": injection[name]}
@@ -429,19 +429,40 @@ def supervisor_death(engine, journal, log, unverifiable=False):
         blocker.wait()
 
 
-def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action="kill", fault=None, timeout=120, barrier_timeout=90):
+class FaultEvidenceError(RuntimeError):
+    pass
+
+
+def journal_fault_evidence(lines, invocation, pid, journal, requested):
+    """Compare one observed journal write fault with the declarative schedule."""
+    sequences = {"reserve_intent_write": 1, "publish_intent_write": 6,
+                 "durable_commit_record_write": 8}
+    sequence = sequences[requested["at"]]
+    expected = [invocation, "write", str(pid), str(sequence),
+                str(getattr(errno, requested["errno"])), str(journal / f"pending-{pid}-{sequence}")]
+    observed = [line.split(" ", 6)[1:] for line in lines if line.startswith("FM_JOURNAL_FAULT ")]
+    unexpected = [line for line in lines if line.startswith(("FM_INJECTED ", "FM_WORKER_WAIT ", "FM_PARTIAL_WAIT "))]
+    return {"requested": expected, "observed": observed, "unexpected": unexpected,
+            "fault_confirmed": observed == [expected] and not unexpected}
+
+
+def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action="kill", fault=None, timeout=120, barrier_timeout=90,
+           journal_fault=None):
     args = [str(engine), operation, str(journal)] + ([barrier] if barrier else [])
     emit(log, "invoke", argv=args)
     parent = os.getpid()
     env = {key: value for key, value in os.environ.items()
            if key not in ("LD_PRELOAD", "LD_LIBRARY_PATH") and not key.startswith(("RSYNC_", "FM_INJECT_", "FM_TEST_"))}
     env["TMPDIR"] = str(REPO / "target/local-tmp")
+    invocation = uuid.uuid4().hex
     if fault:
         request = json.loads((journal / "request.json").read_text())
         env.update(LD_PRELOAD=str(FAULT_LIBRARY), FM_INJECT_MODE="partial-wait" if fault == "partial-worker-only" else fault, FM_INJECT_FIXTURE=request["fixture"], FM_INJECT_JOURNAL=str(journal))
+        env["FM_INJECT_INVOCATION"] = invocation
     if fault == "worker-wait":
         env["FM_TEST_WORKER_WAIT"] = "1"
     with (journal / "stderr.log").open("ab") as stderr:
+        stderr_offset = stderr.tell()
         process = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr,
                                    start_new_session=True, preexec_fn=lambda: coordinator_parent_guard(parent), env=env)
         output = b""
@@ -580,8 +601,17 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
             worker_count = stop_owned_children(journal, log)
     events = [json.loads(line) for line in output.splitlines() if line]
     results = [event for event in events if "verdict" in event]
-    if fault and fault not in ("worker-wait", "partial-wait", "partial-worker-only"):
-        fired = f"FM_INJECTED {fault} " in (journal / "stderr.log").read_text()
+    with (journal / "stderr.log").open("rb") as evidence_file:
+        evidence_file.seek(stderr_offset)
+        evidence_lines = evidence_file.read().decode(errors="replace").splitlines()
+    if journal_fault is not None:
+        evidence = journal_fault_evidence(evidence_lines, invocation, process.pid, journal, journal_fault)
+        emit(log, "journal_fault_evidence", invocation=invocation, role="coordinator", **evidence)
+        fired = evidence["fault_confirmed"]
+        if not fired:
+            raise FaultEvidenceError(f"journal fault did not match requested operation, errno, sequence and target: {evidence}")
+    elif fault and fault not in ("worker-wait", "partial-wait", "partial-worker-only"):
+        fired = any(line.startswith(f"FM_INJECTED {fault} ") for line in evidence_lines)
         if not fired:
             raise RuntimeError(f"injection {fault} never fired")
         emit(log, "fault_fired", injected=fault)
@@ -716,7 +746,24 @@ def run_case(run_data, journals, name, payload, rsync, external, log, barrier=No
     if barrier_action in ("supervisor-death", "supervisor-unverifiable"):
         result = supervisor_death(ENGINE, journal, log, barrier_action == "supervisor-unverifiable")
     else:
-        result = invoke(ENGINE, journal, log, barrier=barrier, barrier_action=barrier_action, fault=fault)
+        journal_fault = next((event for event in spec["faults"] if event["action"] == "inject_journal_errno"), None)
+        try:
+            result = invoke(ENGINE, journal, log, barrier=barrier, barrier_action=barrier_action, fault=fault,
+                            journal_fault=journal_fault)
+        except FaultEvidenceError as error:
+            # An invalid schedule is still evidence. Preserve the full inventory
+            # and check the objects the journal-only fault may never change.
+            actual = observe(case)
+            violations = [f"protected object changed: {path}" for path, entry in pre.items()
+                          if any(actual.get(path, {}).get(field) != value for field, value in entry.items())]
+            if "dst/f" in actual and any(actual["dst/f"].get(field) != value
+                                         for field, value in regular(payload, mode).items()):
+                violations.append("published destination differs from source manifest")
+            emit(log, "invalid_fault_inventory", case=name, inventory=actual, violations=violations,
+                 reason=str(error))
+            if violations:
+                raise RuntimeError(f"{name}: {'; '.join(violations)}; invalid fault evidence: {error}") from error
+            raise
     observed = dict(result.get("observed_identities", {}))
     if barrier_action in ("journal-corrupt", "journal-false-published"):
         result = invoke(ENGINE, journal, log, operation="recover")
@@ -805,8 +852,27 @@ def run_qualification(root, log):
         emit(log, "capability_sabotage", detected=True, reason=str(error))
     else:
         raise RuntimeError("capability probe accepted a false no-replace claim")
+    requested = {"at": "reserve_intent_write", "action": "inject_journal_errno", "errno": "ENOSPC"}
+    invocation, pid = "qualification-control", 123
+    target = root / "pending-123-1"
+    marker = f"FM_JOURNAL_FAULT {invocation} write {pid} 1 {errno.ENOSPC} {target}"
+    controls = {"correct": [marker], "missing": [], "wrong-operation": [marker.replace(" write ", " fsync ")],
+                "wrong-errno": [marker.replace(f" {errno.ENOSPC} ", f" {errno.EIO} ")],
+                "wrong-sequence": [marker.replace(" 123 1 ", " 123 8 ")],
+                "stale-invocation": [marker.replace(invocation, "previous-invocation")],
+                "wrong-pid": [marker.replace(" 123 ", " 124 ")],
+                "wrong-target": [marker + ".other"], "duplicate": [marker, marker],
+                "unexpected-fault": [marker, "FM_INJECTED stage-sync errno=5"]}
+    for name, lines in controls.items():
+        evidence = journal_fault_evidence(lines, invocation, pid, root, requested)
+        accepted = evidence["fault_confirmed"]
+        emit(log, "journal_fault_checker_control", case=name, **evidence)
+        if accepted != (name == "correct"):
+            raise RuntimeError(f"journal fault checker incorrectly classified {name}")
     print(f"Verifier qualification PASS ({len(results)} cases)", flush=True)
     print("Capability-probe sabotage PASS", flush=True)
+    print(f"Journal fault evidence controls PASS ({len(controls)} cases)", flush=True)
+    return len(results) + 2 + 1 + len(controls)
 
 
 def safe_remove_case(case, run_root, root_identity, case_identity):
@@ -951,13 +1017,21 @@ def main():
     run.mkdir(mode=0o700)
     print(f"Run logs: {run}", flush=True)
     started = time.monotonic()
-    attempted = completed = verified_bytes = attempted_bytes = batch_hash_bytes = 0
+    attempted = completed = verified_bytes = attempted_bytes = batch_hash_bytes = qualification_controls = 0
     outcome = "FAIL"
     reason = ""
     stop_reason = "completed requested tests"
     with (run / "events.jsonl").open("x", encoding="utf-8") as log:
         try:
-            run_qualification(run / "verifier", log)
+            evidence_files = [Path(__file__), REPO / "file-manager/verifier.py",
+                              REPO / "file-manager/fixtures/copy-v1.json", REPO / "file-manager/fault-inject.c"]
+            if FAULT_LIBRARY.is_file():
+                evidence_files.append(FAULT_LIBRARY)
+            emit(log, "qualification_start", run=run_id, mode=args.mode, seed=args.seed,
+                 git_revision=subprocess.check_output(["git", "-C", str(REPO), "rev-parse", "HEAD"], text=True).strip(),
+                 repository_mount=mounted_identity(REPO),
+                 artifacts={str(path.relative_to(REPO)): digest_bytes(path.read_bytes()) for path in evidence_files})
+            qualification_controls = run_qualification(run / "verifier", log)
             if args.mode == "qualify":
                 outcome = "PASS"
                 return 0
@@ -1089,9 +1163,14 @@ def main():
                 durable_json(run / "retained.json", {"data": str(run_data), "root_identity": run_identity,
                                                        "drive": drive_info, "guards": guards, "retained": retained})
                 print(f"Retained {len(retained)} verified cases for later independent read-back", flush=True)
+            if completed == 0:
+                raise RuntimeError("no requested copy operations completed")
             outcome = "PASS"
         except KeyboardInterrupt:
             outcome, reason = "INTERRUPTED", "operator interrupted"
+        except FaultEvidenceError as error:
+            outcome, reason = "INVALID", str(error)
+            print(f"INVALID: {reason}", file=sys.stderr, flush=True)
         except Exception as error:
             reason = str(error)
             print(f"FAIL: {reason}", file=sys.stderr, flush=True)
@@ -1100,7 +1179,8 @@ def main():
                        "attempted_logical_bytes": attempted_bytes, "verified_bytes": verified_bytes,
                        "batch_rehashed_bytes": batch_hash_bytes, "elapsed_seconds": round(time.monotonic() - started, 3),
                        "reason": reason, "stop_reason": stop_reason if outcome == "PASS" else outcome.lower(),
-                       "scope": "single-file new-name copy; preliminary qualification"}
+                       "qualification_controls": qualification_controls,
+                       "scope": "checker qualification only" if args.mode == "qualify" else "single-file new-name copy; preliminary qualification"}
             emit(log, "run_end", **summary)
             durable_json(run / "summary.json", summary)
             print(json.dumps(summary, indent=2), flush=True)

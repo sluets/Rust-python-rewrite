@@ -569,6 +569,9 @@ fn clean_stage(ctx: &Context, journal: &Journal) -> Result<()> {
         return fail("staging identity changed");
     }
     ctx.dst.unlink(STAGE, true)?;
+    if journal.record.state == "CleanupIntent" {
+        ctx.point("after_rmdir_before_parent_sync_and_final_record")?;
+    }
     ctx.dst.sync()?;
     Ok(())
 }
@@ -626,7 +629,6 @@ fn finish_published(ctx: &Context, journal: &mut Journal) -> Result<()> {
     journal.save("CleanupIntent", None)?;
     ctx.point("after_cleanup_intent_before_rmdir")?;
     clean_stage(ctx, journal)?;
-    ctx.point("after_rmdir_before_parent_sync_and_final_record")?;
     ctx.dst.sync()?;
     journal.save("Finalized", Some("Copied"))?;
     ctx.point("after_final_record_before_result_delivery")?;

@@ -118,3 +118,30 @@ The 970 EVO bulk run `run-tree-20261222-061213-52ec6f73` finished at 08:14:55 lo
 The completion SMART snapshot (cache timestamp 08:12:02, collected after the run) showed 4% wear, 100% available spare, zero media/integrity errors, unchanged 21,078 lifetime NVMe error-log entries, unchanged 1,616 unsafe shutdowns, no critical warnings, zero ext4 errors, 302 K (~29 °C), zero warning/critical temperature time. Cumulative written 93,950,250,496,000 bytes (+69,159,424,000 since the pre-bulk cached snapshot) and read 95,599,245,824,000 bytes (+22,343,168,000). The counters are device-wide and cached. See `target/file-manager-tests/transition-20261221-220909-993c46e8-20261222-060906/health-bulk-complete.txt`.
 
 Work checkout `295427a` adds the independent AR01–16 review, upstream defect research, and [master validation gates](MASTER-VALIDATION.md#gate-sequence-and-scope). The home tree experiment was run against the earlier isolated candidate based on `30e9c52`, before that work was synchronized. The results establish narrow workload evidence for this experimental tree build. G0/G1 remain open, including the observed cleanup, destination-change and invalid-journal-history failures. G2/G3 prerequisites and automatic tree recovery also remain open. No production mutation capability is approved. Resume the master-plan research and deterministic correction sequence, then repeat affected regressions and endurance on the corrected candidate. Preserve the existing home results for comparison.
+
+## G0 start · 22 December 2026
+
+- Local repository ext4, home PC, source `55c02cf`; synthetic fixtures only. Start 17:40 local. No external-drive actions.
+- `20261222-174007-9f6f5f1d`: existing verifier qualification passed 17 cases and capability sabotage. This is checker-only evidence, not a copy workload.
+- `20261222-174029-d534ff6e`: baseline E05 declared PASS but the legacy injection marker reports journal sync EIO instead of the specified journal write ENOSPC. Classify this case INVALID for G0; retain the original summary and stderr.
+- The repo-local pinned rsync executable was reconstructed from the already installed binary, with matching SHA-256 `245d32392d01cab0f3e1fc358c600660a7e7001f304281eb372f962a62c31b0e`.
+- Next: distinguish exact journal-write faults and reject missing, stale or mismatched evidence. G0 remains open.
+
+### G0 checkpoint 1 · local corrective runs
+
+The legacy fault adapter was corrected to intercept actual pending-record writes with the specified errno and sequence. The runner checks the invocation token, coordinator PID, operation, target and actual errno against the JSON schedule, and retains the evidence. K18's test pause moved inside cleanup, after rmdir and before the first destination-parent sync. No copy protocol behavior was intentionally changed.
+
+| Run ID (22 Dec, local time) | Scope and observed result |
+|---|---|
+| `20261222-174138-aa9b2a56` | Checker-only PASS, 30 controls (17 verifier, two journal verdict/reason, one capability sabotage, ten journal-evidence cases). |
+| `20261222-174138-dd306b1b` | E05 PASS, actual write ENOSPC, sequence 1, 35 verified bytes. |
+| `20261222-174139-59f41c6a` | E06 PASS, actual write EIO, sequence 6, 35 verified bytes. |
+| `20261222-174140-6c0a3371` | E07 PASS, actual write ENOSPC, sequence 8, 39 verified bytes and recovery. |
+| `20261222-174247-3d694046` | K18 PASS with corrected barrier, 39 independently verified bytes. |
+| `20261222-174248-4a3b4808` | Negative control: E05 requested while actual adapter selected sequence 6/EIO. Inner outcome INVALID, exit 1, zero counted passes, source/guards intact. Retained full inventory including staged file. |
+| `20261222-174249-2a281c4d` | Negative control: E05 requested with no injection. Inner outcome INVALID, exit 1, zero counted passes, source/guards intact and valid copied destination retained. |
+| `20261222-174253-f23393a5` | 48/48 existing quick cases PASS under the corrected local build; 10.108 s, 192 attempted logical bytes, 1,760 independently verified terminal bytes. 30 checker controls passed. This is a preliminary regression subset. |
+
+All evidence is under `target/file-manager-tests/run-<run ID>/`, with `events.jsonl`, `summary.json`, case journals and retained data. Initial corrected E05–07 used engine SHA-256 `2bcf5f8d8e2d527f3fad3f4d51fbf1179832d85f382f9a8f07132445ce014d47`. Offline locked rebuild for K18 onward: `7ca202bcfd53b2b9ef7d8a37a4fa366f22ca09156c5f39f33012114c2fc571c2`. Interposer SHA-256 `ec3a78a04e6015100a09979aa79bdc05ac87400c580f93de254706ca010ad`. Source base `55c02cf` plus checkpoint changes; latest runs persist source revision and artifact hashes. The negative controls were run using a repository-local Python import of the runner with only `quick_options` overridden to select `journal-write-6-eio` or `None` for E05.
+
+**Decision:** G0 remains open. The three journal write adapters and corrected K18 boundary have local evidence. Distinct journal-sync/short-write/committed-tail cases, independent whole-group termination, full transition validation, all remaining fault evidence and repeat-recovery coverage remain pending. No external-drive actions or live GUI operations.

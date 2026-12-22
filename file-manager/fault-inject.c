@@ -43,8 +43,39 @@ static void report(const char *name, int error) {
     errno = error;
 }
 
+/* Journal faults target the coordinator's exact pending record. */
+static bool journal_write_fault(int fd) {
+    const char *mode = getenv("FM_INJECT_MODE");
+    const char *journal = getenv("FM_INJECT_JOURNAL");
+    const char *invocation = getenv("FM_INJECT_INVOCATION");
+    unsigned sequence;
+    int error;
+    if (!mode || !journal || !invocation || !strstr(journal, "/target/file-manager-tests/run-")) return false;
+    if (!strcmp(mode, "journal-write-1-enospc")) {
+        sequence = 1;
+        error = ENOSPC;
+    } else if (!strcmp(mode, "journal-write-6-eio")) {
+        sequence = 6;
+        error = EIO;
+    } else if (!strcmp(mode, "journal-write-8-enospc")) {
+        sequence = 8;
+        error = ENOSPC;
+    } else {
+        return false;
+    }
+    char path[4096], expected[4096];
+    struct stat metadata;
+    int length = snprintf(expected, sizeof(expected), "%s/pending-%ld-%u", journal, (long)getpid(), sequence);
+    if (length < 0 || (size_t)length >= sizeof(expected) || !fd_path(fd, path, sizeof(path)) ||
+        strcmp(path, expected) || fstat(fd, &metadata) < 0 || !S_ISREG(metadata.st_mode)) return false;
+    fprintf(stderr, "FM_JOURNAL_FAULT %s write %ld %u %d %s\n", invocation, (long)getpid(), sequence, error, path);
+    errno = error;
+    return true;
+}
+
 ssize_t write(int fd, const void *data, size_t size) {
     ssize_t (*real_write)(int, const void *, size_t) = dlsym(RTLD_NEXT, "write");
+    if (journal_write_fault(fd)) return -1;
     if (mode_is("stage-write") && matches(fd, "FM_INJECT_FIXTURE", "dst/.fm-staging-copy-v1/", true)) {
         report("stage-write", ENOSPC);
         return -1;
@@ -78,19 +109,6 @@ int fsync(int fd) {
         if (fd_path(fd, path, sizeof(path)) && !strcmp(path, destination) && faccessat(fd, "f", F_OK, AT_SYMLINK_NOFOLLOW) == 0) {
             report("publish-sync", EIO);
             return -1;
-        }
-    }
-    const char *mode = getenv("FM_INJECT_MODE");
-    const char *journal = getenv("FM_INJECT_JOURNAL");
-    if (mode && !strncmp(mode, "journal-sync-", 13) && journal && strstr(journal, "/target/file-manager-tests/run-")) {
-        char path[4096];
-        if (fd_path(fd, path, sizeof(path))) {
-            size_t length = strlen(journal);
-            const char *suffix = strrchr(path, '-');
-            if (!strncmp(path, journal, length) && !strncmp(path + length, "/pending-", 9) && suffix && !strcmp(suffix + 1, mode + 13)) {
-                report(mode, EIO);
-                return -1;
-            }
         }
     }
     return real_fsync(fd);
