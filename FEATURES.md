@@ -1,5 +1,17 @@
 # Verification ledger
 
+## libarchive research follow-up · 22 December 2026
+
+Inspected eight additional published libarchive patches/test sources, including both independent-audit candidates. Nine findings across 12 patches, covering incomplete archives, final close, omitted entries, actual stream outcome and sparse metadata. No tests executed or dependency changes.
+
+## UDisks2 research follow-up · 22 December 2026
+
+Inspected eleven additional pinned UDisks patches, bringing the total to ten findings across 15 selected patches. Added device-identity, mount completion, busy cleanup, cache persistence and discovery/accounting requirements. No device actions, tests or builds.
+
+## libfm research follow-up · 22 December 2026
+
+Inspected eight additional pinned libfm patches, adding six finding groups for restore paths, recursive error propagation, Trash capabilities, cancellation, model updates and explicit deletion policy. Twelve findings across 14 selected patches. No tests executed.
+
 ## Caja research follow-up · 22 December 2026
 
 Inspected ten additional pinned Caja patches, bringing the total to ten findings across 14 patches. Recorded shared creation errors, removable-mount reconciliation, fallback name scope, queue/zero-rate estimates, self-move and original Trash metadata requirements. No tests executed.

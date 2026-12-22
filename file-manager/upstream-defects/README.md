@@ -12,9 +12,9 @@ Started 22 December 2026. Review one component at a time, starting with rsync be
 | 4 | Nautilus | 21 findings across 27 inspected patches; [checkpoint 3](NAUTILUS.md); broader review pending |
 | 5 | Thunar | 13 findings across 16 distinct inspected patches; [checkpoint 2](THUNAR.md); broader review pending |
 | 6 | Nemo / Caja | [Nemo checkpoint 2](NEMO.md), 12 findings; [Caja checkpoint 2](CAJA.md), 10 findings |
-| 7 | PCManFM / libfm | First pass paused, [checkpoint 1](LIBFM.md) |
-| 8 | UDisks2 | First pass paused, [checkpoint 1](UDISKS2.md) |
-| 9 | libarchive | First pass paused, [checkpoint 1](LIBARCHIVE.md) |
+| 7 | PCManFM / libfm | 12 findings across 14 selected patches; [checkpoint 2](LIBFM.md) |
+| 8 | UDisks2 | 10 findings across 15 selected patches; [checkpoint 2](UDISKS2.md) |
+| 9 | libarchive | 9 findings across 12 selected patches; [checkpoint 2](LIBARCHIVE.md) |
 | 10 | Dolphin | Current batches consolidated, [KDE coverage](KDE-COVERAGE.md); broader review pending |
 | 11 | PCManFM-Qt / libfm-qt | Both histories retrieved, review pending |
 | 12 | COSMIC Files | History retrieved, review pending |
@@ -34,7 +34,7 @@ The [ten-item rsync review sequence](REVIEW-SEQUENCE.md) records the user-reques
 
 1. Completed: [GIO-COVERAGE.md](GIO-COVERAGE.md) maps all 28 finding IDs from the six prior patch checkpoints, including the Windows-specific exclusion, existing related fixtures and shared pending requirements.
 2. Completed: master plan/indexes updated, [GVfs](GVFS.md) raw clone restored at its recorded HEAD, all nine named handoff candidates and fifteen additional patches inspected, with 24 total finding IDs consolidated in [GVFS-COVERAGE.md](GVFS-COVERAGE.md).
-3. Completed the named [Nautilus](NAUTILUS.md) handoff/audit candidates and additional application fixes. Completed the [Thunar](THUNAR.md) handoff candidates and related follow-ups. Completed deeper [Nemo](NEMO.md) and [Caja](CAJA.md) batches; resume [libfm](LIBFM.md) next, then remaining components. All 18 pinned raw histories are now available on the home PC and their commit counts matched. Six additional repositories still need their first review pass. Broader histories, linked issues, follow-up fixes, release notes and advisories remain open for all components as applicable.
+3. Completed the named [Nautilus](NAUTILUS.md) handoff/audit candidates and additional application fixes. Completed the [Thunar](THUNAR.md) handoff candidates and related follow-ups. Completed deeper [Nemo](NEMO.md) and [Caja](CAJA.md) batches; completed [libfm](LIBFM.md) handoff candidates; completed [UDisks2](UDISKS2.md) deeper mount lifecycle batch; completed [libarchive](LIBARCHIVE.md) audit follow-ups; resume PCManFM-Qt / libfm-qt first passes next. All 18 pinned raw histories are now available on the home PC and their commit counts matched. Six additional repositories still need their first review pass. Broader histories, linked issues, follow-up fixes, release notes and advisories remain open for all components as applicable.
 
 The [independent audit](AUDIT.md) records the earlier collection and corrections. The [source inventory](INVENTORY.md) provides the exact retrieved revisions for all 18 repositories (144,483 reachable commits). Raw partial clones are ignored, so another PC may need to retrieve missing source objects at the recorded revisions. Keep the documented checkpoint and finding IDs stable.
 

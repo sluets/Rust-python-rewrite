@@ -1,5 +1,17 @@
 # Changelog
 
+## libarchive research follow-up · 22 December 2026
+
+Record eight patch/test inspections and five new defensive archive qualification requirements. Resume PCManFM-Qt/libfm-qt.
+
+## UDisks2 research follow-up · 22 December 2026
+
+Record eleven public patch inspections and six new defensive mount lifecycle/device discovery findings. Resume libarchive.
+
+## libfm research follow-up · 22 December 2026
+
+Record eight libfm patch inspections and six new defensive findings. Resume UDisks2.
+
 ## Caja research follow-up · 22 December 2026
 
 Record ten additional Caja patch inspections and six new findings, retaining overlapping Nautilus/Nemo/GVfs references. Resume libfm.

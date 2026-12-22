@@ -50,3 +50,5 @@ Search results include unrelated commits. Path-scoped examination and explicit c
 **Home continuation:** both GVfs audit candidates were inspected at the original pinned history and are now recorded as UP-GVFS022–23. The watcher-thread predecessor to UP-GVFS009 is UP-GVFS024. See [GVfs checkpoint 7](GVFS.md#checkpoint-7--independent-audit-and-watcher-thread-follow-up).
 
 The two named Nautilus audit commits have now been inspected (UP-NAU016–17). See [Nautilus checkpoint 2](NAUTILUS.md#checkpoint-2--file-operation-follow-ups-and-independent-audit).
+
+The two named libarchive audit commits have now been inspected as UP-LA005. See [libarchive checkpoint 2](LIBARCHIVE.md#checkpoint-2--incomplete-content-final-close-and-stream-verification).

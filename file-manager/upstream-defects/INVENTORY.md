@@ -11,8 +11,8 @@ All seven remaining repositories identified in the independent audit have been r
 | [glib](https://github.com/GNOME/glib) | `e712095f35f4f4d6398eece956869268b8c7c17c` | 2026-12-21 | 33,905 | 28 findings; six patch checkpoints and coverage index consolidated |
 | [gvfs](https://github.com/GNOME/gvfs) | `7d620adb12409c0d5bda9557b5b3f51985206c17` | 2026-12-22 | 6,834 | 24 findings; six patch checkpoints and coverage index consolidated |
 | [kio](https://github.com/KDE/kio) | `bdb0fa58f369974484d6e92c257fcc6423c963e9` | 2026-12-22 | 9,159 | 20 findings; KDE index consolidated |
-| [libarchive](https://github.com/libarchive/libarchive) | `2d3a853910193791ca11e71784542603e17f4924` | 2026-12-19 | 9,014 | Initial checkpoint saved |
-| [libfm](https://github.com/lxde/libfm) | `417cebe64330d5eea0d0e0a6461c26c96573320a` | 2026-12-21 | 3,273 | Initial checkpoint saved |
+| [libarchive](https://github.com/libarchive/libarchive) | `2d3a853910193791ca11e71784542603e17f4924` | 2026-12-19 | 9,014 | 9 findings; two patch checkpoints |
+| [libfm](https://github.com/lxde/libfm) | `417cebe64330d5eea0d0e0a6461c26c96573320a` | 2026-12-21 | 3,273 | 12 findings; two patch checkpoints |
 | [libfm-qt](https://github.com/lxqt/libfm-qt) | `fbb4d8ee4b4de827b23c0d16948c86fa76da4cb3` | 2026-12-19 | 1,667 | Pending first pass |
 | [nautilus](https://github.com/GNOME/nautilus) | `46ddf262b21c963629d6f38396cac26a512cd4bd` | 2026-12-21 | 27,804 | 21 findings; three patch checkpoints |
 | [nemo](https://github.com/linuxmint/nemo) | `4aea5878ddc2ce4ce0e086980f080b14ed6f1111` | 2026-12-14 | 2,700 | 12 findings; two patch checkpoints and audit follow-up |
@@ -20,7 +20,7 @@ All seven remaining repositories identified in the independent audit have been r
 | [rsync](https://github.com/RsyncProject/rsync) | `aeec62c85e8246abf515db3af94ffa91237b245b` | 2026-12-21 | 8,157 | 35 findings; ten-topic index consolidated |
 | [solid](https://github.com/KDE/solid) | `6e73fcfa9e51faa9b7dbf527b8d0ab16fc83a189` | 2026-12-16 | 1,356 | Pending first pass |
 | [thunar](https://github.com/xfce-mirror/thunar) | `253cf5f219427c6edda4b85dfcb8d62c27e666ff` | 2026-12-22 | 13,388 | 13 findings; two patch checkpoints |
-| [udisks](https://github.com/storaged-project/udisks) | `3189c93c5c3f04333ba3b096d8e4ca0d79270c1e` | 2026-12-15 | 4,437 | Initial checkpoint saved |
+| [udisks](https://github.com/storaged-project/udisks) | `3189c93c5c3f04333ba3b096d8e4ca0d79270c1e` | 2026-12-15 | 4,437 | 10 findings; two patch checkpoints |
 | [yazi](https://github.com/sxyazi/yazi) | `cc02615c7cfba9371273e16b911bfa0776f55a16` | 2026-12-20 | 1,597 | Pending first pass |
 
 ## New review scope
