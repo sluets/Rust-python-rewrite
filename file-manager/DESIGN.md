@@ -1,5 +1,7 @@
 # Shell Lab file manager and file picker — design and scope
 
+**22 December 2026 · Copy-v1 qualification remains open.** See the [master validation plan](MASTER-VALIDATION.md) for the independent review, regression requirements and scenario index. The earlier 48-case result covers only the registered suite and has outstanding fault evidence gaps.
+
 **Design discussion, 21 December 2026.** The user approved the three-pane direction and subsequently chose backend-first development with extensive integrity and stress testing ahead of GUI implementation. Implementation and visual sign-off remain ahead.
 
 See [filesystem and system risk assessment](RISK-ASSESSMENT.md) for the proposed safeguards and validation sequence.

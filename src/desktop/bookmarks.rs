@@ -1,7 +1,7 @@
 //! Explicit, read-only Firefox bookmark import. Never discovers profiles.
 use super::{Entry, display_text, http_url};
 use serde::Deserialize;
-use std::{fmt::Write as _, io, os::unix::ffi::OsStrExt, path::Path, process::Command};
+use std::{fmt::Write as _, io, os::unix::ffi::OsStrExt, path::Path};
 
 #[derive(Deserialize)]
 struct Bookmark {
@@ -20,33 +20,27 @@ pub(super) fn read(path: &Path) -> io::Result<Vec<Entry>> {
     }
     // An immutable, read-only SQLite connection cannot create sidecars next
     // to a Firefox profile. An active profile's uncheckpointed WAL is omitted.
-    let result = Command::new("sqlite3")
-        .args([
-            "-init",
-            "/dev/null",
-            "-batch",
-            "-bail",
-            "-json",
-            "-readonly",
-        ])
-        .arg(database_uri(&path))
-        .arg(
-            "SELECT b.id, substr(coalesce(nullif(b.title,''),p.title,p.url),1,1024) AS title,
+    let result = super::state::sqlite_output(
+        super::state::sqlite_command()
+            .args([
+                "-init",
+                "/dev/null",
+                "-batch",
+                "-bail",
+                "-json",
+                "-readonly",
+            ])
+            .arg(database_uri(&path)),
+        "SELECT b.id, substr(coalesce(nullif(b.title,''),p.title,p.url),1,1024) AS title,
               substr(p.url,1,4097) AS url FROM moz_bookmarks AS b
               JOIN moz_places AS p ON p.id=b.fk
               WHERE b.type=1 AND (p.url LIKE 'https://%' OR p.url LIKE 'http://%')
               ORDER BY b.lastModified DESC LIMIT 2000;",
-        )
-        .output()?;
-    if !result.status.success() {
-        return Err(io::Error::other(
-            String::from_utf8_lossy(&result.stderr).trim().to_owned(),
-        ));
-    }
-    if result.stdout.is_empty() {
+    )?;
+    if result.is_empty() {
         return Ok(Vec::new());
     }
-    let rows: Vec<Bookmark> = serde_json::from_slice(&result.stdout).map_err(io::Error::other)?;
+    let rows: Vec<Bookmark> = serde_json::from_slice(&result).map_err(io::Error::other)?;
     Ok(rows.into_iter().filter_map(entry).collect())
 }
 

@@ -169,18 +169,19 @@ impl View<'_> {
                     false,
                 ),
                 Space => item(String::new(), None, false),
-                Network | Bluetooth
-                    if live_tray.and_then(|tray| tray.dedicated(module)).is_some() =>
-                {
-                    let tray_item = live_tray.and_then(|tray| tray.dedicated(module)).unwrap();
-                    item(
-                        String::new(),
-                        Some(Action::TrayDedicated(tray_item.id)),
-                        m.open[6] && m.tray_direct.is_some_and(|(id, _)| id == tray_item.id),
-                    );
+                Network | Bluetooth => {
+                    if let Some(tray_item) = live_tray.and_then(|tray| tray.dedicated(module)) {
+                        item(
+                            String::new(),
+                            Some(Action::TrayDedicated(tray_item.id)),
+                            m.open[6] && m.tray_direct.is_some_and(|(id, _)| id == tray_item.id),
+                        );
+                    } else if module == Network {
+                        item("WiFi".into(), Some(Action::Network), false);
+                    } else {
+                        item("BT".into(), Some(Action::Bluetooth), false);
+                    }
                 }
-                Network => item("WiFi".into(), Some(Action::Network), false),
-                Bluetooth => item("BT".into(), Some(Action::Bluetooth), false),
                 Volume => item(
                     m.volume.clone(),
                     Some(Action::Volume),

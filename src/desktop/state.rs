@@ -204,7 +204,7 @@ pub(crate) fn sqlite(path: &Path, readonly: bool, sql: &str) -> io::Result<Vec<u
     // SQLite's shell interprets a leading dot as a shell command. An
     // absolute filename also stays unambiguous when passed as an argument.
     let path = std::path::absolute(path)?;
-    let mut command = Command::new("sqlite3");
+    let mut command = sqlite_command();
     command.args([
         "-init",
         "/dev/null",
@@ -218,30 +218,64 @@ pub(crate) fn sqlite(path: &Path, readonly: bool, sql: &str) -> io::Result<Vec<u
     if readonly {
         command.arg("-readonly");
     }
-    let output = if sql.len() < 64 * 1024 {
-        command.arg(path).arg(sql).output()?
+    sqlite_output(command.arg(path), sql)
+}
+
+pub(super) fn sqlite_command() -> Command {
+    // The SQLite busy timeout only limits lock contention. Bound the whole
+    // process too, including startup, filesystem I/O and stdin transfers.
+    let mut command = Command::new("timeout");
+    command.args(["--kill-after=2s", "30s", "sqlite3"]);
+    command
+}
+
+pub(super) fn sqlite_output(command: &mut Command, sql: &str) -> io::Result<Vec<u8>> {
+    let launch_error = |error: io::Error| {
+        io::Error::new(
+            error.kind(),
+            format!("Could not run sqlite3 via timeout: {error}"),
+        )
+    };
+    let (output, written) = if sql.len() < 64 * 1024 {
+        (command.arg(sql).output().map_err(launch_error)?, Ok(()))
     } else {
         let mut child = command
-            .arg(path)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .spawn()?;
-        let written = child
-            .stdin
-            .take()
-            .expect("SQLite stdin")
-            .write_all(sql.as_bytes());
-        let output = child.wait_with_output()?;
-        written?;
-        output
+            .spawn()
+            .map_err(launch_error)?;
+        let mut stdin = child.stdin.take().expect("SQLite stdin");
+        // Drain stdout/stderr while delivering a large SQL transaction. A
+        // child that fills an output pipe must not deadlock the input writer.
+        let (output, written) = std::thread::scope(|scope| {
+            let writer = scope.spawn(move || stdin.write_all(sql.as_bytes()));
+            let output = child.wait_with_output();
+            (output, writer.join().expect("SQLite input writer"))
+        });
+        (output?, written)
     };
     if output.status.success() {
+        written?;
         Ok(output.stdout)
     } else {
-        Err(io::Error::other(
-            String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-        ))
+        let detail = String::from_utf8_lossy(&output.stderr);
+        let message = match output.status.code() {
+            Some(124 | 137) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "sqlite3 exceeded its execution deadline",
+                ));
+            }
+            Some(127) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("Could not run sqlite3: {}", detail.trim()),
+                ));
+            }
+            _ => format!("sqlite3 failed ({}): {}", output.status, detail.trim()),
+        };
+        Err(io::Error::other(message))
     }
 }
 
@@ -264,4 +298,34 @@ fn preference_keys_cannot_change_sql_syntax() {
     assert!(state.get("a';").favorite());
     assert!(state.get("a';").hidden());
     assert_eq!(state.pending["a';"].launches, 1);
+}
+
+#[test]
+fn sqlite_helper_bounds_failures_and_drains_large_output() {
+    let output = sqlite_output(
+        Command::new("timeout").args([
+            "2s",
+            "sh",
+            "-c",
+            "head -c 131072 /dev/zero; cat >/dev/null",
+        ]),
+        &" ".repeat(131072),
+    )
+    .unwrap();
+    assert_eq!(output.len(), 131072);
+
+    let error = sqlite_output(
+        Command::new("timeout").args(["0.1s", "sh", "-c", "exec sleep 10"]),
+        "",
+    )
+    .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+
+    let error = sqlite_output(
+        Command::new("timeout").args(["1s", "/nonexistent-shell-lab-sqlite-test"]),
+        "",
+    )
+    .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::NotFound);
+    assert!(error.to_string().contains("sqlite3"));
 }

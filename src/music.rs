@@ -478,7 +478,9 @@ impl Player {
                         self.rebuild(preferred);
                         self.reveal(height);
                         self.sync_queue(false);
-                        self.status = if result.skipped + result.untagged > 0 {
+                        self.status = if let Some(warning) = result.metadata_warning {
+                            format!("{} indexed · {warning}", self.tracks.len())
+                        } else if result.skipped + result.untagged > 0 {
                             format!(
                                 "{} indexed · {} without tags · {} skipped",
                                 self.tracks.len(),

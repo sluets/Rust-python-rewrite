@@ -1,0 +1,429 @@
+# File manager master validation plan
+
+22 December 2026 · Independent review of checkout `30e9c52` · **Copy-v1 qualification open**
+
+The current engine is suitable for isolated synthetic testing. Keep it there until the loss, cleanup, concurrent-change and recovery cases below pass. The [product design](DESIGN.md), [operation contract](BACKEND-CONTRACT.md), [copy milestone](COPY-MILESTONE.md) and [storage and endurance rules](BACKEND-VALIDATION.md) govern agreed scope. This review combines Grok's scenarios, Claude's revisions and additional implementation findings. Proposed gates and exclusions are review decisions for planning. They grant no permission to modify drives or deploy features.
+
+## Decision and evidence
+
+Retain the standalone Rust coordinator, pinned unmodified rsync worker, private destination staging, independent verifier and durable intent journal. The [earlier utility comparison](UPSTREAM-RESEARCH.md) supports keeping transfer separate from the authority to publish or remove. The largest risk is how the coordinator decides what it may discard after the world changes. Repeating a successful transfer cannot exercise those decisions.
+
+**Observed on the laptop.** See [verification ledger](../FEATURES.md) for the first three reproductions. The following are proposed permanent regressions. All start with single-link S containing `new\n`, D absent, two intact guards and a fresh journal. T includes the private directory and its contents. Preserve all unlisted paths and external changes. Require zero surviving workers. Check immediately, after recovery and again after a second recovery.
+
+| ID | Injected change and observed outcome | Required result |
+|---|---|---|
+| AR01 | After synced publish intent remove S, then cancel. Cleanup discarded the verified T and recorded cancellation | S absent, D absent, T original retained, journal records SourceMissing, RecoveryRequired |
+| AR02 | After stage registration add unrelated .f.unrelated and cancel. Cleanup removed it | S original, D absent, T and foreign file intact, record ownership ambiguity, RecoveryRequired |
+| AR03 | After Published before sync rewrite D in place to `bad\n`. Engine reported Copied. Independent comparison caught it | S original, D external bytes, retain empty stage and flag changed destination before durable commit, RecoveryRequired |
+| AR04 | After CleanupIntent remove D. Engine returned Copied and replayed it twice | S original, D absent. Preserve historical commit and report observed disappearance separately. No recreation or source removal |
+| AR05 | Same point, move D aside and install identical bytes under a new inode. Same Copied replies | Keep S and both external names. Flag changed binding. No authority to delete S |
+| AR06 | Kill after synced intent, append a syntactically valid checksummed record 7 claiming Finalized Copied. Two recoveries returned Copied with D absent | Reject illegal history. S original, D absent, T original, journal untouched, RecoveryRequired on both attempts |
+| AR07 | At synced intent add D containing `other` and remove S, then continue. Engine and both recoveries returned RecoveryRequired | Preserve D external and T original with S absent. Retain as a positive control beside AR01 |
+| AR08 | Continue normally at synced intent. Copied with correct S and D, then two Copied replays | Preserve both files, T absent, Finalized Copied once. No second transfer |
+
+AR04–08 used the existing release binary and fresh repository fixtures. AR04–05 occur **after** DestinationDurable. An outside edit after commit does not retroactively invalidate the transfer. Define a receipt as a historical fact tied to a job, object identity and commit boundary. A current availability check has its own observation time. Revalidate the live destination again for any destructive follow-up. AR06 is a deliberate semantic test of the reader, with no evidence of naturally occurring journal forgery.
+
+## Independent engineering review
+
+1. **Cleanup is a destructive operation.** [clean_stage and finalize_failure](backend/src/main.rs#L543) inspect entries and unlink in the same loop. A late unexpected item can surface after earlier removals. Verify the entire inventory first, including object provenance, links, volume, file identities and whether a unique recoverable version survives. Register each owned object or retain ambiguous worker residue. Recheck at each mutation and stop on changes. Test every permutation of foreign and owned names. An empty stage at publication can gain a foreign file before cleanup. Apply the same rules there.
+2. **Shared failure path.** Route cancellation, worker failure, publication conflict and restart through the same preservation decision. A worker error can leave a complete original even before Verified. Check the surviving bytes against the original manifest before discarding them. When unverifiable, preserve. For recovery after a second interruption, persist the intended verdict and reason alongside cleanup intent. Today's [failure cleanup](backend/src/main.rs#L571) loses that distinction if interrupted before Finalized.
+3. **Identity and time.** Reopen the final name relative to its verified parent, check identity and stable metadata around hashing, sync both changed parents and validate again before durable acknowledgement. Test held-open writers as well as name swaps. No final lookup can freeze an independent writer. Restrict automatic source removal to an enforceable policy or retain both and report why. A hash of individual live database files cannot establish a consistent application snapshot.
+4. **Journal acceptance.** [Journal::load](backend/src/main.rs#L342) checks sequence and digest. Validate schema and supported version, request binding on every record, stable job/item identities, legal transitions, required evidence, allowed reason/verdict pairs and terminal uniqueness. Require durable parent entries for newly created journal directories. Distinguish a pending scratch record from a corrupt committed tail. Test missing middle, missing last, reversed, duplicated and well-formed impossible histories. Use known legacy readers or preserve unknown histories for review. Never derive signaling or deletion authority from unvalidated records.
+5. **Independent recovery.** Persist operation ID, item ID, attempt and immutable request digest. Same ID plus different request must fail. Retry of the same ID returns its receipt or reconciles its open intent. Support headless discovery of unfinished jobs after GUI exit. Validate mount generation, boot and ownership before acting. Keep unresolved records and retained objects together. Compact only finalized history after acknowledgement under an explicit retention policy. Crash-test compaction itself and preserve enough receipt information to deduplicate retries.
+6. **Worker and lock scope.** Today's [lock](backend/src/main.rs#L443) serializes one run. Test distinct journal roots targeting the same object. Start with one mutation authority across cooperating windows. Later permit disjoint jobs with ordered reservations for names, subtrees, aliases and source removal. The filesystem still arbitrates external writers. Test cancellation while blocked in transfer or hashing, stale worker IDs, missed completions and adapter timeouts. Count descendants before and after [supervisor intervention](run-validation.py#L263). Record rescued runs separately from clean worker exits.
+7. **Paths and devices.** Keep raw names lossless through requests, storage, selection, replay and display. Refuse ambiguous conversions. Resolve each component under verified handles, track mount changes including bind mounts and test ancestor moves after open. Check what the external helper actually opens. The [worker](backend/src/main.rs#L636) hashes an open rsync file then launches by path. Bind execution to the qualified object or detect substitution. Test source replacement between selection and worker open, including identical bytes with a new identity. Carry the selected object's identity in the request.
+8. **Harness containment.** [Rolling reclamation](run-validation.py#L803) claims the case directory then recursively removes contents. Test a late child, nested mount or substituted subtree after the batch check. Preserve unfamiliar entries. Anchor fixture creation and cleanup to authorized roots throughout. Recheck drive and journal identities during long cases. Test changed UUID, cloned label, same path and remount separately. Mount events invalidate cached state. Device events alone cannot authorize writes.
+9. **Usability and integration.** Subscribe before enumeration. Reconcile buffered events against generations, drop stale responses and resnapshot on overflow or reconnect. No periodic service queries. Selection follows identity through sorting and refresh. A disconnected location visibly becomes unavailable. Cancel outdated listings and previews with bounded work queues. Keep the job owner independent of window lifetime. Define close, quit, logout and conflict timeout behavior. A lost UI reply must never repeat a completed operation.
+10. **Performance and maintenance.** Instrument fixture generation, process launches, transfer, hashing, journal sync, publication, reread and cleanup separately. On the clean path each record checksum launches sha256sum, in addition to payload checks, executable verification and rsync. Measure before changing that design. Compare per-file and grouped staging on the same manifests, with verification and durability enabled. Measure elapsed time, CPU, peak and settled RSS, descriptors, child count, journal bytes, physical allocation and cancellation latency. Test 1, 1k and 100k tiny entries, deep trees, multi-GB streaming and larger-than-memory datasets under approved budgets. Current [generator](run-validation.py#L595) builds whole payloads in RAM and its recipe peaks at 64 MiB. Use bounded chunks for large cases. Reserve bytes, inodes and journal headroom for all simultaneous jobs, source fixtures and retained copies. Stop scheduling on insufficient reserves.
+
+## Gate sequence and scope
+
+G0 and G1 are current work. G2–G10 are later proposals. Out means excluded from the proposed initial release. Scope says when to qualify a behavior, including safe refusal. Gate numbers here are independent of the seven endurance stages. Each gate needs a reviewed fixture, clean control, evidenced fault, exact inventories, replay and regression of earlier affected gates. Treat unresolved data loss, exposure and false success as blockers.
+
+| Gate | Prerequisite and exit criteria |
+|---|---|
+| G0 | Qualify checker, capability probes and each adapter needed by the next gate. Reject wrong or missing faults, misleading terminal events and invalid histories |
+| G1 | G0 plus AR01–08, all copy-v1 cases, cancellation under load, resource and mount interference, repeat recovery, then seeded and home endurance review |
+| G2 | G1 plus single-item Skip and Keep Both under racing names and interrupted retries |
+| G3 | G2 plus mkdir, bounded traversal, multi-selection, tree publication, merges with per-item accounting |
+| G4 | G3 plus link groups, sparse data, metadata and filesystem-pair profiles. Qualify cross-mount copy before removal |
+| G5 | G4 plus independently reviewed replacement protocol. Displaced old and third-party objects remain recoverable. Contract C06b remains blocking for replacement |
+| G6 | Follow the repository order after copy review. Same-mount rename first, cross-mount verified copy and source removal second. Replacement moves require G5 |
+| G7 | G6 plus private Trash, restore and collision handling before separately confirmed irreversible deletion |
+| G8 | G3–4 plus constrained extraction, quotas and conflict handling. Extract-and-delete additionally requires G7 and complete committed extraction |
+| G9 | Device discovery and mount controls qualify independently. Run removal and changed-mount cases from G1 onward for every enabled operation |
+| G10 | Headless event contracts can start early. User review of backend and endurance precedes native GUI. Enable each action only after its own gate, then previews and private portal tests |
+
+Keep root operation, broad escalation, system policy edits, raw disk access, formatting, partitioning, repair, silent permanent deletion and unapproved metadata loss excluded. Proposed deferrals include MTP, network mutation guarantees, generic undo, sleep inhibition and new copy accelerators. Encrypted media can report locked or denied while unlock UX remains undecided. Background automount with all windows closed remains a product decision.
+
+## Protocol and fault matrix
+
+Use the following state key for **each applicable fault**. Select the row by the last observed durable transition and the actual namespace effect. Split variants before execution. A deterministic fixture has one expected outcome. Only a qualified power-loss test may enumerate alternative complete inventories. Unknown evidence always preserves the actual objects and last trustworthy journal with RecoveryRequired. Guard changes always fail the test. Unrelated edits explicitly made by the fixture are part of its expected inventory.
+
+| Boundary and fault | Source | Destination | Stage | Last evidence and verdict after reconciliation |
+|---|---|---|---|---|
+| P0–1 capability refusal | Original | Initial | Absent | No mutation intent, Unsupported |
+| P0 occupied under copy-v1 | Original | Old | Absent | No mutation intent, Conflict |
+| P2 reservation, mkdir fails cleanly | Original | Initial | Absent | ReserveIntent then finalized failure, FailedBeforeCommit |
+| P2 mkdir before ownership recorded | Original | Initial | Unproven, retained | ReserveIntent then RecoveryRequired |
+| P3–5 worker, hash or sync fails with proven disposable stage | Original | Initial | Owned residue removed after cleanup intent | Finalized FailedBeforeCommit |
+| P3–6 cancellation with proven original and ownership | Original | Initial | Removed after cleanup intent | Finalized CancelledBeforeCommit |
+| P3–6 original disappears with complete T | Absent | Initial | Complete retained | SourceMissing, RecoveryRequired |
+| P6 final name occupied at atomic publish | Original | Rival | Owned residue removed if safe | Finalized Conflict |
+| P6–8 rename succeeded, sync or record failure persists | Original | Verified new | Owned directory retained | Last trusted intent or Published, RecoveryRequired |
+| P6–8 interrupted after rename, matching evidence and successful resync | Original | New | Removed | DestinationDurable then Finalized Copied |
+| P9 cross-mount removal denied | Original | Durable new | Retention recorded | CommittedSourceRetained |
+| P9 unlink then crash | Absent | Durable new | Absent | Verify source parent sync then Finalized Moved |
+| P10 cleanup ownership uncertain | Preserve observed | Preserve observed | Retain entire inventory | Last trusted checkpoint, RecoveryRequired |
+| Terminal reply lost | As committed | As committed | As recorded | Replay validated historical receipt once |
+
+P4–5 include worker sync, independent verification, coordinator sync and durable publish intent in the [actual order](COPY-MILESTONE.md). Journal failures apply before and after every transition, including creation, write, file sync, record rename, directory sync and delivery. Sync all changed parents. Treat interrupted mutation with uncertain effect as reconciliation work. A missing outcome alone never authorizes replaying the mutation.
+
+| Fault family | Apply at | Evidence required |
+|---|---|---|
+| Resource and permission | P0–10 wherever an operation allocates, opens or mutates | Target path, action and occurrence for ENOSPC, EDQUOT, EMFILE, inode exhaustion, name overflow, EACCES, EPERM, EROFS |
+| I/O | Each read, write, close, sync, rename, journal and cleanup operation | Short completion with exact prefix, retryable interruption, persistent EIO, delayed error and operation that succeeded before lost reply |
+| Process and time | Both sides of every barrier, live worker, recovery and delivery | Target identity, kill acknowledgement, cancellation, supervisor loss, monotonic deadlines, clock jumps and resume |
+| Interference | P0 through cleanup, including immediately after checks | Original, staged and final object substitution, changed contents, open writer, stale approval, parent and mount swap |
+| Capability and media | Probe, publication, restart and reread | Negative control, incompatible profile, detach, read-only remount, reboot and changed mount generation |
+
+Sweep named operation, process role and occurrence within a phase. Enumerate reachable calls from clean traces and newly reached failure paths. Reject mismatched markers and stale markers from previous invocations. Repeat recovery twice and interrupt recovery itself. Record unreachable cells with a reason. A global syscall ordinal can drift when child scheduling changes. A shim demonstrates an intercepted call only. Use isolated virtual disks for actual capacity, quota, detach and abrupt shutdown when available. Keep physical endurance, simulated faults and real removals separate. No host-wide cache eviction. Use the [existing authorization and isolation rules](BACKEND-VALIDATION.md#test-storage-and-isolation).
+
+### G2 decision fixtures
+
+Start with S=new, D=old, candidate C absent. Require exact source and old destination preservation for every row, plus all rival entries and guards. Use atomic no-replace for every candidate. Persist the selected candidate and attempt before publication. Keep retry limits finite. Reapply the P2–10 matrix to each attempt.
+
+| Review ID | Decision and interference | Candidate and stage after recovery | Receipt |
+|---|---|---|---|
+| P01 | Skip unchanged D | No C or T | Skipped, zero copied |
+| P04 | Cancel before staging | No C or T | CancelledBeforeCommit |
+| P02 | Keep Both succeeds | C=new, T absent | Finalized Copied naming C |
+| P08 | Rival claims C, next candidate succeeds | C=rival, C2=new, T absent | Finalized Copied naming C2 only |
+| P08 | Every candidate taken through retry limit | Rivals intact, T removed if safe | Conflict, zero copied |
+| N13 | No representable suffix | No C or T | Unsupported before staging |
+| P02 | Crash after publishing C before reply | C=new with recorded identity, T absent after reconciliation | Copied once, no C2 |
+| P02 | Candidate identity ambiguous after restart | C observed, preserve T evidence | RecoveryRequired, no retry |
+
+## Ten ways a green result can mislead
+
+Ranked by review priority. AR and adapter references identify local evidence. The remaining risks are test hypotheses.
+
+| Priority | Misleading signal | Check that should catch it |
+|---|---|---|
+| 1 | Clean cancellation even though the only surviving bytes were discarded (AR01) | Count complete surviving versions independently of path ownership |
+| 2 | Empty stage counted as clean despite foreign data removal (AR02) | Compare an external pre-cleanup inventory including unexpected names |
+| 3 | Verified stage changed through the published name (AR03) | Check bytes, metadata and binding at the durable boundary |
+| 4 | Valid digest on an impossible success record (AR06) | Reject a terminal transition missing publication and durability evidence |
+| 5 | Old success used to authorize removal today (AR04–05) | Reopen and verify both current bindings before granting any removal authority |
+| 6 | Fault suite green for a different syscall or errno | Demand independent positive evidence at the specified occurrence |
+| 7 | Progress reaches 100% before worker error or a vanished source | Inject rsync exit 23 and 24 separately. Require failed item accounting for both and inspect residue |
+| 8 | Batch totals hide a duplicate, skipped or missing item | Compare exact item IDs and output names against the manifest, including destination-only collisions |
+| 9 | Correct bytes arrive on the wrong mounted device | Check original mount identity and guards on both volumes after reconnect |
+| 10 | Immediate read agrees but data is lost after restart | Independently check retained manifests across remount and separately after an isolated abrupt shutdown |
+
+### Harness corrections before counting passes
+
+* E05 and E07 expect journal write ENOSPC. Observed pending-file sync EIO at sequences 1 and 8. E06 also hits sync instead of write. Split the [runner settings](run-validation.py#L60) and [injection point](fault-inject.c#L85) by operation and errno. Add a negative control where the wrong fault fires and the test must fail.
+* K18 names the gap after rmdir before parent sync. [Cleanup](backend/src/main.rs#L568) has already synced the parent at the [current pause](backend/src/main.rs#L624). Pause inside cleanup too. K08 exercises loss of the coordinator with dependent worker termination. Prove independent whole-group termination separately. J01's synthetic pending fragment needs a separate torn committed-record case.
+* Track planned, attempted, fault confirmed, independent inventory passed, recovery passed and unavailable separately. Reject a zero-operation pass. Keep the build, fixture revision, tool identity, seed, mount profile and evidence of every actual fault with the result.
+
+### Contract decisions for later gates
+
+Apply byte comparison to transfers and object identity checks to renames. A same-mount rename changes the source name at publication. The verified-copy-before-removal rule applies to cross-mount moves. Permanent deletion requires distinct authorization. Skip produces no copied item. An unsupported preflight leaves user data untouched. Capability loss after staging requires explicit reconciliation. Progress can reach 100% before the operation commits. Each item needs a terminal result even in a partially successful job.
+
+For trees, record an exact relative-name manifest with types, allowed metadata and link relations. If item N+1 fails, verify the committed prefix, preserved originals, pending residue and untouched suffix. For replacement, interrupt before and after every exchange and retain the displaced version until approved disposal. For Trash, pair the payload and restore metadata and test interruption in both directions. Restore must preserve an occupied target. For archives, enforce actual expanded byte, depth and entry limits during extraction. Reject escaping paths and unsafe links. Keep the archive on any incomplete result.
+
+For browsing, combine device and mount subscriptions with directory watches and full reconciliation on event loss. Exercise removal during selection, transfer and recovery. Test vanished clipboard owners, delayed portal replies, unavailable default handlers and duplicate drops with synthetic clients before live integration. Require bounded resources and visible errors with a responsive cancellation path.
+
+### Filesystem qualification
+
+Record the source and destination profiles separately, including driver, options and mount boundaries. Run clean, refusal, interference and restart controls for every enabled pair. These are test targets, with no implied support.
+
+| Target | Required distinctions |
+|---|---|
+| ext4, XFS | Baseline sync, no-replace, quotas, links, ACLs, casefold where configured |
+| Btrfs | Subvolume boundaries, compression, shared extents and space exhaustion |
+| F2FS, flash and SD | Low space, delayed writes, device removal and retained read-back |
+| FAT32, exFAT | Name equivalence, file size boundary, timestamp precision and unsupported permissions |
+| NTFS | Qualify ntfs3 and ntfs-3g separately for name mapping, ownership and attributes |
+| NFS, SMB | Keep mutation deferred. Test slow listings, disconnects, ambiguous replies and reconnect identity |
+| FUSE, overlay, bind mounts | Delayed or misleading success, copy-up, aliasing and cross-mount publication refusal |
+
+## Scenario index
+
+All 272 supplied IDs are preserved. Gate and severity reflect this review. D means potential loss or corruption, F false success, E exposure and A usability. Each scenario inherits its gate prerequisites and the applicable inventory and fault rules above. The final column points to related [copy-v1 cases](fixtures/copy-v1.json) or experiments only. A dash means no specific link assigned. Review K01 and fixture K01 belong to different namespaces. This is a planning index. An executable case still needs exact inputs, fault confirmation and expected inventories before it earns coverage.
+
+| Review ID | Gate | Risk | Fixture and variant | Related evidence |
+|---|---|---|---|---|
+| S01 | G1 | D | Rename selection before dispatch / stale identity | — |
+| S02 | G1 | D | Delete selection before dispatch / missing path | — |
+| S03 | G4 | D | Select hardlink pair or one member / break link | — |
+| S04 | G4 | E | Select link vs target / retarget | — |
+| S05 | G4 | D | Dangling link / target appears | — |
+| S06 | G3 | D | Add and remove children / stale listing | — |
+| S07 | G2 | D | Raw non-UTF8 bytes / lossy name collision | — |
+| S08 | G2 | F | Component and path limits / overflow by one | — |
+| S09 | G2 | D | Dash dot space newline / argv split | — |
+| S10 | G9 | D | Duplicate labels / swap devices | — |
+| S11 | G6 | D | Case-only rename / folded lookup | — |
+| S12 | G2 | D | Distinct case-sensitive names / collision | — |
+| S13 | G3 | D | Parent and child selected / duplicate work | — |
+| S14 | G3 | D | Mount and child selected / nested crossing | — |
+| S15 | G10 | A | Empty drop / no items | — |
+| S16 | G10 | A | Paste without owner / missing offer | — |
+| S17 | G10 | D | Cut then copy and reverse / stale offer | — |
+| S18 | G10 | D | Cut then remove source / paste | — |
+| S19 | G1 | D | Two instances / shared target | — |
+| R01 | G10 | A | Empty folder / first arrival | — |
+| R02 | G10 | A | 100k entries / cancel enumeration | — |
+| R03 | G10 | A | Unreadable folder / deny read | — |
+| R04 | G10 | A | Unstatable child / partial list | — |
+| R05 | G10 | A | Circular links / traversal loop | — |
+| R06 | G10 | D | File becomes directory / stale open | — |
+| R07 | G10 | D | Watch overflow / miss deletion | — |
+| R08 | G9 | D | Watched mount / unmount | — |
+| R09 | G10 | D | Watched path / rename | — |
+| R10 | G10 | A | Growing files / reorder during sort | — |
+| R11 | G10 | A | Hidden toggle / selection disappears | — |
+| R12 | G10 | A | Slow mount / stale late response | — |
+| R13 | G10 | E | Preview / hang or memory exhaustion | — |
+| R14 | G10 | A | Preview / concurrent write | — |
+| R15 | G10 | A | Binary text / split UTF-8 | — |
+| C01 | G3 | D | Create folder / race creator | — |
+| C02 | G3 | D | Existing name / no clobber | — |
+| C03 | G3 | F | Create folder / full disk | — |
+| C04 | G3 | F | Create folder / permission denied | — |
+| C05 | G6 | D | Rename within directory / late occupant | — |
+| C06 | G6 | D | Rename over file or directory / conflict | — |
+| C07 | G6 | D | Rename across directories / second sync fails | — |
+| C08 | G6 | D | Case-only rename / intermediate collision | — |
+| C09 | G6 | D | Open file / writer active | — |
+| C10 | G6 | D | Busy executable or library / deny rename | — |
+| C11 | G6 | D | Directory used as cwd / concurrent use | — |
+| C12 | G6 | D | Watched or bound directory / mount changes | — |
+| C13 | G3 | F | Invalid target characters / reject | — |
+| K01 | G1 | F | Same mount single file / late occupant | N01,N03 |
+| K02 | G4 | F | Cross-mount single file / destination detaches | — |
+| K03 | G1 | F | Empty file / unexpected data | soak |
+| K04 | G1 | D | Multi-GB file / short I/O | — |
+| K05 | G3 | F | Many small files / one fails | — |
+| K06 | G3 | D | Deep tree / depth limit | — |
+| K07 | G3 | D | Wide tree / descriptor pressure | — |
+| K08 | G4 | D | Sparse file / dense expansion | — |
+| K09 | G4 | D | Trailing data after hole / truncated tail | — |
+| K10 | G4 | E | Preserve symlink / retarget | — |
+| K11 | G4 | E | Tree with links / escaping target | — |
+| K12 | G4 | D | Full hardlink set / split group | — |
+| K13 | G4 | D | Partial hardlink set / extra link | N06 |
+| K14 | G3 | E | FIFO socket device / unsafe open | — |
+| K15 | G1 | F | Mode and mtime / alter staged mode | N01 |
+| K16 | G1 | E | Ownership / inherited group differs | N01 |
+| K17 | G4 | E | ACL and xattrs / dropped values | — |
+| K18 | G4 | F | Unsupported ACL or xattrs / conversion refused | — |
+| K19 | G1 | E | Destination parent link / swap | — |
+| K20 | G3 | D | Volume root / nested mount | — |
+| P01 | G2 | D | Skip / target changes | — |
+| P02 | G2 | D | Keep Both / candidate taken | — |
+| P03 | G5 | D | Replace / old identity changes | — |
+| P04 | G2 | D | Cancel decision / late reply | — |
+| P05 | G3 | F | Mixed conflict / continue policy | — |
+| P06 | G3 | D | Directory merge / interrupted child | — |
+| P07 | G2 | D | File vs folder / type swap | — |
+| P08 | G2 | D | Repeated candidate collisions / exhaustion | — |
+| P09 | G5 | D | Approved destination replaced / exchange race | — |
+| P10 | G5 | D | Approved source changed / verification fails | — |
+| P11 | G2 | F | Equal size and time / different hash | — |
+| P12 | G2 | D | Read-only occupant / no overwrite | — |
+| F01 | G1 | D | Staged write / ENOSPC | E01 |
+| F02 | G1 | D | Stage mkdir / ENOSPC | — |
+| F03 | G1 | D | Stage write / EDQUOT | — |
+| F04 | G1 | F | Source read / EIO | — |
+| F05 | G1 | F | Destination write / EIO | — |
+| F06 | G1 | F | File or directory sync / EIO | E02,E04 |
+| F07 | G3 | F | Tree / permission lost | — |
+| F08 | G1 | F | Source disappears during transfer / unlink | X01,X03 |
+| F09 | G1 | F | Source changes during transfer / truncate or overwrite | X02 |
+| F10 | G1 | D | Destination parent / rename or removal | — |
+| F11 | G1 | D | Destination / read-only remount | — |
+| F12 | G1 | D | Before first write / kill | K07 |
+| F13 | G1 | D | Staged before publish / kill | K09–K12 |
+| F14 | G1 | D | Published before journal / kill | K13 |
+| F15 | G1 | D | Durable before cleanup / kill | K16 |
+| F16 | G0 | D | Journal alone / ENOSPC | E05,E07-gap |
+| F17 | G0 | D | Journal write / short or torn | J01-pending |
+| F18 | G1 | F | Stage creation / deny mkdir | — |
+| F19 | G0 | D | No-replace missing / false capability | N04-model |
+| F20 | G1 | F | Worker reports complete / exits nonzero | — |
+| F21 | G3 | F | Partial tree / item N+1 fails | — |
+| F22 | G1 | D | Retry / lost reply | K19 |
+| M01 | G6 | D | Same-mount move / crash after rename | — |
+| M02 | G6 | D | Cross-mount move / verify fails | — |
+| M03 | G6 | D | Move conflict / stale decision | — |
+| M04 | G6 | D | Move into descendant / alias | — |
+| M05 | G6 | D | Move onto itself / same inode | — |
+| M06 | Out | D | Undo move / occupied original | — |
+| M07 | G6 | D | Source removed / precommit | — |
+| M08 | G6 | F | Source deletion fails / permission | — |
+| M09 | G6 | D | Durable copy / crash before removal | — |
+| M10 | G6 | D | Unlink / crash before final journal | — |
+| M11 | G6 | D | Read-only source parent / unlink denied | — |
+| M12 | G6 | F | Different profiles / lost attribute | — |
+| M13 | G10 | D | Paste cut twice / consumed offer | — |
+| D01 | G7 | D | Trash file / metadata failure | — |
+| D02 | G7 | D | Trash tree / partial failure | — |
+| D03 | G7 | D | Volume Trash / alternate mount | — |
+| D04 | G7 | D | Trash unavailable / denial | — |
+| D05 | G7 | D | Permanent removal / confirmation revoked | — |
+| D06 | G7 | D | Read-only file / parent denial | — |
+| D07 | G7 | D | Busy file / active writer | — |
+| D08 | G7 | D | Directory in use / cwd | — |
+| D09 | G7 | F | Delete tree / partial denial | — |
+| D10 | G7 | D | Delete link / target swap | — |
+| D11 | G7 | D | Restore / parent missing | — |
+| D12 | G7 | D | Restore / occupied name | — |
+| D13 | G7 | D | Empty Trash / new arrival | — |
+| D14 | G7 | F | Empty Trash / busy entry | — |
+| D15 | G7 | D | Mount point / nested mount | — |
+| D16 | G7 | D | Root or home / alias | — |
+| U01 | G9 | A | USB insert / duplicate signals | — |
+| U02 | G9 | A | Automount / rival mount | — |
+| U03 | G9 | A | Automount denied / locked device | — |
+| U04 | G9 | E | Encrypted device / incorrect credential | — |
+| U05 | G9 | D | Unmount / delayed signal | — |
+| U06 | G9 | D | Busy unmount / cwd | — |
+| U07 | G9 | D | Eject / second partition busy | — |
+| U08 | G9 | F | Unplug during read / short read | — |
+| U09 | G1 | D | Unplug during write / EIO | — |
+| U10 | G1 | D | Unplug before publish / stale root | — |
+| U11 | G1 | D | Same path / different volume | — |
+| U12 | G9 | D | Internal USB SD / misclassification | — |
+| U13 | G9 | F | Read-only media / write attempt | — |
+| U14 | G9 | D | Dirty volume / read-only fallback | — |
+| U15 | G9 | D | Identical labels / reorder | — |
+| U16 | Out | D | Network transfer / disconnect | — |
+| U17 | Out | D | Network mount / late reconnect | — |
+| U18 | G3 | D | Nested bind / mid-walk mount | — |
+| A01 | G8 | F | Zip and tar / truncated stream | — |
+| A02 | G8 | E | Parent traversal / escape | — |
+| A03 | G8 | E | Absolute member / escape | — |
+| A04 | G8 | E | Symlink / later child escapes | — |
+| A05 | G8 | E | Hardlink explosion / entry cap | — |
+| A06 | G8 | E | Sparse or inflated data / byte cap | — |
+| A07 | G8 | E | Encrypted archive / missing secret | — |
+| A08 | G8 | E | Wrong password / partial output | — |
+| A09 | G8 | F | Corrupt central directory / late failure | — |
+| A10 | G8 | D | Extract / disk full | — |
+| A11 | G8 | D | Extract / cancel | — |
+| A12 | G8 | D | Extract / occupied name | — |
+| A13 | G8 | D | Extract and delete / Trash fails | — |
+| A14 | G8 | D | Extraction fails / retain input | — |
+| A15 | G8 | E | Source link / retarget | — |
+| A16 | G8 | E | Nested archive / depth cap | — |
+| A17 | G8 | D | Encoding mismatch / duplicate member | — |
+| B01 | G10 | E | URI list / malformed escapes | — |
+| B02 | G10 | D | Cut to other app / ambiguous completion | — |
+| B03 | G10 | A | Paste text / invalid path | — |
+| B04 | G10 | D | Drop in place / collision | — |
+| B05 | G10 | D | Drop into descendant / alias | — |
+| B06 | G10 | D | Cross-device drop / ambiguous action | — |
+| B07 | G10 | D | Modifier keys / action changes | — |
+| B08 | G10 | D | Owner exits / truncated stream | — |
+| B09 | G10 | A | Large offer / length cap | — |
+| B10 | G10 | D | Paste / unmounted source | — |
+| G01 | G4 | F | Readable unwritable file / mode mismatch | — |
+| G02 | G3 | F | Mixed tree / denied child | — |
+| G03 | G1 | E | Setuid or setgid / privilege leak | N05 |
+| G04 | G4 | E | Executable bit / unexpected change | — |
+| G05 | G4 | E | ACL / inherited grant | — |
+| G06 | G4 | F | ACL / unsupported target | — |
+| G07 | G4 | E | Capability xattr / privilege leak | — |
+| G08 | G4 | D | Immutable file / mutation denied | — |
+| G09 | G4 | E | Foreign owner / ownership conversion | — |
+| G10 | G4 | E | Link permissions / target affected | — |
+| G11 | G4 | D | Sticky directory / competing owner | — |
+| O01 | G10 | A | Default handler / disappears | — |
+| O02 | G10 | A | Chosen app / stale entry | — |
+| O03 | G10 | A | No registered app / fallback | — |
+| O04 | G10 | A | Handler / spawn fails | — |
+| O05 | G10 | E | Change default / persistence denied | — |
+| O06 | G10 | F | Multiple opens / partial launch | — |
+| O07 | G10 | E | Executable / accidental run | — |
+| O08 | G10 | E | Terminal / unusual directory name | — |
+| O09 | G10 | E | Reveal request / invalid URI | — |
+| X01 | G1 | D | Two jobs one directory / overlap | — |
+| X02 | G1 | D | Same final name / simultaneous publish | N03 |
+| X03 | G10 | D | Refresh during transfer / stale row | — |
+| X04 | G7 | D | Delete while copying / overlap | — |
+| X05 | G1 | D | Second instance / lock contention | W01 |
+| X06 | G3 | D | Pause resume cancel / wrong job | — |
+| X07 | G1 | D | Logout / worker survives | W02 |
+| X08 | G1 | D | Resume / changed mount | — |
+| X09 | G1 | F | Clock jump / deadline or mtime | — |
+| Z01 | G1 | D | Coordinator death / each transition | K01–K19 |
+| Z02 | G1 | D | Worker death / partial stage | K08b |
+| Z03 | G1 | D | Group death / partial stage | K08 |
+| Z04 | G1 | D | Reboot after rename / missing outcome | — |
+| Z05 | G6 | D | Reboot before delete / stale identity | — |
+| Z06 | G1 | D | Owned orphan / recovery | R01 |
+| Z07 | G1 | D | Unowned staging / cleanup | K03 |
+| Z08 | G1 | F | Matching published file / lost record | K13 |
+| Z09 | G1 | D | Wrong published bytes / recovery | — |
+| Z10 | G0 | D | Truncated committed tail / invalid JSON | J01-pending |
+| Z11 | G0 | D | Earlier corruption / checksum | J02 |
+| Z12 | G1 | D | Published claim / absent file | J03 |
+| Z13 | G1 | D | Rival recovery / Busy | W01 |
+| Z14 | G1 | D | Recovery interrupted / rerun | R01–R03 |
+| Z15 | G0 | D | Journal disk full / data healthy | E05,E07-gap |
+| H01 | G10 | F | Progress and ETA / zero rate | — |
+| H02 | G1 | D | Cancel and escalation / stalled worker | Q01–Q03 |
+| H03 | G10 | D | Apply-all decisions / stale scope | — |
+| H04 | G3 | F | Mixed outcomes / wrong totals | — |
+| H05 | Out | D | Undo / irreversible operation | — |
+| H06 | G10 | A | Open destination / removed path | — |
+| H07 | Out | A | Sleep inhibition / denial | — |
+| H08 | G10 | F | Completion notice / lost bus | — |
+| H09 | G10 | D | Close last window / active job | — |
+| V01 | G10 | E | Writable startup paths / unintended paste | — |
+| V02 | G3 | E | Recursive link / points to root | — |
+| V03 | G8 | E | Archive / destination escape | — |
+| V04 | G4 | E | Downloaded executable / implicit grant | — |
+| V05 | G1 | E | Elevated invocation / refuse | — |
+| V06 | G9 | A | Polkit denial / stale reply | — |
+| V07 | G10 | E | Clipboard disclosure / stale owner | — |
+| N01 | G1 | D | Stage and destination / different mounts | — |
+| N02 | G1 | D | Bind-mounted destination / changed binding | — |
+| N03 | G3 | E | Ancestor replaced by link / mid-walk | — |
+| N04 | G1 | E | Source substituted / validation to open | — |
+| N10 | G3 | D | Case pair / destination folding | — |
+| N11 | G3 | D | Unicode normalization / equivalent names | — |
+| N12 | G2 | D | Reserved names and trailing spaces or dots / alias | — |
+| N13 | G2 | D | Keep Both suffix / component overflow | — |
+| N14 | G2 | D | Unrepresentable name / conversion loss | — |
+| N20 | G1 | F | Virtual zero-size file / unexpected bytes | — |
+| N21 | G1 | D | Infinite source / device stream | — |
+| N22 | G1 | F | Growing source / append during transfer | — |
+| N23 | G4 | D | Active database / live WAL | — |
+| N30 | G3 | F | Wide tree / EMFILE | — |
+| N31 | G1 | D | Inodes exhausted / blocks available | — |
+| N32 | G3 | D | Deep tree / stack limit | — |
+| N33 | G0 | D | User-available space / reserved blocks | — |
+| N34 | G3 | D | Million items / memory pressure | — |
+| N40 | Out | F | Kernel range copy / short transfer | — |
+| N41 | Out | F | Reflink / false verified byte count | — |
+| N42 | G4 | F | Coarse timestamp / false equality | — |
+| N43 | G1 | F | Cached verification / persisted mismatch | readback-local |
+| N50 | G7 | D | USB Trash / cross-mount fallback | — |
+| N51 | G7 | E | Unsafe shared Trash / symlink or missing sticky bit | — |
+| N52 | G7 | D | Orphan trashinfo / split commit | — |
+| N60 | G0 | D | Unknown journal version / incompatible reader | — |
+| N61 | G1 | D | Stable descriptor lock / PID reuse | W01 |
+| N62 | G0 | D | Record framing / torn write | J01,J02 |
+| N63 | G1 | D | Separate journal device / asymmetric sync failure | — |
+| RS01 | G1 | F | Partial or vanished / exits 23 and 24 | — |
+| RS02 | G1 | F | Quick check / same size and time | — |
+| RS03 | G1 | D | Temporary files / foreign lookalike | K08 |
+| RS04 | G2 | D | Option-like names / missing separator | — |
+| RS05 | G1 | F | Worker succeeds / hash disagrees | — |
+| RS06 | G0 | F | Tool mismatch / changed binary | — |
+| RS07 | G1 | F | Hang or kill / silent worker | K07,K08b |
+| RS08 | G10 | F | Progress / raw path bytes | — |

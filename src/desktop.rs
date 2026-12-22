@@ -43,14 +43,20 @@ pub fn launch_bar_utility(action: crate::state::Action) -> bool {
     if let Err(error) = std::thread::Builder::new()
         .name(format!("launch-{program}"))
         .spawn(move || {
-            match Command::new(program)
+            let error = match Command::new(program)
                 .args(arguments)
                 .stdin(std::process::Stdio::null())
                 .status()
             {
-                Ok(status) if status.success() => (),
-                Ok(status) => eprintln!("{program} exited with {status}"),
-                Err(error) => eprintln!("Could not launch {program}: {error}"),
+                Ok(status) if status.success() => return,
+                Ok(status) => format!("{program} exited with {status}"),
+                Err(error) => format!("Could not launch {program}: {error}"),
+            };
+            eprintln!("{error}");
+            if let Err(error) =
+                crate::notifications::send_utility_notice("Utility unavailable", &error)
+            {
+                eprintln!("Utility notification: {error}");
             }
         })
     {

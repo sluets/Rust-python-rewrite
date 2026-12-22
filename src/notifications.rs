@@ -21,6 +21,10 @@ pub(crate) fn send_timer_notice(summary: &str, body: &str) -> io::Result<()> {
     gio::send_timer_notice(summary, body)
 }
 
+pub(crate) fn send_utility_notice(summary: &str, body: &str) -> io::Result<()> {
+    gio::send_utility_notice(summary, body)
+}
+
 pub(crate) fn send_music_notice(
     session: &crate::media::gio::SessionConnection,
     artist: &str,
@@ -343,6 +347,20 @@ fn private_notification_protocol() {
             assert_eq!(notice.body, "00:10");
             assert!(notice.actions.is_empty());
             println!("Native timer notification received");
+            break;
+        }
+    }
+    send_utility_notice("Utility unavailable", "Could not launch test-program").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        assert!(Instant::now() < deadline, "utility notice was not received");
+        crate::events::wait_ipc_event(&feed.socket, &feed.socket, Some(deadline)).unwrap();
+        if let Some(Some(notice)) = feed.take().unwrap() {
+            assert_eq!(notice.app_name, "Shell Lab");
+            assert_eq!(notice.summary, "Utility unavailable");
+            assert_eq!(notice.body, "Could not launch test-program");
+            assert!(notice.actions.is_empty());
+            println!("Native utility error notification received");
             break;
         }
     }

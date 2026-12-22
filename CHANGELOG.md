@@ -1,5 +1,15 @@
 # Changelog
 
+## Copy-v1 review · 22 December 2026
+
+Add the [master validation plan](file-manager/MASTER-VALIDATION.md) with 272 scenario mappings, gate dependencies, recovery inventories and eight proposed regression cases. Document acceptance of an impossible journal transition, distinguish historical completion from current file availability and record a 32-copy local soak and readback. Qualification remains open. No engine changes.
+
+Record three open findings involving cancellation after source loss, cleanup of unrelated staging entries and changes before durable commit. Correct the interpretation of E05–E07 journal fault coverage. See the [verification ledger](FEATURES.md) for the synthetic probes and expected recovery behavior.
+
+## Shell robustness review · 22 December 2026
+
+Accept serial libtest output in the playback helper parent-death check. Bound SQLite helper lifetime, drain output during large SQL writes and report missing helpers by name. Report unavailable music metadata tools and show failed bar utility launches through the notification service. Simplify dedicated tray and tooltip entry lookup. All 183 ordinary release tests passed with one test thread, and the isolated notification protocol passed including the new utility notice. Release build and configuration validation passed. Both laptop services restarted and their Hyprland layers were verified. Record the pre-restart memory observation in [FEATURES.md](FEATURES.md).
+
 ## Standalone file-manager implementation review · 21 December 2026
 
 Make copy-v1 oracle checks exact for journal reasons, terminal verdicts and declared filesystem inventories. Replace unchecked staging identity lookup and scope persisted worker identities to their kernel boot. Preserve unresolved recovery objects and retain the existing single-file no-replace milestone. Local qualification and retain-all read-back passed; home-drive qualification remains pending.

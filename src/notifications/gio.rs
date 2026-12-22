@@ -190,16 +190,23 @@ fn notice_parameters(
 
 /// Send through the existing notification service on a caller-owned worker.
 pub(super) fn send_timer_notice(summary: &str, body: &str) -> io::Result<()> {
+    send_worker_notice(c"Shell Lab Timer", c"appointment-soon", summary, body, 0)
+}
+
+pub(super) fn send_utility_notice(summary: &str, body: &str) -> io::Result<()> {
+    send_worker_notice(c"Shell Lab", c"dialog-error", summary, body, -1)
+}
+
+fn send_worker_notice(
+    app: &CStr,
+    icon: &CStr,
+    summary: &str,
+    body: &str,
+    timeout: i32,
+) -> io::Result<()> {
     let session = SessionConnection::connect()
         .ok_or_else(|| io::Error::other("Could not connect to the session bus"))?;
-    let parameters = notice_parameters(
-        c"Shell Lab Timer",
-        c"appointment-soon",
-        summary,
-        body,
-        0,
-        None,
-    )?;
+    let parameters = notice_parameters(app, icon, summary, body, timeout, None)?;
     // SAFETY: the connection and variant reply are owned here. The floating
     // tuple is consumed by the synchronous call.
     unsafe {
@@ -218,7 +225,7 @@ pub(super) fn send_timer_notice(summary: &str, body: &str) -> io::Result<()> {
         ));
         result
             .map(|_| ())
-            .ok_or_else(|| io::Error::other("Notification service did not accept the timer notice"))
+            .ok_or_else(|| io::Error::other("Notification service did not accept the notice"))
     }
 }
 

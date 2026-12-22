@@ -84,6 +84,7 @@ pub(super) struct Imported {
     pub skipped: usize,
     pub reused: usize,
     pub untagged: usize,
+    pub metadata_warning: Option<String>,
 }
 struct Request {
     root: PathBuf,
@@ -198,12 +199,20 @@ fn import(request: Request, shared: &Shared, wake: &UnixStream) -> io::Result<Im
         .into_iter()
         .map(|track| (track.path.clone(), track))
         .collect();
-    let probe_available = Command::new("ffprobe")
-        .arg("-version")
+    let probe_status = Command::new("timeout")
+        .args(["--kill-after=1s", "4s", "ffprobe", "-version"])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success());
+        .status();
+    let metadata_warning = match probe_status {
+        Ok(status) if status.success() => None,
+        Ok(status) => Some(format!("ffprobe unavailable ({status})")),
+        Err(error) => Some(format!("Could not run timeout for ffprobe: {error}")),
+    };
+    if let Some(warning) = &metadata_warning {
+        eprintln!("Music metadata: {warning}");
+    }
+    let probe_available = metadata_warning.is_none();
     let done = AtomicUsize::new(0);
     let reused = AtomicUsize::new(0);
     let workers = std::thread::available_parallelism().map_or(2, |count| count.get().min(4));
@@ -248,6 +257,7 @@ fn import(request: Request, shared: &Shared, wake: &UnixStream) -> io::Result<Im
         skipped,
         reused: reused.load(Ordering::Relaxed),
         untagged,
+        metadata_warning,
     })
 }
 fn probe(track: &mut Track, path: &Path) {
@@ -255,6 +265,7 @@ fn probe(track: &mut Track, path: &Path) {
     // scheduled during normal browsing. Each helper has a bounded lifetime.
     let output = Command::new("timeout")
         .args([
+            "--kill-after=1s",
             "4s",
             "ffprobe",
             "-v",

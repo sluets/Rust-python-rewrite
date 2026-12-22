@@ -106,23 +106,26 @@ impl App {
             Action::TrayBarItem(id) | Action::TrayDedicated(id) => id,
             _ => return None,
         };
-        self.model
-            .snapshot()
-            .live_tray
-            .as_ref()?
-            .visible()
-            .find(|entry| entry.id == item)?;
         let anchor =
             bar_menu::Anchor::read_tray_item(output, item, &bar.scene, bar.width, bar.height)?;
         Some((anchor, item))
     }
     pub(super) fn update_tooltip(&mut self, q: &Q, now: Instant) {
-        let hovered = self.hovered_tray();
-        let target = hovered.map(|(anchor, item)| (anchor.output, item));
+        let hovered = self.hovered_tray().and_then(|(anchor, item)| {
+            let entry = self
+                .model
+                .snapshot()
+                .live_tray
+                .as_ref()?
+                .visible()
+                .find(|entry| entry.id == item)?;
+            Some((anchor, entry))
+        });
+        let target = hovered.map(|(anchor, entry)| (anchor.output, entry.id));
         if self.tooltip.retarget(target, now) {
             self.surfaces.remove(&TOOLTIP);
         }
-        let Some((anchor, item)) = hovered else {
+        let Some((anchor, entry)) = hovered else {
             return;
         };
         if self.tooltip.due.is_some_and(|due| now < due) {
@@ -131,15 +134,6 @@ impl App {
         let Some(renderer) = &mut self.renderer else {
             return;
         };
-        let entry = self
-            .model
-            .snapshot()
-            .live_tray
-            .as_ref()
-            .unwrap()
-            .visible()
-            .find(|entry| entry.id == item)
-            .unwrap();
         let mut data = entry.tooltip.clone().unwrap_or_else(|| Tooltip {
             title: entry.title.clone(),
             body: String::new(),
@@ -193,7 +187,7 @@ impl App {
             anchor,
             placement,
             height: layout.scale.pixels(height.ceil() as u32),
-            item,
+            item: entry.id,
             revision: entry.icon_revision,
             data,
             title_size,
