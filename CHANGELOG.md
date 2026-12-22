@@ -2,6 +2,84 @@
 
 ## Copy-v1 review · 22 December 2026
 
+Record GLib/GIO Trash lifecycle and local filesystem error findings UP-GIO025–28.
+
+Record GLib/GIO filesystem monitoring and event delivery review UP-GIO020–24.
+
+Record GLib/GIO cancellation and bounded-copy findings UP-GIO016–19.
+
+Record GLib/GIO synchronization and durability findings UP-GIO013–15.
+
+Record GLib/GIO deeper I/O error and asynchronous completion review UP-GIO009–12.
+
+Add consolidated KIO/Dolphin coverage index and advance deeper research queue to GLib/GIO.
+
+Record Dolphin preview, queue scaling and pending selection review UP-DOL015–18.
+
+Record Dolphin background scan, status event and test isolation findings UP-DOL010–14.
+
+Record Dolphin clipboard and asynchronous selection findings UP-DOL006–09.
+
+Add Dolphin application checkpoint with six reviewed changes and five proposed regression families.
+
+Record KIO worker/capability review UP-KIO017–20 and preserve remaining research candidates.
+
+Record KIO batch scheduling, completion, cancellation and replacement review UP-KIO013–16.
+
+Continue KIO deeper defect review with five source findings, gate mappings and remaining batch/worker candidates.
+
+Consolidate all 35 rsync findings by gate, link current qualification work and complete the ten-topic review tracker.
+
+Record rsync upstream regression source mappings UP-RS035 and advance topic tracker.
+
+Record rsync filesystem and mount identity review UP-RS033–34 and advance topic tracker.
+
+Record rsync directory lifecycle review UP-RS031–32 and advance topic tracker.
+
+Record rsync permission and metadata review UP-RS027–30 and advance topic tracker.
+
+Record rsync temporary-file cleanup review UP-RS024–26 and advance topic tracker.
+
+Record rsync symlink and recursive traversal review UP-RS021–23 and advance topic tracker.
+
+Record rsync destination containment review UP-RS019–20 and advance topic tracker.
+
+Record rsync source validation review UP-RS018 and update topic tracker.
+
+Add rsync topic tracker and descriptor lifecycle review, UP-RS017.
+
+Extend rsync research with five coverage families for source read errors, traversal, list completeness, checksum allocation and worker namespace authority. Add worker-boundary G1 qualification requirement.
+
+Retrieve all seven outstanding upstream histories from the audit and record fixed revisions, counts and review scope in the expanded 18-repository research inventory.
+
+Deepen rsync history review with ten selected patches, seven proposed regression families and pinned-runtime applicability, retaining remaining candidates for the next batch.
+
+Audit initial upstream collection, correct UP-LFM001 gate, add UP-RS003–04 and UP-NEMO005, and record remaining research gaps.
+
+Continue upstream defect collection with libarchive. Record four reviewed patches and proposed G8 extraction regressions, conditional on archive support entering scope. No dependency change.
+
+Continue upstream defect collection with UDisks2. Record four reviewed patches for mount-point races, failed-mount cleanup, cancellation reporting and private-mount safety. Mark formatting as out of product scope.
+
+Continue upstream defect collection with PCManFM/libfm. Record six reviewed patches and proposed coverage for partial move cleanup, cut/paste failure, active-file cancellation, progress and Trash semantics. Resume remaining candidates from the checkpoint.
+
+Continue upstream defect collection with Caja, adding four source findings and cross-project deduplication notes for Trash and eject behavior.
+
+Continue historical collection with Nemo, recording five reviewed patches and four proposed regression families.
+
+Continue historical collection with Thunar, documenting verification-mode evaluation and four other fixture families.
+
+Continue defect collection with Nautilus. Record ten reviewed patches and nine proposed coverage refinements, including the cancellation cleanup revert.
+
+Continue historical defect collection with GVfs, recording six source findings and proposed regression families.
+
+Continue upstream defect collection with GLib/GIO, adding eight reviewed source changes and fixture proposals with gate mappings. Preserve remaining KIO and rsync candidates.
+
+Continue upstream defect collection with KIO. Record seven source findings, gate mapping and follow-up candidates. Preserve the partial rsync review for later continuation.
+
+Add the file-manager maintenance and dependency qualification guide, including proposed review cadence, release compatibility and rollback procedures.
+
+Start resumable upstream defect collection in `file-manager/upstream-defects/`. Record rsync history scope, pinned revision, two reviewed changes and proposed regression variants.
+
 Add incremental folder comparison and update planning to the design, operation contract and master validation plan. Specify per-item comparison outcomes, preservation rules and regression cases for repeated folder copies with small additions.
 
 Document the upstream defect-history review process and its integration into qualification and post-release maintenance. Add source inventory and coverage-record requirements.

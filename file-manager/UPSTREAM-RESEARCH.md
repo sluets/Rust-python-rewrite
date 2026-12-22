@@ -248,6 +248,11 @@ Agreed 22 December 2026. Review public upstream development history before expan
 | GLib / GIO / GVfs | Filesystem API behavior, asynchronous cancellation, monitoring and remote filesystem failures |
 | UDisks2 | Mount identity, disappearance, unmount failures and reconnect |
 | libarchive | Path containment, malformed entries, extraction resource limits and corruption |
+| PCManFM-Qt / libfm-qt | Qt-port operation integration, selection, conflicts and cancellation |
+| COSMIC Files | Rust operation ownership, recursive copy, cancellation and extraction |
+| Yazi | Rust task scheduling, filesystem operations, selection and previews |
+| Solid | Device identity, mount lifecycle and asynchronous events |
+| Ark | Archive extraction, containment, partial failure and job lifecycle |
 
 Use the existing repository links in this document as a starting point. Identify the canonical repositories, issue trackers, release archives and public security advisory sources for each component. Record the actual source and revision or release range reviewed. Inspect commit messages, patches, tests introduced with fixes, linked issues, merge requests, reversions, follow-up fixes and release notes. Include open reports and older fixed bugs, and inspect implementation changes around relevant paths even when commit messages lack bug-related keywords.
 
@@ -276,6 +281,8 @@ Maintain a per-project reviewed-range checkpoint so subsequent passes can resume
 
 ### Continuing review after release
 
+Follow the [maintenance plan](MAINTENANCE.md) for review cadence, candidate qualification and version promotion.
+
 Periodically inspect new upstream releases, security advisories and defect fixes, and revisit relevant history when adding a feature or changing a dependency. Turn each applicable newly discovered defect into a regression and run the affected qualification checks. Preserve diagnostics for unexpected production operation outcomes, with bounded storage and no file contents or unnecessary private paths. Maintain performance baselines and repeat seeded workloads after relevant backend, dependency or filesystem changes. Prioritize changes based on actual defects, coverage gaps, measured regressions and user needs.
 
-The historical collection and triage are planned work. No exhaustive history scan or defect count has been established by this document.
+The [retrieved source inventory](upstream-defects/INVENTORY.md) records all 18 repository HEADs and history counts, including seven additional repositories awaiting review. Historical collection started with rsync. See the [progress ledger](upstream-defects/README.md) and [first rsync checkpoint](upstream-defects/RSYNC.md). No exhaustive history scan or defect count has been established by this document.
