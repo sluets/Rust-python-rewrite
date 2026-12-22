@@ -2,6 +2,8 @@
 
 ## Copy-v1 review · 22 December 2026
 
+Record public KIO, Nautilus, GIO, Ubuntu and rsync test references. Expand planned endurance workloads with rotating seeds, coverage accounting and multi-day qualification targets tied to the existing gates.
+
 Tighten the proposed G0 and G1 exit criteria. Define shared cleanup decisions, fault confirmation, two recovery checks and planned AR09–16 cases. This follow-up changes documentation only.
 
 Add the [master validation plan](file-manager/MASTER-VALIDATION.md) with 272 scenario mappings, gate dependencies, recovery inventories and eight proposed regression cases. Document acceptance of an impossible journal transition, distinguish historical completion from current file availability and record a 32-copy local soak and readback. Qualification remains open. No engine changes.
