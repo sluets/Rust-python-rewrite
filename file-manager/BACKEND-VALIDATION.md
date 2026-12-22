@@ -81,6 +81,7 @@ Check that an intentionally expected error with correct end state is recorded as
 | Area | Required scenarios and assertions |
 |---|---|
 | Create, rename, copy | Empty/small/large files, many-file trees, recursive copies, identical paths, keep-both and skip conflicts, approved replacement, invalid paths, no-follow behavior and metadata. Check original and destination contents independently. |
+| Incremental folder copy | Compare a retained music-like tree with a small addition, unchanged repeat, changed content with matching size/time, destination-only entries, interrupted merge and retry. Record compared items/bytes, verified identical, unverified skips, actual copied bytes and conflict outcomes separately. Use the [incremental copy regressions](MASTER-VALIDATION.md#incremental-folder-copy-regressions) at their respective gates before enabling these modes for ordinary use. |
 | Move | Same-filesystem rename and cross-filesystem copy/commit/remove. Check file identities and per-item completion. Interrupt between transfer, verification, commit and source removal. Fail source cleanup after commit and verify both locations remain recoverable. |
 | Cancel and worker failure | Cancel at early, middle and late stages, interrupt a child process, terminate the backend during staging/verification/publication/cleanup, restart and check recovery. Test repeated cancellation and retry. |
 | Storage and I/O failures | Simulated ENOSPC, quota/permission denial, read/write/close/fsync/rename failures, read-only media and actual nearly-full test filesystem. Verify original destination on failed replacement and no unintended deletions. Maintain capacity limits so a normal soak cannot fill the system or log filesystem. A dedicated low-space scenario may deliberately fill most of the test filesystem. |
@@ -137,6 +138,8 @@ The durations below are proposed starting targets rather than measurements or pe
 After the GUI is connected, repeat the same backend suite and add UI-specific tests of selection, conflict dialogs, cancellation and operation results. Any change to the engine, transfer tool version or relevant filesystem handling reopens the affected regression checks. The plan calls for sustained validation before test data is replaced by valuable user files. Existing shell software remains independent of these tests.
 
 ### Extended qualification schedule
+
+Expand the workload and regression pool with applicable historical defects from the [upstream review](UPSTREAM-RESEARCH.md#historical-defect-review). Translate each uncovered mechanism into exact oracle cases and qualify the fault adapter before adding it to randomized endurance. Record source and fixture revisions in the test evidence. Continue reviewing upstream changes after release, and rerun affected deterministic and endurance workloads when coverage or implementation changes.
 
 The user is willing to dedicate overnight and workday home-PC runs over several weeks to backend qualification. Use the following proposed starting schedule alongside the existing seven stages and [master gate sequence](MASTER-VALIDATION.md#gate-sequence-and-scope). Gate prerequisites apply to every workload. Only exercise enabled operations and qualified fault adapters. The [public upstream testing survey](UPSTREAM-RESEARCH.md#public-upstream-testing-practices) informs the workload selection.
 

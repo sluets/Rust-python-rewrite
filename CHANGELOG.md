@@ -2,6 +2,10 @@
 
 ## Copy-v1 review · 22 December 2026
 
+Add incremental folder comparison and update planning to the design, operation contract and master validation plan. Specify per-item comparison outcomes, preservation rules and regression cases for repeated folder copies with small additions.
+
+Document the upstream defect-history review process and its integration into qualification and post-release maintenance. Add source inventory and coverage-record requirements.
+
 Record public KIO, Nautilus, GIO, Ubuntu and rsync test references. Expand planned endurance workloads with rotating seeds, coverage accounting and multi-day qualification targets tied to the existing gates.
 
 Tighten the proposed G0 and G1 exit criteria. Define shared cleanup decisions, fault confirmation, two recovery checks and planned AR09–16 cases. This follow-up changes documentation only.

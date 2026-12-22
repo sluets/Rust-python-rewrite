@@ -2,6 +2,10 @@
 
 ## Copy-v1 review · 22 December 2026
 
+Document the user-requested incremental folder copy feature, including missing-only copy, verified comparison, changed-file conflict decisions and a separately gated mirror proposal. Added 14 proposed regression families IC01–14. Implementation and test results remain pending.
+
+Planned a historical upstream defect survey covering file managers and dependencies, with source checkpoints, mechanism-based deduplication, gate mapping, executable regression requirements and continuing maintenance review. Collection and fixture expansion remain pending. See [historical defect review](file-manager/UPSTREAM-RESEARCH.md#historical-defect-review).
+
 Documented public upstream testing practices and a proposed extended home-PC qualification schedule. See [upstream testing practices](file-manager/UPSTREAM-RESEARCH.md#public-upstream-testing-practices) and [endurance schedule](file-manager/BACKEND-VALIDATION.md#extended-qualification-schedule). Source survey and planning evidence only.
 
 **Qualification still open.** The [G1 checklist](file-manager/MASTER-VALIDATION.md#g1-exit-checklist) now requires executable AR01–16 cases and confirmation on both machines. AR09–16 are proposals. The new runner outcomes and cleanup rules are requirements awaiting implementation. No additional tests ran for this documentation update.
