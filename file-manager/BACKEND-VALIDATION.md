@@ -1,5 +1,7 @@
 # File manager backend validation and endurance plan
 
+**22 December 2026 · Copy-v1 qualification remains open.** See the [master validation plan](MASTER-VALIDATION.md) for the independent review, regression requirements and scenario index. The earlier 48-case result covers only the registered suite and has outstanding fault evidence gaps.
+
 **21 December 2026 · User-directed backend-first development.** Build and validate the real filesystem engine through an independent command-line test interface before starting the native GUI. The user has an empty drive on the home PC that can be used for extended, dedicated testing. See [design](DESIGN.md), [risk assessment](RISK-ASSESSMENT.md) and [upstream research](UPSTREAM-RESEARCH.md).
 
 ## Objective

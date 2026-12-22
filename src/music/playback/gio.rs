@@ -695,7 +695,11 @@ fn helper_exits_with_killed_parent() {
         let stdout = BufReader::new(parent.stdout.take().unwrap());
         let pid = stdout
             .lines()
-            .find_map(|line| line.ok()?.strip_prefix("helper-pid=")?.parse::<u32>().ok())
+            .find_map(|line| {
+                let line = line.ok()?;
+                // Serial libtest output prefixes the child's line with the test name.
+                line.split_once("helper-pid=")?.1.trim().parse::<u32>().ok()
+            })
             .expect("helper PID from subprocess");
         // A pidfd keeps the exact helper identity even if its PID is reused.
         let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
