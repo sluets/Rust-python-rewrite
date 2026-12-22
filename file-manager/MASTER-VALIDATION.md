@@ -78,6 +78,8 @@ Revalidate before each destructive step. Inventory checks alone leave a race bet
 
 ## Upstream testing reference and endurance
 
+Before expanding copy-v1, review the public Git history, issue reports, fixes, regression tests and release records of established file managers and relevant dependencies. The [historical defect review](UPSTREAM-RESEARCH.md#historical-defect-review) defines the project inventory, applicability assessment, deduplication, coverage records and ongoing maintenance process. Map all relevant discoveries to the owning gate. Review copy-v1 findings alongside AR01–16 and G0 fault qualification, and keep additional scenario IDs stable as the index expands.
+
 Public KIO, Nautilus, GIO and rsync test suites provide additional regression references for conflicts, transfer accounting, filesystem compatibility, cancellation, asynchronous events and release integration. Ubuntu also publishes a manual Nautilus acceptance checklist. See [public upstream testing practices](UPSTREAM-RESEARCH.md#public-upstream-testing-practices) for the observed coverage and gate mapping.
 
 The user is willing to continue home-PC testing over several weeks. The [extended qualification schedule](BACKEND-VALIDATION.md#extended-qualification-schedule) combines deterministic regression checks, overnight randomized faults and recovery, small-file density, mixed-size transfers and longer cumulative runs. Each run contributes evidence for the exact build, capabilities and cases exercised. Duration and counts supplement the G0/G1 closure criteria.
@@ -158,6 +160,29 @@ Start with S=new, D=old, candidate C absent. Require exact source and old destin
 | N13 | No representable suffix | No C or T | Unsupported before staging |
 | P02 | Crash after publishing C before reply | C=new with recorded identity, T absent after reconciliation | Copied once, no C2 |
 | P02 | Candidate identity ambiguous after restart | C observed, preserve T evidence | RecoveryRequired, no retry |
+
+## Incremental folder copy regressions
+
+The [incremental copy contract](BACKEND-CONTRACT.md#incremental-copy-and-folder-merge) extends P06, P11, N42 and RS02. These are proposed fixture IDs in the incremental-copy namespace. G2 qualifies individual equality and conflict decisions, G3 qualifies folder merges, G4 qualifies supported metadata and cross-mount profiles, G5 qualifies replacement-based updates and G7 is a prerequisite for a separately reviewed mirror deletion protocol.
+
+| ID | Gate | Fixture and interference | Expected result |
+|---|---|---|---|
+| IC01 | G2 | Identical file with matching bytes and required metadata | AlreadyIdentical, no write or copy counted |
+| IC02 | G2 | Same size and timestamp, different bytes, including coarse timestamp variant at G4 | Verified comparison detects conflict, preserve destination pending decision |
+| IC03 | G2 | Same bytes, different supported metadata | Explicit metadata difference, no false identical result |
+| IC04 | G2 | Quick comparison matches but content differs | Explicit unverified Skipped, both files untouched, zero copied |
+| IC05 | G2 | Replace or modify either object during hash or after comparison | Invalidate stale equality or decision, retain all data |
+| IC06 | G3 | 20,000 verified-identical songs, 20 new files in nested directories, unrelated destination files | Exactly 20 new files and necessary directories created, 20,000 identical reported, every other entry preserved |
+| IC07 | G3 | Repeat IC06 against resulting tree | All source items identical, zero payload transfer and no unintended changes |
+| IC08 | G3 | Same basename in different subfolders, destination type conflict, case collision | Correct relative-path mapping, explicit conflict, no unintended overwrite |
+| IC09 | G3 | Source or destination disappears, changes parent or mount, or is unreadable during comparison or publication | Safe refusal or per-item failure/recovery, no stale skip counted as verified |
+| IC10 | G3 | ENOSPC, cancellation or kill after several new files publish | Exact committed prefix and unattempted suffix, preserved originals, safe recovery twice and retry without duplicate copy |
+| IC11 | G3 | Large comparison-only tree and partially changed tree | Bounded memory, descriptors and cancellation latency. Distinct comparison and transfer counts |
+| IC12 | G4 | Same tree on different qualified filesystem profiles, with link and metadata variants | Apply supported policies, explicit incompatible items, no silently lost required metadata |
+| IC13 | G5 | Changed destination approved for update, then changed again or interrupted at exchange | Existing replacement protocol and preservation rules apply per item |
+| IC14 | G7+ | Proposed mirror with unrelated destination-only items and stale deletion approval | Ordinary modes preserve all extras. Mirror requires separate approval and qualified removal, preserving changed/unapproved objects |
+
+Generate independent exact manifests for clean controls, fault variants and two recovery passes where applicable. Include zero-copy jobs as valid only when actual comparisons and complete expected inventories are confirmed. Reusing these fixture families on the designated home drive should measure enumeration, comparison reads, transfer bytes, journal cost, elapsed time and memory separately. A fast metadata filter can reduce work when the user explicitly accepts its weaker comparison basis.
 
 ## Ten ways a green result can mislead
 

@@ -104,6 +104,20 @@ Use GIO application associations and Trash, with the selected transfer engine fo
 
 Use libarchive for archive operations and its extraction protections. Extract and delete must remove the source archive only after successful extraction. Preserve it on cancellation, failure or unresolved conflicts. [Libarchive documentation](https://www.libarchive.org/) · [Archive extraction API](https://github.com/libarchive/libarchive/blob/master/libarchive/archive.h)
 
+## Incremental folder copying and synchronization
+
+The user wants to copy an entire music collection onto an external drive again after downloading new albums, with existing identical files left in place. Offer a recursive folder merge that compares corresponding relative paths and copies only the items required by the selected policy. Show planned missing, identical, changed, conflicting and destination-only items before committing an update where practical.
+
+| Mode | Intended behavior |
+|---|---|
+| Copy missing files | Create absent files and folders. Preserve every existing destination item, and report differing or unverified files as skipped or conflicting |
+| Update folder | Copy missing files, recognize verified identical files, and apply the chosen conflict policy to changed files. Replacement requires the qualified replacement protocol |
+| Mirror folder (later proposal) | Plan an exact destination tree including source-absent destination items. Require explicit approval of the deletion inventory and a separate qualified deletion/recovery protocol |
+
+Offer quick comparison based on supported metadata as a candidate filter and verified comparison using independent content and required metadata checks. Use verified comparison by default for integrity-sensitive updates. A quick metadata match may justify an explicitly selected skip, with its comparison basis reported. Only independently verified matches count as identical. Preserve destination-only files in both ordinary copy modes. Keep the existing copy/paste interaction and allow these policies to be selected when merging folders.
+
+See [incremental copy contract](BACKEND-CONTRACT.md#incremental-copy-and-folder-merge) and [incremental regression cases](MASTER-VALIDATION.md#incremental-folder-copy-regressions) for qualification requirements.
+
 ## Development scope
 
 | Stage | Work |

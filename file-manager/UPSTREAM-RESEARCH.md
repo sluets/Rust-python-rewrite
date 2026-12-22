@@ -230,3 +230,52 @@ Reviewed 22 December 2026. Public test sources and release records show how matu
 | rsync | Disposable filesystem and mount fixtures, capacity exhaustion, metadata and path tests, version/platform matrices, optional memory instrumentation and release-archive qualification. [Test documentation](https://rsync.samba.org/ftp/unpacked/rsync/testsuite/) · [Test runner](https://github.com/RsyncProject/rsync/blob/master/runtests.py) | G0 checker and transfer qualification, G1 storage and resource errors, G4 filesystem profiles and release-package testing |
 
 These sources describe publicly visible tests. They do not establish a universal minimum copy count, soak duration or complete account of the projects' internal release testing. The proposed Shell Lab durations are local engineering targets. Review the specific upstream version used by the backend before running its tests or translating cases. Record the upstream revision and equivalent local fixture ID, including any differences in our expected preservation policy. Existing PC restrictions apply to all upstream test runs.
+
+## Historical defect review
+
+Agreed 22 December 2026. Review public upstream development history before expanding copy-v1. Use the accumulated experience of mature file managers and their dependencies to discover additional failure scenarios, then convert applicable findings into independently verified regression cases. Repeat the review during maintenance after release.
+
+### Source inventory
+
+| Project | Areas to investigate |
+|---|---|
+| Dolphin / KIO | Transfer, publication, conflict decisions, progress and cross-volume moves |
+| Nautilus | File operations, concurrent changes, Trash, archives and device handling |
+| Thunar | Transfer, cancellation, removable media and directory watches |
+| Nemo / Caja | Historical filesystem regressions, including defects inherited from shared code |
+| PCManFM / libfm | Error propagation, preservation and false-success cases |
+| rsync | Short I/O, disk space, transfer errors, temporary files, metadata and security |
+| GLib / GIO / GVfs | Filesystem API behavior, asynchronous cancellation, monitoring and remote filesystem failures |
+| UDisks2 | Mount identity, disappearance, unmount failures and reconnect |
+| libarchive | Path containment, malformed entries, extraction resource limits and corruption |
+
+Use the existing repository links in this document as a starting point. Identify the canonical repositories, issue trackers, release archives and public security advisory sources for each component. Record the actual source and revision or release range reviewed. Inspect commit messages, patches, tests introduced with fixes, linked issues, merge requests, reversions, follow-up fixes and release notes. Include open reports and older fixed bugs, and inspect implementation changes around relevant paths even when commit messages lack bug-related keywords.
+
+### Review method and coverage
+
+1. Enumerate available history and public issue records. Record inaccessible histories, missing linked issues, archived trackers and unreviewed ranges. Distinguish the history indexed by an automated search from patches and issue descriptions actually reviewed.
+2. Search by operation, filesystem capability, syscall, error, security concern and failure mechanism. Prioritize data loss, corruption, false success and containment, then resource and responsiveness failures. Review copy-v1 mechanisms first and retain discoveries for later gates.
+3. Trace each candidate from its triggering conditions through the defect, fix and any regression test. Assess applicability against the current Shell Lab protocol and supported dependency versions. Retain open or disputed reports with their uncertainty.
+4. Deduplicate by failure mechanism and expected invariant, including shared bugs across forks and dependency layers. Keep all corroborating references. Compare each applicable finding against the existing 272-scenario index, AR cases and registered fixtures. An apparently equivalent existing fixture must demonstrate the same triggering condition and expected post-state before claiming coverage.
+5. For a new or incomplete case, assign a stable review ID, gate, severity and precise coverage requirement. Specify source and destination manifests, fault schedule, expected verdict and inventory, independent fault evidence and recovery checks where relevant. Build the executable fixture in the owning gate, reproducing the triggering behavior with synthetic data. Use repository-local or already authorized test storage. Record the actual outcomes once run.
+6. Record review progress and source gaps. A keyword match, upstream fix or green soak alone provides no local regression pass. Investigate the most consequential applicable findings before G1 closure and resolve blocking regressions before the corresponding feature is enabled.
+
+### Finding record
+
+Keep compact, reviewable records in the repository with these fields.
+
+| Field | Content |
+|---|---|
+| Review ID and sources | Stable ID, project, commit hash, issue/advisory identifier, links and reviewed upstream version |
+| Mechanism | Preconditions, actions, actual failure, fix and relevant invariant |
+| Applicability | Current scope, later gate, excluded feature, or unresolved applicability with reason |
+| Risk and coverage | Severity, existing scenario and fixture IDs, missing variant or new fixture requirement |
+| Evidence | Independently expected inventory and verdict, reproduction recipe, actual test revision and result when available |
+
+Maintain a per-project reviewed-range checkpoint so subsequent passes can resume and include newly published fixes. Keep raw clones, downloaded material and generated indexes in ignored repository-local storage. Commit concise findings, source references and test definitions. Respect existing no-install and repository-only write rules, public access limits and upstream licenses. Paraphrase issue descriptions and create independent synthetic fixtures.
+
+### Continuing review after release
+
+Periodically inspect new upstream releases, security advisories and defect fixes, and revisit relevant history when adding a feature or changing a dependency. Turn each applicable newly discovered defect into a regression and run the affected qualification checks. Preserve diagnostics for unexpected production operation outcomes, with bounded storage and no file contents or unnecessary private paths. Maintain performance baselines and repeat seeded workloads after relevant backend, dependency or filesystem changes. Prioritize changes based on actual defects, coverage gaps, measured regressions and user needs.
+
+The historical collection and triage are planned work. No exhaustive history scan or defect count has been established by this document.
