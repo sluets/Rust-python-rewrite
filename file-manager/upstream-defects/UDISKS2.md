@@ -43,3 +43,47 @@ git -C file-manager/upstream-defects/raw/udisks log HEAD --format='%H %cs %s' --
 ```
 
 Four patches reviewed, three applicable proposed integration refinements and one explicit formatting non-goal. No local fixtures, implementation or qualification results are claimed.
+
+## Checkpoint 2 · Mount lifecycle, state locking and device availability
+
+Eleven additional public patches verified as ancestors of recorded HEAD `3189c93c5c3f04333ba3b096d8e4ca0d79270c1e` (4,437 reachable commits) and inspected. Fifteen selected patches across two checkpoints. Focus on read-only discovery and service-mediated mount/eject semantics. No device operations, privileged actions, UDisks builds or local tests performed.
+
+### UP-UD2-005 — bounded mount name allocation and occupied mountpoint refusal
+
+Sources: [fd9674c94aca8860e12fbc870b08ee42f96d1bfc](https://github.com/storaged-project/udisks/commit/fd9674c94aca8860e12fbc870b08ee42f96d1bfc), 9 March 2026, and [e86ea628177c3ea67525175f73a143e15ea74d67](https://github.com/storaged-project/udisks/commit/e86ea628177c3ea67525175f73a143e15ea74d67), 12 May 2019. The first bounds mountpoint name allocation when candidates are occupied; the second checks the actual mounted device before accepting a configured mountpoint match. These reinforce UDisks-managed allocation and independent validation of the intended volume identity; labels and configured paths are not authority.
+
+G0/G1/G9, D/F/A, S10, U08–11/U15/U18, AR16, UP-UD2-001/002, UP-RS034. Use synthetic mount records with occupied paths, duplicate labels, unavailable IDs, stale configuration and exhausted candidate namespace. Refuse ambiguous bindings and never cover an unrelated mounted volume. No host policy edits or real mount changes for these fixtures. Pending.
+
+### UP-UD2-006 — cleanup completion and active device operations must be coordinated
+
+Sources: [a49399b3708ac4f10b026ae4636f7bddb917cc06](https://github.com/storaged-project/udisks/commit/a49399b3708ac4f10b026ae4636f7bddb917cc06), 11 April 2019; [9c8ed537c16abf18797dcb58805f159d6d774388](https://github.com/storaged-project/udisks/commit/9c8ed537c16abf18797dcb58805f159d6d774388) and [502c5163d826e76325cde9ba3a51a592058ba81f](https://github.com/storaged-project/udisks/commit/502c5163d826e76325cde9ba3a51a592058ba81f), 16 December 2019. The first performs cleanup before returning from an unmount method for UDisks-created mountpoints, with accompanying interface documentation. The later pair serializes cleanup relative to active block-device operations, skips busy devices, and schedules reconciliation after the operation releases ownership. No generic cleanup authority flows from a successful method completion.
+
+G1/G9/G10, D/F/A, U05–11/U15, AR16, UP-GVFS004/011, UP-NAU012. Simulate active mutation job, explicit unmount, busy or delayed service result, filesystem state update and owned mountpoint cleanup; externally managed paths remain out of our cleanup authority. Check actual mount disappearance, deferred event processing and no fallback writes after loss. Pending.
+
+### UP-UD2-007 — service reply and published device properties can be ordered differently
+
+Source: [bd19c35911ee94fd1a4937d759597f5db866f23d](https://github.com/storaged-project/udisks/commit/bd19c35911ee94fd1a4937d759597f5db866f23d), 25 March 2020. Adds synchronous device-event processing before completing several filesystem calls, including mount, to improve the consistency of the exposed properties. The caller still needs to reconcile observed device state with the intended identity.
+
+G9/G10, F/D, U01/U05–11/U15, UP-GVFS001/004. Exercise reply before properties, properties before reply, delayed or missing event, duplicate result, provider loss and new generation. Subscribe before discovery and keep operations pending/uncertain until independent actual state is known. No service polling. Pending.
+
+### UP-UD2-008 — power-off success does not independently prove cache persistence
+
+Source: [429892f2ec39d66732bee0f78d093eb6d2c5433f](https://github.com/storaged-project/udisks/commit/429892f2ec39d66732bee0f78d093eb6d2c5433f), 25 March 2014, linked freedesktop bug 71802. The historical power-off path adds a device cache synchronization request and treats unsupported hardware responses as warnings. This is a useful distinction between a service's removal outcome and our earlier durable file/parent/journal checks.
+
+G1/G9/G10, D/F, F06, N43, U05–10, UP-GVFS004, UP-GIO013–15. Require file and directory synchronization and settled writers before requesting removal; verify actual returned errors and remaining device state. A successful service outcome cannot replace independent remount readback or a qualified hardware persistence experiment. No raw storage commands, direct power-off implementation or live destructive tests. Pending.
+
+### UP-UD2-009 — NVMe device graph and capacity may be incomplete during discovery
+
+Sources: [f032f09cc7600b814747ce31741a4678a058856d](https://github.com/storaged-project/udisks/commit/f032f09cc7600b814747ce31741a4678a058856d), 31 March 2026, and [bff6882c937faee1e6819a52172a65234e77ef38](https://github.com/storaged-project/udisks/commit/bff6882c937faee1e6819a52172a65234e77ef38), 25 February 2026. The first derives missing controller capacity from authoritative namespace events instead of a potentially incomplete coldplug object lookup, matching related namespaces to controller parentage. Tests were adjusted for size discovery. The second tolerates an absent subsystem mapping during removal.
+
+G0/G9/G10, F/A/D, U01/U08–11/U15/U18, N33, UP-GVFS011, UP-NEMO011. Simulate namespace-before-controller and controller-before-namespace discovery, partial/unknown capacity, duplicate remove and missing graph entries, multiple controllers and provider reconnect. Use independently measured mounted filesystem space for transfer reservations, never controller aggregate capacity. Pending.
+
+### UP-UD2-010 — mount-list sentinel and busy error interpretation
+
+Sources: [f1d82dac809bf1c67cce95393e406fdde77c8feb](https://github.com/storaged-project/udisks/commit/f1d82dac809bf1c67cce95393e406fdde77c8feb), 4 March 2026; [d8fa361eec2706091e9d7f166f63bb5c0f663f4b](https://github.com/storaged-project/udisks/commit/d8fa361eec2706091e9d7f166f63bb5c0f663f4b), 30 April 2012. One patch corrects a length check that counted a null sentinel as evidence of a mounted filesystem, causing unnecessary size queries. The older correction handles changed busy-error wording in an unmount utility. Shell Lab should use typed service errors plus independently observed mount state and avoid brittle diagnostic-text inference.
+
+G0/G9/G10, F/A/D, U05–11/U16–18, R12, UP-GVFS004, UP-CAJA003. Test empty/absent/multiple mount list, missing attributes, busy/denied/unknown service error and changed localization. Correctly identify unavailable or still-mounted state, do not initiate repeated queries when idle, and do not force unmount. Pending.
+
+### Resume
+
+Ten finding IDs across 15 selected patches. Continued review covers mount lifecycle and actual identity, resource and callback ordering, and NVMe discovery rather than privileged disk manipulation. Additional history, related issues, supported runtime and service simulations remain pending. Continue libarchive next.

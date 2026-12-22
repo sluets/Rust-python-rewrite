@@ -58,3 +58,47 @@ git -C file-manager/upstream-defects/raw/libfm log HEAD --format='%h %cs %s' --r
 ```
 
 Six patches reviewed, mapped to six proposed regression families. No local fixture, backend implementation or qualification result is claimed.
+
+## Checkpoint 2 · Restore evidence, recursive outcomes and view update ownership
+
+Eight additional patches inspected as ancestors of recorded HEAD `417cebe64330d5eea0d0e0a6461c26c96573320a` (3,273 commits), including all four named handoff candidates. Fourteen distinct selected patches across the two checkpoints. No local tests.
+
+### UP-LFM007 — restore original-path evidence and missing parents
+
+Sources: [67375dde62a2b195a7dd2f8723135f9a5244cbe4](https://github.com/lxde/libfm/commit/67375dde62a2b195a7dd2f8723135f9a5244cbe4), 14 February 2011; [efde41fe912ba78ba3d1121ffb1b805ad97b5e86](https://github.com/lxde/libfm/commit/efde41fe912ba78ba3d1121ffb1b805ad97b5e86), 25 April 2010; [d4df32808424aa6bf66114260eff50f988cea1b1](https://github.com/lxde/libfm/commit/d4df32808424aa6bf66114260eff50f988cea1b1), 2 August 2013. Earlier code interpreted the original path as a URI; the fix changes path construction but notes unresolved relative-path handling. The parent-creation patch attempts to create missing original parents before move. Later changes expose missing original-path metadata to the user as an error. None establishes that every original path or missing parent is safe to recreate.
+
+G7/G9, D/F/E, D11–12, N50–52, UP-CAJA001/002/010, UP-GVFS003. Test raw path representation, relative volume-root paths, unavailable or missing parents, occupied or changed parent identities, denied creation and cancel. Require explicit restore authorization and exact retained payload/info when evidence is unclear. Pending.
+
+### UP-LFM008 — recursive deletion must distinguish the Trash root and propagate child failure
+
+Sources: [64cc079ffd4972cd16551335dfcdb833923af773](https://github.com/lxde/libfm/commit/64cc079ffd4972cd16551335dfcdb833923af773), 16 March 2010; [d4df32808424aa6bf66114260eff50f988cea1b1](https://github.com/lxde/libfm/commit/d4df32808424aa6bf66114260eff50f988cea1b1), 2 August 2013. The earlier patch distinguishes virtual Trash root enumeration from ordinary trashed children for counting and deletion. The latter stops recursive deletion when a child reports failure instead of ignoring its result. A root operation's scope and partial outcomes must be proven independently.
+
+G7, D/F, D09/D13–15, N50–52, UP-NAU003, UP-GVFS012, UP-GIO025. Test root versus selected item, nested payload, denied child, cancellation and incomplete enumeration. Preserve all unapproved and remaining items, never cross unknown mount or link boundary, and report only actually removed items. Pending.
+
+### UP-LFM009 — incomplete drop target must not authorize a mutation
+
+Source: [0f079038e595dc70631648b056c0f07eae2a3737](https://github.com/lxde/libfm/commit/0f079038e595dc70631648b056c0f07eae2a3737), 24 November 2012. Initial Trash sidebar information was incomplete, so the drag/drop destination could not be recognized. The change requests asynchronous file information before updating the target state.
+
+G7/G10, F/D/A, B01–10/S15–18, UP-LFM005, UP-NEMO001. Delay or fail drop-target discovery, change or remove target during drag and cancel before response. Show unavailable until capability is established; revalidate exact destination and operation at acceptance. Pending.
+
+### UP-LFM010 — cancelled directory listing is not damaged file information
+
+Source: [96a48e25c354d0bc482857dcad7cba306db78f11](https://github.com/lxde/libfm/commit/96a48e25c354d0bc482857dcad7cba306db78f11), 10 June 2015. A directory listing cancelled during metadata retrieval could enter the damaged-file error path; the patch excludes cancelled jobs before reporting that error. The separate outcome and lifetime principle applies to native enumeration.
+
+G3/G10, A/F, R02–04/R12–15, X05–07, UP-THU011. Test cancellation before enumeration, during entry metadata, after a partial listing and before delivery. Do not present partial inventory as complete or a cancelled lookup as confirmed damage; bound worker release and invalidate stale generation. Pending.
+
+### UP-LFM011 — operation event delivery is separate from filesystem observations
+
+Source: [2d0fb84b9cd7dd15dbc1c5d0f4e1168e0f250943](https://github.com/lxde/libfm/commit/2d0fb84b9cd7dd15dbc1c5d0f4e1168e0f250943), 7 September 2013. Changes operation code from emitting synthetic monitor events for remote locations to notifying folder models directly, carrying folder references into traversal. The relevant source emits additions/removals at operation points; this does not independently establish a durable receipt. Model events and kernel events require explicit origin and reconciliation.
+
+G3/G10, D/F/A, R06–09, H04/H06, X03, UP-DOL018, UP-GIO020/021. Test actual confirmed result event, external directory update, duplicate/missing monitor event, view closure and a partially completed tree. Model entries should converge to independent inventory and only verified outputs should be marked committed. Pending.
+
+### UP-LFM012 — unsupported Trash is a separate explicit deletion request
+
+Source: [9d433658c6427e92b40421e811e8c0c0f0af766e](https://github.com/lxde/libfm/commit/9d433658c6427e92b40421e811e8c0c0f0af766e), 24 April 2010. The patch collects items whose filesystems report unsupported Trash and offers a separate confirmed removal action. Shell Lab's contract requires explicit irreversible authorization and identity revalidation; even a prior Trash request cannot grant it.
+
+G7/G10, D/F, D03–04/D09/D13–14, UP-THU004. Test mixed supported/unsupported batch, cancel or refuse the separate delete action, changed item identity and partial Trash result. Preserve original unsupported entries by default and never silently substitute permanent removal. Pending.
+
+### Resume
+
+Twelve finding IDs across 14 selected patches. Current handoff candidates inspected. The broader libfm history, linked discussions and local reproductions remain open. Continue UDisks2 before libarchive and PCManFM-Qt/libfm-qt. No qualification decision changes.
