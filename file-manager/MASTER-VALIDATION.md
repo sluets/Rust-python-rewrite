@@ -196,6 +196,8 @@ A supported [public CLI for automation and agents](DESIGN.md#deferred-public-com
 
 Current decision: G0/G1 remain open. No real GUI mutation capability is approved. This rule specifies future implementation requirements; no GUI dispatch enforcement has been implemented yet.
 
+**Home evidence reconciliation · 22 December 2026.** The pre-review copy-v1 candidate completed 22,747 eight-hour endurance copies and a full clean-remount read-back. A separate experimental new-name tree candidate completed 483,000 source files across 12 trees and a same-mount full rehash, with unchanged SSD media/error counters. See [run ledger](TEST-LEDGER.md#round-3-completion-and-master-plan-reconciliation--22-december-2026). These results are retained as workload evidence for the tested binaries. The AR findings and G0/G1 exit checklist remain blocking, and G2/G3 qualification remains pending. The tree experiment has no automatic recovery protocol. No technical readiness decision changes.
+
 ### G1 exit checklist
 
 - [ ] Demonstrate the existing failures on the baseline with qualified adapters. Run all corrected copy-v1 and AR01–16 cases on the laptop and confirm on the authorized home test drive using the same candidate revision and fixture versions. Record each build identity separately. Unavailable cases remain open.

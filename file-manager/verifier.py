@@ -89,7 +89,7 @@ def observe(root):
         entry = {"mode": stat.S_IMODE(info.st_mode), "uid": info.st_uid, "gid": info.st_gid,
                  "identity": [info.st_dev, info.st_ino]}
         if stat.S_ISDIR(info.st_mode):
-            entry["type"] = "directory"
+            entry.update(type="directory", mtime_ns=info.st_mtime_ns)
             observed[relative] = entry
             for child in sorted(path.iterdir(), key=lambda item: os.fsencode(item.name)):
                 visit(child, f"{relative}/{child.name}")
