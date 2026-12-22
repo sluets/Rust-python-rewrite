@@ -23,6 +23,46 @@ Retain the standalone Rust coordinator, pinned unmodified rsync worker, private 
 
 AR04–08 used the existing release binary and fresh repository fixtures. AR04–05 occur **after** DestinationDurable. An outside edit after commit does not retroactively invalidate the transfer. Define a receipt as a historical fact tied to a job, object identity and commit boundary. A current availability check has its own observation time. Revalidate the live destination again for any destructive follow-up. AR06 is a deliberate semantic test of the reader, with no evidence of naturally occurring journal forgery.
 
+### Required AR regression fixtures
+
+Plan a separate `fixtures/ar-v1.json` using the [copy-v1 oracle format](fixtures/copy-v1.json). AR01–08 are observations awaiting executable regressions. AR09–16 below are proposed tests with no results yet. Use qualified names such as `review:K01`, `copy-v1:K01` and `ar-v1:AR01` in reports. Preserve the existing IDs.
+
+For each case declare the starting manifest, exact barrier and actor, ordered mutations and response, independent evidence that each action occurred, interrupted inventory before recovery, immediate result if delivered, and exact inventory, journal state, reason and verdict after each of two recoveries. Include guard bytes, unexpected entries, identities, metadata and outstanding workers. Derive expected changes from the fixture and independent observations. Never learn the expected inventory from the coordinator. The second recovery must leave the first recovery's data and decisions unchanged, with no duplicate commit, cleanup or worker. Pair each interference case with an unchanged control.
+
+| Existing barrier | Action for the observed cases above |
+|---|---|
+| `after_sync_and_publish_intent_before_rename` | AR01 remove S and cancel. AR06 kill and append the [invalid sequence 7](../FEATURES.md). AR07 create rival D, remove S and continue. AR08 continue unchanged |
+| `after_stage_identity_record_before_spawn` | AR02 add the unrelated file and cancel |
+| `after_published_record_before_parent_sync` | AR03 overwrite D in place and continue |
+| `after_cleanup_intent_before_rmdir` | AR04 remove D. AR05 rename D aside and recreate it with identical bytes. Continue in both cases |
+
+| ID | Required injection point and action | Required outcome after reconciliation |
+|---|---|---|
+| AR09 | After inventory approval before first unlink, insert a foreign entry | Stop before unlink, keep original and foreign entries, RecoveryRequired |
+| AR10 | At the same pause move the staged file aside and substitute a byte-identical inode | Keep both objects and S, D absent, RecoveryRequired |
+| AR11 | At synced publish intent overwrite S with different bytes, then cancel | Keep changed S and complete original T, D absent, RecoveryRequired |
+| AR12 | Cancel with intact S, kill coordinator after authorized staged file unlink before rmdir | Keep S, D absent, finish only proven empty-directory cleanup, finalize CancelledBeforeCommit once |
+| AR13 | Interrupt cancellation after durable cleanup intent, then kill recovery after unlink before rmdir | Same as AR12 after two subsequent complete recoveries, including original cancellation reason |
+| AR14 | After final verification before durable acknowledgement move D aside and substitute another inode | Keep S and both names, retain stage evidence, RecoveryRequired |
+| AR15 | Kill at `after_final_record_before_result_delivery`, resubmit same ID and request twice | One published identity, one terminal record, same receipt. Reject changed request under that ID without mutation |
+| AR16 | Kill after synced publish intent, substitute a different volume at the same mount path before recovery | Neither volume changed by recovery, original stage retained, journal preserved, RecoveryRequired |
+
+Add missing pauses and request replay support before claiming coverage. AR16 needs an isolated authorized mount fixture. Check both volumes independently, including the original after it becomes accessible again.
+
+### Coordinator cleanup contract
+
+Cancellation, worker failure, publish conflict and restart must use the same decision in this order. Capture the intended verdict and reason before cleanup. Quiesce all writers the job controls. Validate journal history, mount and parent bindings, then inventory the **whole** stage before removing any entry. Compare identities, links, bytes and supported metadata with independently recorded expectations.
+
+| First matching condition | Decision |
+|---|---|
+| Invalid history, uncertain ownership, unexpected item, unbound mount or worker still active | Retain everything and report RecoveryRequired with the specific reason. Leave invalid history untouched |
+| Published binding or content changed before durable commit | Preserve all surviving versions and report RecoveryRequired |
+| Removing staged data could discard the only original, including when S exists but changed | Retain it and report RecoveryRequired. Treat unreadable evidence as uncertainty |
+| Durable commit already proven | Preserve the receipt. Report current availability separately. Only an independently proven empty owned stage is eligible for routine removal |
+| Precommit failure with unchanged verified S and fully owned disposable residue | Persist cleanup intent with original verdict, reason and authorized inventory. Remove only those objects, sync affected parents and finalize the original outcome |
+
+Revalidate before each destructive step. Inventory checks alone leave a race between checking a name and unlinking it. If the implementation cannot protect that binding for the operation, retain the object and require recovery. On restart accept only a proven prefix of authorized removals, recheck the remainder and preserve unexplained differences. A receipt never authorizes a later source deletion.
+
 ## Independent engineering review
 
 1. **Cleanup is a destructive operation.** [clean_stage and finalize_failure](backend/src/main.rs#L543) inspect entries and unlink in the same loop. A late unexpected item can surface after earlier removals. Verify the entire inventory first, including object provenance, links, volume, file identities and whether a unique recoverable version survives. Register each owned object or retain ambiguous worker residue. Recheck at each mutation and stop on changes. Test every permutation of foreign and owned names. An empty stage at publication can gain a foreign file before cleanup. Apply the same rules there.
@@ -42,8 +82,8 @@ G0 and G1 are current work. G2–G10 are later proposals. Out means excluded fro
 
 | Gate | Prerequisite and exit criteria |
 |---|---|
-| G0 | Qualify checker, capability probes and each adapter needed by the next gate. Reject wrong or missing faults, misleading terminal events and invalid histories |
-| G1 | G0 plus AR01–08, all copy-v1 cases, cancellation under load, resource and mount interference, repeat recovery, then seeded and home endurance review |
+| G0 | Qualify checker, capability probes and each required adapter. Enforce the [fault evidence rules](#g0-blockers-and-result-accounting) including negative controls |
+| G1 | G0 plus the [copy qualification checklist](#g1-exit-checklist). Keep G2 closed until the evidence is reviewed |
 | G2 | G1 plus single-item Skip and Keep Both under racing names and interrupted retries |
 | G3 | G2 plus mkdir, bounded traversal, multi-selection, tree publication, merges with per-item accounting |
 | G4 | G3 plus link groups, sparse data, metadata and filesystem-pair profiles. Qualify cross-mount copy before removal |
@@ -56,6 +96,14 @@ G0 and G1 are current work. G2–G10 are later proposals. Out means excluded fro
 
 Keep root operation, broad escalation, system policy edits, raw disk access, formatting, partitioning, repair, silent permanent deletion and unapproved metadata loss excluded. Proposed deferrals include MTP, network mutation guarantees, generic undo, sleep inhibition and new copy accelerators. Encrypted media can report locked or denied while unlock UX remains undecided. Background automount with all windows closed remains a product decision.
 
+### G1 exit checklist
+
+- [ ] Demonstrate the existing failures on the baseline with qualified adapters. Run all corrected copy-v1 and AR01–16 cases on the laptop and confirm on the authorized home test drive using the same candidate revision and fixture versions. Record each build identity separately. Unavailable cases remain open.
+- [ ] Verify K04 with a bounded-memory multi-GB fixture and short I/O. For F20 inject 100% progress followed by a confirmed nonzero exit and require zero publication. Exercise N22 source growth separately from X02 competing publishers. Verify V05 refuses elevated execution in the binary before mutation.
+- [ ] Pass cancellation under load, resource limits, repeat recovery and N01/N02 mount-boundary tests. Require a real same-path different-volume recovery test (U11/AR16) before closing home endurance. A changed label alone is insufficient.
+- [ ] Review seeded runs, retained manifests, remount readback and the [home runbook](HOME-TEST-RUNBOOK.md) evidence. Attribute prior endurance results to their tested revision. Document which workloads need repeating based on changed behavior. A 50,000-file workload of individual jobs measures density only. Directory copy remains G3.
+- [ ] Keep independent verification through performance changes. If coordinator hashing moves in-process or batches records, retain a separately implemented verifier with its own manifest and byte reads. Review unresolved integrity findings before opening G2.
+
 ## Protocol and fault matrix
 
 Use the following state key for **each applicable fault**. Select the row by the last observed durable transition and the actual namespace effect. Split variants before execution. A deterministic fixture has one expected outcome. Only a qualified power-loss test may enumerate alternative complete inventories. Unknown evidence always preserves the actual objects and last trustworthy journal with RecoveryRequired. Guard changes always fail the test. Unrelated edits explicitly made by the fixture are part of its expected inventory.
@@ -67,7 +115,8 @@ Use the following state key for **each applicable fault**. Select the row by the
 | P2 reservation, mkdir fails cleanly | Original | Initial | Absent | ReserveIntent then finalized failure, FailedBeforeCommit |
 | P2 mkdir before ownership recorded | Original | Initial | Unproven, retained | ReserveIntent then RecoveryRequired |
 | P3–5 worker, hash or sync fails with proven disposable stage | Original | Initial | Owned residue removed after cleanup intent | Finalized FailedBeforeCommit |
-| P3–6 cancellation with proven original and ownership | Original | Initial | Removed after cleanup intent | Finalized CancelledBeforeCommit |
+| P3–6 cancellation before publication with proven original and ownership | Original | Initial | Removed after cleanup intent | Finalized CancelledBeforeCommit |
+| P3–6 cancellation with changed S and complete original T | External bytes | Initial | Original retained | SourceChanged, RecoveryRequired |
 | P3–6 original disappears with complete T | Absent | Initial | Complete retained | SourceMissing, RecoveryRequired |
 | P6 final name occupied at atomic publish | Original | Rival | Owned residue removed if safe | Finalized Conflict |
 | P6–8 rename succeeded, sync or record failure persists | Original | Verified new | Owned directory retained | Last trusted intent or Published, RecoveryRequired |
@@ -75,7 +124,7 @@ Use the following state key for **each applicable fault**. Select the row by the
 | P9 cross-mount removal denied | Original | Durable new | Retention recorded | CommittedSourceRetained |
 | P9 unlink then crash | Absent | Durable new | Absent | Verify source parent sync then Finalized Moved |
 | P10 cleanup ownership uncertain | Preserve observed | Preserve observed | Retain entire inventory | Last trusted checkpoint, RecoveryRequired |
-| Terminal reply lost | As committed | As committed | As recorded | Replay validated historical receipt once |
+| Terminal reply lost | Preserve observed | Preserve observed | As recorded unless interference detected | Replay the validated receipt per matching retry, commit only once. Report live changes separately |
 
 P4–5 include worker sync, independent verification, coordinator sync and durable publish intent in the [actual order](COPY-MILESTONE.md). Journal failures apply before and after every transition, including creation, write, file sync, record rename, directory sync and delivery. Sync all changed parents. Treat interrupted mutation with uncertain effect as reconciliation work. A missing outcome alone never authorizes replaying the mutation.
 
@@ -121,7 +170,18 @@ Ranked by review priority. AR and adapter references identify local evidence. Th
 | 9 | Correct bytes arrive on the wrong mounted device | Check original mount identity and guards on both volumes after reconnect |
 | 10 | Immediate read agrees but data is lost after restart | Independently check retained manifests across remount and separately after an isolated abrupt shutdown |
 
-### Harness corrections before counting passes
+### G0 blockers and result accounting
+
+The runner must compare requested and observed evidence per injection, including run ID, process role, target, operation, sequence or occurrence, barrier and errno or signal where applicable. Persist the observed values and a derived `fault_confirmed` flag. Every scheduled injection must match. Clean controls require no unexpected fault. A missing marker cannot count as a successful negative test.
+
+| Runner result | Qualification rule |
+|---|---|
+| PASS | Valid setup, confirmed schedule and every independent assertion passes, including expected refusals or RecoveryRequired |
+| FAIL | Observed contract violation. Always surface unsafe changes even if the injection was also invalid |
+| INVALID | Wrong, missing, stale or unprovable injection, broken setup or checker evidence |
+| BLOCKED | Required capability unavailable |
+
+Only PASS counts. Fail the qualification command for any required non-pass or missing case. Deliberately supply wrong syscalls, errno values, sequences and stale markers. The outer checker qualification passes only if the inner runner rejects each as INVALID. Separately corrupt inventories, hashes and journal transitions and require detection.
 
 * E05 and E07 expect journal write ENOSPC. Observed pending-file sync EIO at sequences 1 and 8. E06 also hits sync instead of write. Split the [runner settings](run-validation.py#L60) and [injection point](fault-inject.c#L85) by operation and errno. Add a negative control where the wrong fault fires and the test must fail.
 * K18 names the gap after rmdir before parent sync. [Cleanup](backend/src/main.rs#L568) has already synced the parent at the [current pause](backend/src/main.rs#L624). Pause inside cleanup too. K08 exercises loss of the coordinator with dependent worker termination. Prove independent whole-group termination separately. J01's synthetic pending fragment needs a separate torn committed-record case.
