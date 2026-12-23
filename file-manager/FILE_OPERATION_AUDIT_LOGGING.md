@@ -2,7 +2,8 @@
 
 **Project:** Rust-python-rewrite  
 **Status:** Proposed — deferred implementation  
-**Date:** 2026-12-23
+**Date:** 2026-12-23  
+**Revision:** 2 — metadata-only verification, metadata backup boundaries and future undo
 
 ## 1. Objective
 
@@ -104,7 +105,19 @@ Size matching alone does not establish content integrity. For checksum verificat
 
 If copying, verification, synchronization or commit fails, preserve the source. Never truncate an existing destination as a shortcut to overwrite. If source removal fails after commit, report partial success and retain both copies. For recursive moves, explicitly track per-item commits and source removals; do not remove an entire source tree indiscriminately.
 
-Same-filesystem moves should use native rename where applicable. Handle symlinks, hard links, sparse files, permissions and other metadata according to documented file manager semantics. Audit logging must not introduce unintended symlink traversal or change existing conflict behavior.
+### Metadata-only moves and renames
+
+A directory entry maps a name to an inode; the file itself does not store its full path. A native rename within the same mounted filesystem changes namespace metadata without copying file contents. Moving a directory this way does not require walking its descendants. A physical drive is not the same thing as a filesystem; even separate mounts of the same filesystem can produce EXDEV.
+
+- Capture source identity using non-following metadata (device ID, inode, type, size and modification time where meaningful). Record destination identity or absence and the conflict decision.
+- Attempt native rename with atomic no-replace semantics (`renameat2` with `RENAME_NOREPLACE` on supported Linux filesystems) unless replacement was explicitly authorized. Do not rely on a prior existence check alone. Fail safely if the required conflict semantics are unavailable.
+- Fall back to copy-and-delete only for EXDEV, not arbitrary rename errors.
+- After success, verify that the destination refers to the expected device/inode and type, and that the original directory entry is absent where expected. Handle same-path and same-inode hard-link no-ops explicitly. Size and modification time are supplementary checks for regular files; ctime can legitimately change. Concurrent changes must be reported as uncertain rather than assumed to be corruption.
+- Use directory file descriptors and stable object handles where practical to reduce path races. A metadata check alone does not eliminate concurrent modification or inode reuse risks.
+- Synchronize affected parent directories when durable completion is required; distinguish namespace success from durability failure. No content checksum or recursive scan is required for a normal native rename.
+- Log the actual method, pre/post identity, syscall result, verification outcome and durability status. A successful rename does not prove that pre-existing file contents were healthy.
+
+ Handle symlinks, hard links, sparse files, permissions and other metadata according to documented file manager semantics. Audit logging must not introduce unintended symlink traversal or change existing conflict behavior.
 
 ## 7. Performance and architecture
 
@@ -139,7 +152,32 @@ Acceptance requires that every supported mutation has a traceable operation ID, 
 
 A File Operation History view could display recent operations, timestamps, affected paths, progress, failures and verification results. Allow filtering and copying diagnostic information. Do not implement automatic undo or recovery merely because audit records exist; those require separate safety designs.
 
-## 10. Implementation handoff
+## 10. Filesystem metadata backups and recovery boundaries
+
+Raw filesystem metadata backups and logical operation history serve different purposes. On ext4, the external `e2image` utility from e2fsprogs can capture critical filesystem metadata; raw-format images can include directory blocks. Such images are diagnostic/disaster-recovery aids, not normal file backups. Capture from an unmounted or otherwise consistently quiesced filesystem and store on separate storage. Do not automatically restore old metadata onto a live or changed filesystem: blocks may have been reused, and stale metadata can worsen corruption. Metadata images may contain sensitive filenames and other information.
+
+The file manager must not read or write raw block devices, invoke privileged metadata backup or repair tools, or require root privileges for this feature. Raw metadata backup remains an optional external administrator task, not part of the file manager implementation.
+
+Instead, retain logical pre/post metadata and exact paths for every mutation as specified above. This history helps diagnose misplaced files and supports a future undo design, but cannot recover overwritten or permanently deleted contents. Device/inode pairs are not permanent identities across deletion, reuse, remounts or filesystem replacement. Keep independent, versioned backups of important file contents and metadata on separate storage; neither audit logs nor ext4 journaling replace backups.
+
+## 11. Future persistent undo (separate deferred feature)
+
+Design undo as an explicit user action, not automatic crash recovery. The audit history can supply evidence and candidate operations, but is not sufficient by itself to authorize destructive reversal.
+
+| Original operation | Candidate undo | Required safeguards |
+|---|---|---|
+| Native move / rename | Rename back | Verify current identity and relevant state; original path must be available; atomic no-replace |
+| Cross-filesystem move | Move back using safe copy-and-delete | Verify current content/state and destination availability; apply normal transfer durability rules |
+| Copy | Remove the created copy, preferably via trash | Prove it was newly created by the operation and has not subsequently changed; never remove a pre-existing destination |
+| Trash | Restore | Validate trash entry and original path; resolve conflicts without silent overwrite |
+| Overwrite | Restore preserved previous version | Requires an explicit version-preservation mechanism established before replacement |
+| Permanent delete | No general undo | Restore from an independent backup if available |
+
+Persist eligible history across restarts. Revalidate immediately before undo, account for hard links, symlinks, inode reuse, concurrent changes and later dependent operations. If identity or unchanged state cannot be established reliably, refuse automatic reversal. For directories, an unchanged directory inode does not prove descendants are unchanged; require stronger evidence before undoing operations that would remove a tree. Never silently overwrite or permanently delete data as part of undo. Log undo as a new operation linked to the original, including its own intent, verification and outcome. Define retention and storage limits for any preserved versions separately from log rotation. No undo GUI, version store or automatic rollback is required for initial audit logging.
+
+Additional acceptance tests: native rename preserves device/inode without copying or hashing contents; directory rename avoids recursive scanning; EXDEV is distinguished from permission and conflict errors; same-inode no-ops and concurrent path changes are handled correctly. Future undo tests must cover changed files, reused identities, occupied original paths, changed directory descendants, restart persistence and partial failures. Verify that no privileged raw filesystem access is introduced.
+
+## 12. Implementation handoff
 
 Git is the source of truth. Before implementation, inspect the current repository and identify every filesystem mutation entry point, existing worker architecture, logging facilities, configuration conventions and tests. Reuse existing infrastructure where suitable. Implement the audit backend and safety checks incrementally, with regression tests. Document the actual schema, configuration, log location and failure policy once implemented.
 
