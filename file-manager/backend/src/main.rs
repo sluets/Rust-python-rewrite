@@ -679,14 +679,33 @@ fn clean_stage(ctx: &Context, journal: &Journal) -> Result<()> {
     if Some(stage.id()?) != journal.record.stage {
         return fail("unproven staging ownership");
     }
+    let mut entries = Vec::new();
     for name in stage.names()? {
         if name != "f" && !name.starts_with(".f.") {
             return fail("unexpected staging entry");
+        }
+        if journal.record.worker.is_none() || journal.record.state == "CleanupIntent" {
+            return fail("staging entry has no transfer ownership");
         }
         let file = stage.regular(&name)?;
         let meta = file.metadata()?;
         if !meta.is_file() || meta.nlink() != 1 || meta.uid() != unsafe { libc::geteuid() } {
             return fail("unexpected staged object");
+        }
+        let observed = stamp(&file)?;
+        if journal
+            .record
+            .staged_file
+            .as_ref()
+            .is_some_and(|expected| name != "f" || observed != *expected)
+        {
+            return fail("unexpected verified stage entry");
+        }
+        entries.push((name, observed));
+    }
+    for (name, observed) in entries {
+        if stamp(&stage.regular(&name)?)? != observed {
+            return fail("staging entry changed before cleanup");
         }
         stage.unlink(&name, false)?;
     }
@@ -705,9 +724,23 @@ fn finalize_failure(ctx: &Context, journal: &mut Journal, verdict: &str) -> Resu
     if journal.record.worker.as_ref().is_some_and(group_alive) {
         return fail("worker group still alive");
     }
+    if ctx.dst.exists(STAGE)? && !ctx.dst.sub(STAGE)?.names()?.is_empty() {
+        if journal.record.worker.is_none() {
+            return recovery_required(
+                journal,
+                "StageOwnership",
+                "unexpected entries before transfer",
+            );
+        }
+        if let Err(error) = ctx.original(&journal.record.source) {
+            return source_recovery_required(ctx, journal, error.as_ref());
+        }
+    }
     journal.save("RecoveryCleanupIntent", None)?;
     ctx.point("recovery_after_cleanup_intent_before_rmdir")?;
-    clean_stage(ctx, journal)?;
+    if let Err(error) = clean_stage(ctx, journal) {
+        return recovery_required(journal, "StageOwnership", &error.to_string());
+    }
     ctx.point("recovery_after_rmdir_before_final_record")?;
     journal.save("Finalized", Some(verdict))?;
     result(verdict, "Finalized", "pre-publication operation ended");
@@ -754,6 +787,18 @@ fn finish_published(ctx: &Context, journal: &mut Journal) -> Result<()> {
             return recovery_required(journal, "DestinationSync", &error.to_string());
         }
         ctx.point("after_parent_sync_before_durable_record")?;
+        // Verify the current published name again after the synchronization boundary.
+        let current = ctx
+            .dst
+            .regular("f")
+            .and_then(|current| ctx.staged_matches(&current, &journal.record.source));
+        if !matches!(current, Ok(ref stamp) if stamp.id == actual.id && *stamp == actual) {
+            return recovery_required(
+                journal,
+                "DestinationChanged",
+                "published destination changed before durable commit",
+            );
+        }
         journal.save("DestinationDurable", None)?;
     }
     if journal.record.state == "DestinationDurable" {

@@ -74,7 +74,11 @@ def quick_options(case):
         return options
     adapters = {"external_create_destination": ("after_sync_and_publish_intent_before_rename", "conflict"),
                 "start_second_coordinator_and_recovery": (point, "compete"),
-                "cancel": (point, "cancel"), "external_remove_source": (point, "source-remove"),
+                "cancel": (point, "cancel"),
+                "remove_source_and_cancel": (point, "source-remove-cancel"),
+                "change_source_and_cancel": (point, "source-change-cancel"),
+                "add_foreign_stage_and_cancel": (point, "foreign-stage-cancel"),
+                "overwrite_destination_and_continue": (point, "destination-change"), "external_remove_source": (point, "source-remove"),
                 "external_change_source_in_place": ("worker_success_before_staged_record", "source-change"),
                 "truncate_new_journal_record_then_kill": (point, "journal-tail"),
                 "truncate_committed_record_then_kill": (point, "journal-torn"),
@@ -808,15 +812,32 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
                 elif barrier_action == "cancel":
                     process.stdin.write(b"cancel\n")
                     process.stdin.flush()
-                elif barrier_action in ("source-remove", "source-change"):
+                elif barrier_action in ("source-remove", "source-change", "source-remove-cancel", "source-change-cancel", "foreign-stage-cancel", "destination-change"):
                     request = json.loads((journal / "request.json").read_text())
                     source = Path(request["fixture"]) / "src/f"
-                    if barrier_action == "source-remove":
+                    if barrier_action.startswith("source-remove"):
                         source.unlink()
+                        if source.exists():
+                            raise FaultEvidenceError("source removal did not complete")
+                        emit(log, "interference_observed", action=barrier_action, target=str(source), absent=True)
+                    elif barrier_action == "foreign-stage-cancel":
+                        target = fixture / "dst/.fm-staging-copy-v1/.f.unrelated"
+                        write_fixture_file(target, b"third\n")
+                        observed_identities["foreign_file"] = list(identity(target))
+                        emit(log, "interference_observed", action=barrier_action, target=str(target), identity=observed_identities["foreign_file"], sha256=digest_bytes(target.read_bytes()))
+                    elif barrier_action == "destination-change":
+                        target = fixture / "dst/f"
+                        before = identity(target)
+                        target.write_bytes(b"bad\n")
+                        os.utime(target, ns=(1_700_000_000_000_000_000,) * 2)
+                        if identity(target) != before or target.read_bytes() != b"bad\n":
+                            raise FaultEvidenceError("destination mutation did not preserve identity and change bytes")
+                        emit(log, "interference_observed", action=barrier_action, target=str(target), identity=list(before), sha256=digest_bytes(target.read_bytes()))
                     else:
                         source.write_bytes(b"third\n")
                         os.utime(source, ns=(1_700_000_000_000_000_000,) * 2)
-                    process.stdin.write(b"continue\n")
+                        emit(log, "interference_observed", action=barrier_action, target=str(source), identity=list(identity(source)), sha256=digest_bytes(source.read_bytes()))
+                    process.stdin.write(b"cancel\n" if barrier_action.endswith("-cancel") else b"continue\n")
                     process.stdin.flush()
                 else:
                     raise RuntimeError("unknown barrier action")

@@ -1,5 +1,9 @@
 # Changelog
 
+## File manager validation checkpoint 6 · 22 December 2026
+
+User independently passed five checkpoint-5 batches. Implemented and verified AR01/02/03/11 preservation variants, including source recheck and pre-transfer foreign stage refusal, plus published destination revalidation before durable acknowledgement. Strict Clippy and offline build passed, as did 57 quick and history audit cases, 67 checker controls and 102 repeat recoveries. Remaining worker ownership and AR cases stay open. Evidence in `file-manager/TEST-LEDGER.md`.
+
 ## File manager G0 checkpoint 5 · 22 December 2026
 
 Enforced copy-journal semantic history, request and identity bindings in the Rust reader. AR06 and W03 passed local regressions. Added the independent local qualification batch helper. Corrected strict Clippy finding and reran 53/53 quick cases and history audits, 67 checker controls and 94 repeat recoveries. See `file-manager/TEST-LEDGER.md`. G0/G1 remain open.
