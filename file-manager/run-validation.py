@@ -79,7 +79,8 @@ def quick_options(case):
                 "truncate_new_journal_record_then_kill": (point, "journal-tail"),
                 "truncate_committed_record_then_kill": (point, "journal-torn"),
                 "corrupt_earlier_journal_record_then_kill": ("after_staged_record_before_verification", "journal-corrupt"),
-                "fixture_claim_published_without_rename_then_kill": (point, "journal-false-published")}
+                "fixture_claim_published_without_rename_then_kill": (point, "journal-false-published"),
+                "fixture_claim_finalized_without_commit_then_kill": (point, "journal-false-finalized")}
     if name == "X03":
         options["barrier"] = "after_verification_record_before_sync"
         return options | {"barrier_action": "source-remove"}
@@ -571,6 +572,28 @@ def supervisor_death(engine, journal, log, unverifiable=False):
     try:
         identity_data = proc_info(blocker.pid)
         record = read_journal(journal)
+        # Exercise the boot check with a structurally valid history first.
+        # This is a disposable fixture after the real worker has exited.
+        original_path = journal / f"record-{record['sequence']:08d}.json"
+        original_bytes = original_path.read_bytes()
+        foreign = {**record, "worker": {"pid": blocker.pid, "start": identity_data["start"],
+                                         "boot_id": "00000000-0000-0000-0000-000000000000"}}
+        encoded = json.dumps(foreign, ensure_ascii=False, separators=(",", ":")).encode()
+        try:
+            with original_path.open("wb") as handle:
+                handle.write(json.dumps({"record": foreign, "sha256": digest_bytes(encoded)}, separators=(",", ":")).encode())
+                handle.flush()
+                os.fsync(handle.fileno())
+            output = subprocess.run([str(engine), "recover", str(journal)], capture_output=True, timeout=15)
+            response = json.loads(output.stdout)
+            if response.get("verdict") != "RecoveryRequired" or "boot identity" not in response.get("detail", "") or output.returncode == 0 or blocker.poll() is not None:
+                raise RuntimeError("foreign boot worker identity did not block recovery safely")
+            emit(log, "foreign_boot_worker_refused", response=response, blocker=blocker.pid)
+        finally:
+            with original_path.open("wb") as handle:
+                handle.write(original_bytes)
+                handle.flush()
+                os.fsync(handle.fileno())
         record.update(sequence=record["sequence"] + 1,
                       worker={"pid": blocker.pid, "start": identity_data["start"] + 1, "boot_id": boot_id()})
         encoded = json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode()
@@ -582,26 +605,9 @@ def supervisor_death(engine, journal, log, unverifiable=False):
             os.fsync(handle.fileno())
         output = subprocess.run([str(engine), "recover", str(journal)], capture_output=True, timeout=15)
         response = json.loads(output.stdout)
-        if response.get("verdict") != "RecoveryRequired" or output.returncode == 0 or blocker.poll() is not None:
+        if response.get("verdict") != "RecoveryRequired" or "illegal journal transition" not in response.get("detail", "") or output.returncode == 0 or blocker.poll() is not None:
             raise RuntimeError("unverifiable worker did not block recovery or was signaled")
         emit(log, "unverifiable_worker_refused", response=response, blocker=blocker.pid)
-        # The PID belongs to our disposable blocker, but a previous boot's
-        # identity must never authorize signaling or recovery on this boot.
-        record["sequence"] += 1
-        record["worker"]["boot_id"] = "00000000-0000-0000-0000-000000000000"
-        record["worker"]["start"] = identity_data["start"]
-        encoded = json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode()
-        envelope = {"record": record, "sha256": hashlib.sha256(encoded).hexdigest()}
-        file = journal / f"record-{record['sequence']:08d}.json"
-        with file.open("x") as handle:
-            json.dump(envelope, handle, separators=(",", ":"))
-            handle.flush()
-            os.fsync(handle.fileno())
-        output = subprocess.run([str(engine), "recover", str(journal)], capture_output=True, timeout=15)
-        response = json.loads(output.stdout)
-        if response.get("verdict") != "RecoveryRequired" or "boot identity" not in response.get("detail", "") or output.returncode == 0 or blocker.poll() is not None:
-            raise RuntimeError("foreign boot worker identity did not block recovery safely")
-        emit(log, "foreign_boot_worker_refused", response=response, blocker=blocker.pid)
         response.update(exit_code=output.returncode, worker_count=0)
         return response
     finally:
@@ -724,7 +730,7 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
                     path = fixture / relative
                     if path.exists() and not path.is_symlink():
                         observed_identities[alias] = list(identity(path))
-                if barrier_action in ("kill", "journal-tail", "journal-corrupt", "journal-torn", "journal-false-published"):
+                if barrier_action in ("kill", "journal-tail", "journal-corrupt", "journal-torn", "journal-false-published", "journal-false-finalized"):
                     if barrier_action == "journal-tail":
                         with (journal / "pending-injected-truncated-tail").open("xb") as incomplete:
                             incomplete.write(b'{"record":')
@@ -754,9 +760,12 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
                              original_size=len(original), retained_size=len(retained),
                              original_sha256=digest_bytes(original), retained_sha256=digest_bytes(retained),
                              fault_confirmed=True)
-                    elif barrier_action == "journal-false-published":
+                    elif barrier_action in ("journal-false-published", "journal-false-finalized"):
                         record = read_journal(journal)
-                        record.update(sequence=record["sequence"] + 1, state="Published")
+                        record.update(sequence=record["sequence"] + 1,
+                                      state="Finalized" if barrier_action == "journal-false-finalized" else "Published")
+                        if barrier_action == "journal-false-finalized":
+                            record["verdict"] = "Copied"
                         record.pop("reason", None)
                         encoded = json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode()
                         envelope = {"record": record, "sha256": hashlib.sha256(encoded).hexdigest()}
@@ -885,7 +894,7 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
         raise FaultEvidenceError("unexpected injection in invocation without a scheduled I/O fault")
     emit(log, "coordinator_exit", operation=operation, exit_code=process.returncode, events=events,
          fault_fired=fired, worker_count=worker_count)
-    if (barrier and barrier_action in ("kill", "journal-tail", "journal-corrupt", "journal-torn", "journal-false-published")) or fault in ("worker-wait", "partial-wait"):
+    if (barrier and barrier_action in ("kill", "journal-tail", "journal-corrupt", "journal-torn", "journal-false-published", "journal-false-finalized")) or fault in ("worker-wait", "partial-wait"):
         if not fired or process.returncode != -signal.SIGKILL or results:
             raise RuntimeError("kill fault did not produce the required interrupted outcome")
         return {"verdict": "Interrupted", "worker_count": worker_count, "partial": partial,
@@ -974,20 +983,22 @@ def verify_checkpoint(case, journal, spec, state_name, pre, payload, result, log
         raise RuntimeError(f"{spec['id']}: checkpoint differs: {errors}")
 
 
-def repeat_recovery(case, journal, first_result, log):
-    """After an independently verified result, replay twice without new mutations."""
-    def journal_inventory():
-        return {path.name: {"identity": list(identity(path)), "sha256": digest_bytes(path.read_bytes())}
+def journal_inventory(journal):
+    return {path.name: {"identity": list(identity(path)), "sha256": digest_bytes(path.read_bytes())}
                 for path in journal.iterdir() if path.name.startswith(("record-", "pending-")) or
                 path.name in ("request.json", "oracle.json")}
 
+
+
+def repeat_recovery(case, journal, first_result, log):
+    """After an independently verified result, replay twice without new mutations."""
     baseline = observe(case)
-    journal_before = journal_inventory()
+    journal_before = journal_inventory(journal)
     mismatches = []
     for attempt in (1, 2):
         replay = invoke(ENGINE, journal, log, operation="recover")
         current = observe(case)
-        journal_after = journal_inventory()
+        journal_after = journal_inventory(journal)
         errors = []
         if current != baseline:
             errors.append("filesystem inventory changed during result replay")
@@ -1065,8 +1076,13 @@ def run_case(run_data, journals, name, payload, rsync, external, log, barrier=No
                 raise RuntimeError(f"{name}: {'; '.join(violations)}; invalid fault evidence: {error}") from error
             raise
     observed = dict(result.get("observed_identities", {}))
-    if barrier_action in ("journal-corrupt", "journal-torn", "journal-false-published"):
+    if barrier_action in ("journal-corrupt", "journal-torn", "journal-false-published", "journal-false-finalized"):
+        before = (observe(case), journal_inventory(journal))
         result = invoke(ENGINE, journal, log, operation="recover")
+        if (observe(case), journal_inventory(journal)) != before:
+            raise RuntimeError("invalid history recovery changed retained evidence")
+        if barrier_action == "journal-false-finalized" and "illegal journal transition" not in result.get("detail", ""):
+            raise RuntimeError("AR06 did not observe semantic history refusal")
     elif (barrier and barrier_action in ("kill", "journal-tail")) or fault in ("worker-wait", "partial-wait") or barrier_action == "supervisor-death":
         verify_checkpoint(case, journal, spec, spec["interrupted"], pre, payload, result, log, observed)
         if recovery_barrier:
@@ -1339,7 +1355,7 @@ def audit_history_run(source_run):
         for name, case in SPEC_CASES.items():
             journal = source_run / "journals" / name
             # These fixtures intentionally retain structurally invalid history.
-            expected_invalid = name in ("J02", "J04", "W03")
+            expected_invalid = name in ("J02", "J04", "W03", "AR06")
             reason = None
             framing_error = False
             try:
@@ -1363,6 +1379,8 @@ def audit_history_run(source_run):
             if expected_invalid:
                 if name in ("J02", "J04"):
                     passed = framing_error
+                elif name == "AR06":
+                    passed = reason is not None and "StagingSynced -> Finalized" in reason
                 else:
                     passed = reason is not None and ("WorkerRegistered -> WorkerRegistered" in reason or "worker binding" in reason)
             else:

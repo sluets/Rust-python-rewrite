@@ -125,7 +125,9 @@ pub(super) fn copy_tree(ctx: &Context) -> Result<()> {
         result("Unsupported", "None", "no-replace capability not qualified");
         return Ok(());
     }
-    if Journal::load(Dir::open(&ctx.journal_path)?)?.is_some() || ctx.dst.exists(TREE_STAGE)? {
+    if Journal::load(Dir::open(&ctx.journal_path)?, &ctx.request_digest, false)?.is_some()
+        || ctx.dst.exists(TREE_STAGE)?
+    {
         return fail("existing tree journal or stage; preserve for review");
     }
     if ctx.dst.exists(TREE)? {
