@@ -75,6 +75,10 @@ def quick_options(case):
     adapters = {"external_create_destination": ("after_sync_and_publish_intent_before_rename", "conflict"),
                 "start_second_coordinator_and_recovery": (point, "compete"),
                 "cancel": (point, "cancel"),
+                "remove_committed_destination": (point, "committed-remove"),
+                "replace_committed_destination": (point, "committed-replace"),
+                "add_rival_and_remove_source": (point, "rival-remove-source"),
+                "continue_unchanged": (point, "continue"),
                 "remove_source_and_cancel": (point, "source-remove-cancel"),
                 "change_source_and_cancel": (point, "source-change-cancel"),
                 "add_foreign_stage_and_cancel": (point, "foreign-stage-cancel"),
@@ -809,8 +813,35 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
                             raise RuntimeError("competing coordinator did not reject the active lock")
                     process.stdin.write(b"continue\n")
                     process.stdin.flush()
-                elif barrier_action == "cancel":
-                    process.stdin.write(b"cancel\n")
+                elif barrier_action in ("cancel", "continue"):
+                    process.stdin.write(b"cancel\n" if barrier_action == "cancel" else b"continue\n")
+                    process.stdin.flush()
+                elif barrier_action in ("committed-remove", "committed-replace", "rival-remove-source"):
+                    target = fixture / "dst/f"
+                    if barrier_action == "committed-remove":
+                        target.unlink()
+                        if target.exists():
+                            raise FaultEvidenceError("committed destination was not removed")
+                        emit(log, "interference_observed", action=barrier_action, target=str(target), absent=True)
+                    elif barrier_action == "committed-replace":
+                        original = identity(target)
+                        aside = fixture / "dst/aside"
+                        target.rename(aside)
+                        write_fixture_file(target, b"new\n")
+                        replacement = identity(target)
+                        if identity(aside) != original or replacement == original:
+                            raise FaultEvidenceError("destination identity replacement did not occur")
+                        observed_identities["replacement_file"] = list(replacement)
+                        emit(log, "interference_observed", action=barrier_action, target=str(target), original=list(original), replacement=list(replacement))
+                    else:
+                        write_fixture_file(target, b"other\n")
+                        observed_identities["third_file"] = list(identity(target))
+                        source = fixture / "src/f"
+                        source.unlink()
+                        if source.exists():
+                            raise FaultEvidenceError("source removal did not occur")
+                        emit(log, "interference_observed", action=barrier_action, target=str(target), identity=observed_identities["third_file"], sha256=digest_bytes(target.read_bytes()), source_absent=True)
+                    process.stdin.write(b"continue\n")
                     process.stdin.flush()
                 elif barrier_action in ("source-remove", "source-change", "source-remove-cancel", "source-change-cancel", "foreign-stage-cancel", "destination-change"):
                     request = json.loads((journal / "request.json").read_text())
@@ -1025,7 +1056,7 @@ def repeat_recovery(case, journal, first_result, log):
             errors.append("filesystem inventory changed during result replay")
         if journal_after != journal_before:
             errors.append("journal inventory changed during result replay")
-        for field in ("verdict", "journal_state", "exit_code", "worker_count"):
+        for field in ("verdict", "journal_state", "exit_code", "worker_count", "committed_identity", "destination_observation"):
             if replay.get(field) != first_result.get(field):
                 errors.append(f"replay changed {field}")
         emit(log, "repeat_recovery", case=case.name, attempt=attempt, result=replay,
@@ -1146,6 +1177,13 @@ def run_case(run_data, journals, name, payload, rsync, external, log, barrier=No
         mismatches.append("copied result had nonzero exit")
     if expected == "Copied" and (not record or not record.get("staged_file")):
         mismatches.append("copied result missing journaled staged-file identity")
+    if expected == "Copied" and record and record.get("staged_file"):
+        if result.get("committed_identity") != record["staged_file"]["id"]:
+            mismatches.append("receipt identity differs from committed staged identity")
+        if result.get("destination_observation") != terminal.get("destination_observation", "Verified"):
+            mismatches.append("current destination observation differs from oracle")
+        if not isinstance(result.get("destination_observed_at_unix_ms"), int):
+            mismatches.append("destination observation timestamp missing")
     if expected != "Copied" and result.get("exit_code") == 0:
         mismatches.append("unsuccessful result had zero exit")
     if not mismatches and name in SPEC_CASES and terminal["journal"] != "none":

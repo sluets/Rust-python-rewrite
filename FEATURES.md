@@ -1,5 +1,9 @@
 # Verification ledger
 
+## File manager validation checkpoint 7 · 22 December 2026
+
+Separated historical copy receipts from timestamped current destination observations. AR04/05 and AR07/08 passed, along with 61 quick cases and history audits, 67 checker controls and 110 repeat recoveries. Locked offline build and strict Clippy passed. AR09/10 and AR12–16 and further gate requirements remain open. Evidence in `file-manager/TEST-LEDGER.md`.
+
 ## File manager validation checkpoint 6 · 22 December 2026
 
 User independently passed five checkpoint-5 batches. Implemented and verified AR01/02/03/11 preservation variants, including source recheck and pre-transfer foreign stage refusal, plus published destination revalidation before durable acknowledgement. Strict Clippy and offline build passed, as did 57 quick and history audit cases, 67 checker controls and 102 repeat recoveries. Remaining worker ownership and AR cases stay open. Evidence in `file-manager/TEST-LEDGER.md`.

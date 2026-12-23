@@ -224,3 +224,17 @@ Corrective batch started 22:54 from `a5372ac`. Cleanup now checks for a survivin
 | `20261222-225506-06cee73b` / `20261222-225521-3b28cfa7` | Strict Clippy initially flagged nested conditional, corrected; locked offline build and strict Clippy passed. 57/57 quick and history audit passed, 67 checker controls, 102 repeat recoveries across 51 journal cases, 228 attempted bytes and 2,103 verified terminal bytes, 15.321 s. |
 
 Corrected engine SHA-256 `88c7068f2388978df94e4ba60955b022bff844ab4687be0e36803547bd4a4208`. Batch `batch-3zUmgv7t`, all run evidence retained repository-locally. AR01–03, AR06 and AR11 have local corrective evidence. G0/G1 remain open; next AR04/05 historical receipt/current availability, AR07/08 explicit controls and AR09/10 ownership races. No physical-drive testing.
+
+### G0/G1 checkpoint 7 · 22 December 2026
+
+Repository-local synthetic batch started at 22:58 from `54852c9`. Copy receipts preserve the committed staged-object identity and report a timestamped live destination observation. Recovery following DestinationDurable/CleanupIntent completes only the empty owned-stage cleanup even if the committed destination is subsequently missing or replaced. AR04/05 verify the historical Copied receipt, current Missing/Replaced observation, and exact retained names and identities. AR07 tests the simultaneous rival destination and missing source, and AR08 tests unchanged continuation. Replays compare the committed identity and observation as well as inventory and journal.
+
+| Run ID | Observed result |
+|---|---|
+| `20261222-225817-608aaf41` | AR04 PASS, historical Copied with Missing observation, source preserved. |
+| `20261222-225819-69155a99` | AR05 PASS, historical Copied with Replaced observation, original renamed aside and new destination preserved. |
+| `20261222-225820-36626201` | AR07 PASS, original staged copy and rival destination preserved while source absent. |
+| `20261222-225822-2eef0fb5` | AR08 PASS, unchanged continuation and verified receipt. |
+| `20261222-225828-356a4ca2` / `20261222-225846-22d956b5` | 61/61 quick and history audit PASS, 67 checker controls, 110 repeat recoveries across 55 journal cases, 244 attempted bytes and 2,261 verified terminal bytes in 17.637 s. Strict Clippy and locked offline build passed. |
+
+Engine SHA-256 `fbc8354b76c792320ca7e4ae467c7455fb153d11336a2a0436a80f808b28815a`. Batch `batch-eCkd6OHF`, repository-local run evidence retained. AR01–08 and AR11 now have local corrective/positive-control evidence. Remaining AR09/10, AR12–16 and other qualification requirements stay open. Receipt observations are point-in-time checks; any future destructive operation needs fresh validation. No physical-drive tests.

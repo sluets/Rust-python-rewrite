@@ -746,48 +746,86 @@ fn finalize_failure(ctx: &Context, journal: &mut Journal, verdict: &str) -> Resu
     result(verdict, "Finalized", "pre-publication operation ended");
     Ok(())
 }
-fn finish_published(ctx: &Context, journal: &mut Journal) -> Result<()> {
-    ctx.check_root()?;
-    let file = ctx.dst.regular("f")?;
+fn copied_receipt(ctx: &Context, journal: &Journal) -> Result<()> {
     let expected = journal
         .record
         .staged_file
         .as_ref()
-        .ok_or("publication has no staged identity")?;
-    let actual = ctx.staged_matches(&file, &journal.record.source)?;
-    if actual.id != expected.id {
-        return fail("destination is not the verified staged file");
-    }
+        .ok_or("committed copy missing identity")?;
+    let observation = (|| -> Result<&str> {
+        ctx.check_root()?;
+        if !ctx.dst.exists("f")? {
+            return Ok("Missing");
+        }
+        let file = ctx.dst.regular("f")?;
+        if identity(&file)? != expected.id {
+            return Ok("Replaced");
+        }
+        if ctx.staged_matches(&file, &journal.record.source).is_err() {
+            return Ok("Changed");
+        }
+        if identity(&ctx.dst.regular("f")?)? != expected.id {
+            return Ok("Replaced");
+        }
+        Ok("Verified")
+    })()
+    .unwrap_or("Unavailable");
+    let observed_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_millis();
+    println!(
+        "{}",
+        serde_json::json!({
+            "verdict": "Copied", "journal_state": "Finalized", "detail": "existing durable copy receipt",
+            "committed_identity": expected.id, "destination_observation": observation,
+            "destination_observed_at_unix_ms": observed_at
+        })
+    );
+    EXIT_STATUS.store(0, Ordering::Relaxed);
+    Ok(())
+}
+
+fn finish_published(ctx: &Context, journal: &mut Journal) -> Result<()> {
+    ctx.check_root()?;
     let already_durable = matches!(
         journal.record.state.as_str(),
         "DestinationDurable" | "CleanupIntent"
     );
-    if ctx.dst.exists(STAGE)? {
+    let stage = if ctx.dst.exists(STAGE)? {
         let stage = ctx.dst.sub(STAGE)?;
         if Some(stage.id()?) != journal.record.stage || !stage.names()?.is_empty() {
             return fail("publishing stage is not owned and empty");
         }
-        if !already_durable {
-            journal.save("Published", None)?;
-            ctx.point("after_published_record_before_parent_sync")?;
-            ctx.point("recovery_after_published_record_before_parent_sync")?;
-            if let Err(error) = file
-                .sync_all()
-                .map_err(Into::into)
-                .and_then(|_| stage.sync())
-            {
-                return recovery_required(journal, "DestinationSync", &error.to_string());
-            }
-        }
-    } else if !already_durable {
-        return fail("published stage missing before durable cleanup");
-    }
+        Some(stage)
+    } else {
+        None
+    };
     if !already_durable {
-        if let Err(error) = ctx.dst.sync() {
+        let stage = stage
+            .as_ref()
+            .ok_or("published stage missing before durable cleanup")?;
+        let file = ctx.dst.regular("f")?;
+        let expected = journal
+            .record
+            .staged_file
+            .as_ref()
+            .ok_or("publication has no staged identity")?;
+        let actual = ctx.staged_matches(&file, &journal.record.source)?;
+        if actual.id != expected.id {
+            return fail("destination is not the verified staged file");
+        }
+        journal.save("Published", None)?;
+        ctx.point("after_published_record_before_parent_sync")?;
+        ctx.point("recovery_after_published_record_before_parent_sync")?;
+        if let Err(error) = file
+            .sync_all()
+            .map_err(Into::into)
+            .and_then(|_| stage.sync())
+            .and_then(|_| ctx.dst.sync())
+        {
             return recovery_required(journal, "DestinationSync", &error.to_string());
         }
         ctx.point("after_parent_sync_before_durable_record")?;
-        // Verify the current published name again after the synchronization boundary.
         let current = ctx
             .dst
             .regular("f")
@@ -810,13 +848,9 @@ fn finish_published(ctx: &Context, journal: &mut Journal) -> Result<()> {
     ctx.dst.sync()?;
     journal.save("Finalized", Some("Copied"))?;
     ctx.point("after_final_record_before_result_delivery")?;
-    result(
-        "Copied",
-        "Finalized",
-        "verified and synchronized destination",
-    );
-    Ok(())
+    copied_receipt(ctx, journal)
 }
+
 fn spawn_worker(ctx: &Context, journal: &mut Journal, mode: u32, stage: &Dir) -> Result<()> {
     spawn_transfer(
         ctx,
@@ -1030,6 +1064,9 @@ fn recover(ctx: &Context) -> Result<()> {
         }
     }
     if journal.record.state == "Finalized" {
+        if journal.record.verdict.as_deref() == Some("Copied") {
+            return copied_receipt(ctx, &journal);
+        }
         result(
             journal
                 .record
@@ -1061,7 +1098,11 @@ fn recover(ctx: &Context) -> Result<()> {
         "StagingSynced" | "Published" | "DestinationDurable" | "CleanupIntent"
     ) || (journal.record.state == "RecoveryRequired"
         && journal.record.reason.as_deref() == Some("DestinationSync"));
-    if ctx.dst.exists("f")? && may_publish {
+    if matches!(
+        journal.record.state.as_str(),
+        "DestinationDurable" | "CleanupIntent"
+    ) || (ctx.dst.exists("f")? && may_publish)
+    {
         return finish_published(ctx, &mut journal);
     }
     if matches!(
