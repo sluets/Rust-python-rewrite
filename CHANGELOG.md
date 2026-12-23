@@ -1,5 +1,39 @@
 # Changelog
 
+## File manager validation checkpoint 14 · 23 December 2026
+
+Integrated private bind-mounted file aliases for the pinned single-file rsync worker, with exclusive destination reservation, read-only source alias and capability-dropped in-place transfer. W06/W07 corrective bound-write and ENOSPC tests passed, both original and foreign files preserved. 71/71 quick and 71/71 history audit, 71 checker controls, 13 confirmed I/O schedules and 130 repeat recoveries passed. Strict Clippy and locked offline build passed. Weekly session paused with G0/G1, isolation review, AR16 rerun and physical/large-file qualification open. Evidence and resume instructions in `file-manager/TEST-LEDGER.md`.
+
+
+## File manager validation checkpoint 13 · 23 December 2026
+
+Registered W07, actual pinned rsync temporary-name unlink after confirmed write ENOSPC. The worker deleted an independently substituted foreign file while its original temporary inode remained aside. Reproduced three times, with two subsequent unchanged RecoveryRequired replays in the final run. W06 also remains failing; ordinary E01 passed. All 71 checker controls passed. Locked build and strict C interposer compile passed. Full 71-case suite not rerun. Worker namespace authority remains a critical G0/G1 blocker. Evidence in `file-manager/TEST-LEDGER.md`.
+
+
+## File manager validation checkpoint 12 · 23 December 2026
+
+Registered W06, a deterministic test of pinned rsync internal rename under stage interference. The actual rename replaced an independently injected foreign file, and the coordinator subsequently reported Copied. Confirmed three times. Full 70-case quick suite stopped after 59 passes and one W06 failure; history audit not run. Strict Clippy and locked build passed. Worker namespace authority remains a critical G0/G1 blocker. Evidence in `file-manager/TEST-LEDGER.md`.
+
+
+## File manager validation checkpoint 11 · 23 December 2026
+
+W04/05 reproduced and corrected foreign staging-file loss at the registered-worker pre-release boundary. Require an empty identity-verified stage before gate release and durable verified-object stamps before unlinking staged files. Unverified partial and complete residue now stays with RecoveryRequired (K08/K08b/K09/K10). Final 69/69 quick and history audit passed, 71 checker controls, 12 confirmed I/O schedules and 126 repeat recoveries. Separate AR16 passed again. Strict Clippy, locked offline build and formatting check passed. Worker-internal namespace authority and G0/G1 remain open. Evidence in `file-manager/TEST-LEDGER.md`.
+
+
+## File manager validation checkpoint 10 · 23 December 2026
+
+Fixed loss of the pre-publication cancellation disposition during interrupted cleanup (AR12/13). Added durable disposition checks and refusal of unfinished legacy intents with unknown disposition. AR16 passed separately on two distinct private tmpfs volumes switched at the same path, including reused mount IDs, two recovery refusals and both-volume read-back. All 67 quick cases and history audits passed, with 71 checker controls, 12 confirmed I/O schedules and 122 repeat recoveries. Locked offline build and strict Clippy passed. All AR01–16 have preliminary local evidence; G0/G1, physical-drive and broader ownership qualification remain open. Evidence in `file-manager/TEST-LEDGER.md`.
+
+
+## File manager validation checkpoint 9 · 23 December 2026
+
+Registered AR14 destination inode replacement before durable acknowledgement and AR15 duplicate copy request after lost result. AR14 passed. AR15 initially refused valid retry, then passed after routing matching finalized copy requests through existing receipt recovery. Changed requests were refused. The final 65/65 quick and 65/65 history audit passed with 67 checker controls, 12 confirmed I/O schedules and 118 repeat recoveries. Strict Clippy and offline locked build passed. AR12/13, AR16 and further gate requirements stay open. Evidence in `file-manager/TEST-LEDGER.md`.
+
+
+## Mandatory file-manager preview security · 23 December 2026
+
+Recorded the user-approved passive-preview rule in AGENTS.md, the file-manager design, risk assessment and G10 validation plan. Require default-deny format qualification, literal text, isolated passive decoders, bounded resources, no content execution or external handlers, and safe refusal on failure. This is a documentation and release-gate change. Preview implementation and security testing remain pending. No build or runtime tests performed.
+
 ## File manager validation checkpoint 8 · 22 December 2026
 
 Added cleanup inventory and identity revalidation, and registered AR09/10 interference cases. Both passed at the specified barrier, with 63/63 quick and history audit cases, 67 checker controls, 12 confirmed I/O schedules and 114 repeat recoveries. Strict Clippy and offline build passed. AR12–16 and remaining ownership and qualification requirements stay open. Evidence in `file-manager/TEST-LEDGER.md`.

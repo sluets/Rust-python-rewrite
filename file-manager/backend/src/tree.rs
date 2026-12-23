@@ -183,7 +183,14 @@ pub(super) fn copy_tree(ctx: &Context) -> Result<()> {
     // The open directory descriptors pin both trees; rsync copies the directory contents.
     let source_path = source.proc_path().join("");
     let stage_path = stage.proc_path().join("");
-    spawn_transfer(ctx, &mut journal, source_path, stage_path, "--recursive")?;
+    spawn_transfer(
+        ctx,
+        &mut journal,
+        source_path,
+        stage_path,
+        "--recursive",
+        None,
+    )?;
     journal.save("Staged", None)?;
     let staged = inspect_tree(&stage, &manifest, true, dest_gid)?;
     journal.record.staged_file = Some(stamp(&stage.0)?);

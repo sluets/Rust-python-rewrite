@@ -23,7 +23,7 @@ Scenario IDs refer to [MASTER-VALIDATION.md](../MASTER-VALIDATION.md), including
 | UP-RS013 | G0/G1/G3/G9 | E/F | R03–04, F07, N03–04 | Traversal permissions; private-profile refusal now, wider traversal later |
 | UP-RS014 | G3 | D/F | F21, H04, IC10 | Batch input completeness; files-from only if adopted |
 | UP-RS015 | G4/G5 conditional | F/A | N34, RS05 | Delta-basis resource limits; conditional on a future feature decision |
-| UP-RS016 | G1 | D/E | AR02/09–10, N04, RS03, RS07 | Worker authority and lifetime; existing G1 blocking requirement |
+| UP-RS016 | G1 | D/E | AR02/09–10, N04, RS03, RS07; copy-v1 W04/05/06/07 | Pre-release tests W04/05 pass; W06 actual internal rename fails (checkpoint 12). Worker lost foreign data before coordinator cleanup. W07 actual internal unlink also fails after confirmed ENOSPC (checkpoint 13). Checkpoint 14 bound-file candidate passes equivalent W06/07 write and error interference. Isolation, source-open and cancellation remain blocking |
 | UP-RS017 | G0/G1/G3 | D/F/A | N30, F01/F18, K03/K07, RS07 | Resource accounting; descriptor limits and repeated failures |
 | UP-RS018 | G1/G6 | D/F | S01–02, F08–09, N22, M02/07–09 | Accepted source selection identity and future move removal checks |
 | UP-RS019 | G1/G3/G6 | D/F | F06/F19–21, M08 | Publication; worker placement, coordinator rename and durability failures |

@@ -31,6 +31,7 @@ The ratings below are engineering estimates for an early untested implementation
 | Automatic mount, unmount and eject | Moderate | Wrong drive mounted, interrupted transfers, disk corruption if forcibly removed | Low–moderate |
 | Set default application | Low–moderate | User file associations changed unexpectedly | Low |
 | Portal Open/Save integration | Moderate | Failed dialogs, wrong returned path or overwrite selection | Low–moderate |
+| Untrusted file previews and thumbnails | Critical | Content execution through active features or decoder exploitation, data exposure, resource exhaustion | Unqualified until the mandatory preview security gate passes |
 | Running with elevated privileges | Critical | System configuration or installed packages damaged, unrestricted deletion | Avoid through normal-user execution and narrow service APIs |
 
 ## Proposed control measures
@@ -75,6 +76,10 @@ The ratings below are engineering estimates for an early untested implementation
 - Use GIO to look up default handlers and available applications. Changing a default is an explicit user-level preference action, with no system-wide association changes. Test it first using an isolated XDG configuration in the repository.
 - Keep picker selection and file operations distinct in the application model. Open/Save dialogs return only the selected paths and requested options to the calling application. The calling application performs its own document writes. Creating a folder within a chooser uses the same file-operation checks as the file manager. [FileChooser backend specification](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.impl.portal.FileChooser.html)
 - Test portal requests privately, including concurrent dialogs, cancellation, invalid paths and caller disappearance. Keep the existing GTK fallback available during eventual cutover and leave other portal interfaces on their existing backends.
+
+### 7. Mandatory passive preview security
+
+The user agreed on 23 December 2026 that every preview surface must be treated as a hostile-input boundary. Apply the [mandatory preview security contract](DESIGN.md#mandatory-preview-security) to content identification, literal text, images, PDFs, metadata and thumbnails. Deny unsupported formats by default, isolate and restrict all untrusted parsing, enforce resource limits and forbid content execution, external resource access, application launching and mutation authority. Keep all preview capabilities disabled until their [G10 security qualification](MASTER-VALIDATION.md#preview-security-qualification-g10) is independently reviewed. Ordinary desktop-user privileges and a read-only file descriptor alone are insufficient for this boundary.
 
 ## Proposed validation sequence
 

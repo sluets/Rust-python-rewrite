@@ -6,6 +6,8 @@ The optional visible EGL recovery fixture uses Python 3, the existing C compiler
 
 The standalone file-manager copy milestone has its own locked Rust crate (`file-manager/backend/`) using the existing libc 0.2.191, serde 1.0.230 and serde_json 1.0.145 versions. It uses a verified repository-local unmodified rsync 3.5.2 Arch executable, GNU sha256sum, Python 3 standard library and the existing C compiler for a separate test-only fault interposer. Preparation verifies the signed Arch archive and executable digest. No system installation, root-shell dependency change or resident shell rebuild. See [home-PC copy verification runbook](file-manager/HOME-TEST-RUNBOOK.md).
 
+The checkpoint-14 copy-v1 isolation candidate additionally uses existing Linux unprivileged private user/mount namespaces, tmpfs and bind mounts, plus `/usr/bin/unshare` and `/usr/bin/setpriv` from util-linux. The pinned rsync binary is unchanged. The source bind mount is checked read-only and the worker runs with all capabilities dropped. If the private namespace cannot be prepared, the copy refuses. No installation or privileged host mount required. The experimental tree path has separate unqualified behavior. See `file-manager/TEST-LEDGER.md`.
+
 ## Rev 0.2-dev16
 
 The Rust archive contains the authoritative Cargo.lock and rust-toolchain.toml. Direct versions below come from that lockfile.

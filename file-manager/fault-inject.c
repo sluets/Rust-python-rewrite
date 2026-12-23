@@ -5,6 +5,8 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdbool.h>
+#include <signal.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,6 +32,16 @@ static bool matches(int fd, const char *variable, const char *suffix_prefix, boo
     if (strncmp(path + size + 1, suffix_prefix, strlen(suffix_prefix))) return false;
     if (fstat(fd, &metadata) < 0) return false;
     return regular ? S_ISREG(metadata.st_mode) : S_ISDIR(metadata.st_mode);
+}
+
+static bool bound_worker_file(int fd) {
+    const char *journal = getenv("FM_INJECT_JOURNAL");
+    char target[4096], expected[4096];
+    struct stat metadata;
+    if (!journal || !strstr(journal, "/target/file-manager-tests/run-") ||
+        !fd_path(fd, target, sizeof(target))) return false;
+    if (snprintf(expected, sizeof(expected), "%s/worker-mount/destination", journal) >= (int)sizeof(expected)) return false;
+    return !strcmp(target, expected) && fstat(fd, &metadata) == 0 && S_ISREG(metadata.st_mode);
 }
 
 static bool mode_is(const char *mode) {
@@ -89,12 +101,42 @@ static bool journal_fault(int fd, const char *operation) {
     return true;
 }
 
+static void bound_write_pause(const char *phase, int fd, ssize_t result, int error) {
+    char path[4096];
+    struct stat metadata;
+    if (!fd_path(fd, path, sizeof(path)) || fstat(fd, &metadata)) return;
+    fprintf(stderr, "FM_BOUND_WRITE\t%s\t%s\t%ld\t%ld\t%zd\t%d\t%ju\t%ju\t%s\n",
+            getenv("FM_INJECT_INVOCATION"), phase, (long)getpid(), (long)getpgrp(), result, error,
+            (uintmax_t)metadata.st_dev, (uintmax_t)metadata.st_ino, path);
+    fflush(stderr);
+    raise(SIGSTOP);
+}
+
 ssize_t write(int fd, const void *data, size_t size) {
     ssize_t (*real_write)(int, const void *, size_t) = dlsym(RTLD_NEXT, "write");
     static bool shortened;
     if (journal_fault(fd, "write")) return -1;
+    static bool bound_paused;
+    if ((mode_is("worker-bound-write") || mode_is("worker-bound-error")) && bound_worker_file(fd)) {
+        bool first = !bound_paused;
+        if (first) {
+            bound_paused = true;
+            bound_write_pause("before", fd, 0, 0);
+        }
+        ssize_t result;
+        if (mode_is("worker-bound-error")) {
+            report("write", ENOSPC, fd, NULL, -1, NULL);
+            result = -1;
+        } else {
+            result = real_write(fd, data, size);
+        }
+        int saved_errno = errno;
+        if (first) bound_write_pause("after", fd, result, result < 0 ? saved_errno : 0);
+        errno = saved_errno;
+        return result;
+    }
     if (!shortened && mode_is("stage-short-write") && size > 2 &&
-        matches(fd, "FM_INJECT_FIXTURE", "dst/.fm-staging-copy-v1/", true)) {
+        (matches(fd, "FM_INJECT_FIXTURE", "dst/.fm-staging-copy-v1/", true) || bound_worker_file(fd))) {
         char path[4096];
         const char *invocation = getenv("FM_INJECT_INVOCATION");
         if (invocation && fd_path(fd, path, sizeof(path))) {
@@ -107,11 +149,11 @@ ssize_t write(int fd, const void *data, size_t size) {
             return wrote;
         }
     }
-    if (mode_is("stage-write") && matches(fd, "FM_INJECT_FIXTURE", "dst/.fm-staging-copy-v1/", true)) {
+    if ((mode_is("stage-write") || mode_is("worker-unlink-race")) && (matches(fd, "FM_INJECT_FIXTURE", "dst/.fm-staging-copy-v1/", true) || bound_worker_file(fd))) {
         report("write", ENOSPC, fd, NULL, -1, NULL);
         return -1;
     }
-    if (mode_is("partial-wait") && size >= 2 && matches(fd, "FM_INJECT_FIXTURE", "dst/.fm-staging-copy-v1/", true)) {
+    if (mode_is("partial-wait") && size >= 2 && (matches(fd, "FM_INJECT_FIXTURE", "dst/.fm-staging-copy-v1/", true) || bound_worker_file(fd))) {
         ssize_t wrote = real_write(fd, data, 2);
         if (wrote == 2) {
             char path[4096];
@@ -134,7 +176,7 @@ int fsync(int fd) {
         report("fsync", EIO, fd, NULL, -1, NULL);
         return -1;
     }
-    if (mode_is("stage-sync") && matches(fd, "FM_INJECT_FIXTURE", "dst/.fm-staging-copy-v1/", true)) {
+    if (mode_is("stage-sync") && (matches(fd, "FM_INJECT_FIXTURE", "dst/.fm-staging-copy-v1/", true) || bound_worker_file(fd))) {
         report("fsync", EIO, fd, NULL, -1, NULL);
         return -1;
     }
@@ -159,4 +201,100 @@ int renameat2(int olddir, const char *oldname, int newdir, const char *newname, 
         return -1;
     }
     return real_rename(olddir, oldname, newdir, newname, flags);
+}
+
+/* Test-only worker rename barriers. Resolve only the parent, because f must
+ * be absent at the first barrier. No syscall is replaced or denied here. */
+static bool rename_leaf(int dir, const char *name, char *parent, char *leaf) {
+    char path[4096], base[4096];
+    if (name[0] == '/') {
+        if (snprintf(path, sizeof(path), "%s", name) >= (int)sizeof(path)) return false;
+    } else {
+        if (dir == AT_FDCWD) {
+            if (!getcwd(base, sizeof(base))) return false;
+        } else if (!fd_path(dir, base, sizeof(base))) return false;
+        if (snprintf(path, sizeof(path), "%s/%s", base, name) >= (int)sizeof(path)) return false;
+    }
+    char *slash = strrchr(path, '/');
+    if (!slash || !slash[1] || strlen(slash + 1) >= 256) return false;
+    strcpy(leaf, slash + 1);
+    *slash = '\0';
+    return realpath(path, parent) != NULL;
+}
+
+static bool worker_rename_match(int olddir, const char *oldname, int newdir, const char *newname,
+                                char *stage, char *temporary) {
+    const char *fixture = getenv("FM_INJECT_FIXTURE");
+    char oldparent[4096], newparent[4096], newleaf[256];
+    if (!mode_is("worker-rename-race") || !fixture || !strstr(fixture, "/target/file-manager-tests/run-") ||
+        !strstr(fixture, "/case-W06")) return false;
+    if (snprintf(stage, 4096, "%s/dst/.fm-staging-copy-v1", fixture) >= 4096) return false;
+    return rename_leaf(olddir, oldname, oldparent, temporary) &&
+           rename_leaf(newdir, newname, newparent, newleaf) &&
+           !strcmp(oldparent, stage) && !strcmp(newparent, stage) &&
+           !strncmp(temporary, ".f.", 3) && !strcmp(newleaf, "f");
+}
+
+static void worker_namespace_pause(const char *kind, const char *operation, const char *phase, const char *stage, const char *temporary, int result, int error) {
+    fprintf(stderr, "FM_WORKER_%s\t%s\t%s\t%s\t%ld\t%ld\t%d\t%d\t%s\t%s\n",
+            kind, getenv("FM_INJECT_INVOCATION"), operation, phase, (long)getpid(), (long)getpgrp(), result, error, stage, temporary);
+    fflush(stderr);
+    raise(SIGSTOP);
+}
+
+int renameat(int olddir, const char *oldname, int newdir, const char *newname) {
+    int (*real_rename)(int, const char *, int, const char *) = dlsym(RTLD_NEXT, "renameat");
+    char stage[4096], temporary[256];
+    bool targeted = worker_rename_match(olddir, oldname, newdir, newname, stage, temporary);
+    if (targeted) worker_namespace_pause("RENAME", "renameat", "before", stage, temporary, 0, 0);
+    int result = real_rename(olddir, oldname, newdir, newname);
+    int saved_errno = errno;
+    if (targeted) worker_namespace_pause("RENAME", "renameat", "after", stage, temporary, result, result == 0 ? 0 : saved_errno);
+    errno = saved_errno;
+    return result;
+}
+
+int rename(const char *oldname, const char *newname) {
+    int (*real_rename)(const char *, const char *) = dlsym(RTLD_NEXT, "rename");
+    char stage[4096], temporary[256];
+    bool targeted = worker_rename_match(AT_FDCWD, oldname, AT_FDCWD, newname, stage, temporary);
+    if (targeted) worker_namespace_pause("RENAME", "rename", "before", stage, temporary, 0, 0);
+    int result = real_rename(oldname, newname);
+    int saved_errno = errno;
+    if (targeted) worker_namespace_pause("RENAME", "rename", "after", stage, temporary, result, result == 0 ? 0 : saved_errno);
+    errno = saved_errno;
+    return result;
+}
+
+static bool worker_unlink_match(int dir, const char *name, char *stage, char *temporary) {
+    const char *fixture = getenv("FM_INJECT_FIXTURE");
+    char parent[4096];
+    if (!mode_is("worker-unlink-race") || !fixture || !strstr(fixture, "/target/file-manager-tests/run-") ||
+        !strstr(fixture, "/case-W07")) return false;
+    if (snprintf(stage, 4096, "%s/dst/.fm-staging-copy-v1", fixture) >= 4096) return false;
+    return rename_leaf(dir, name, parent, temporary) && !strcmp(parent, stage) && !strncmp(temporary, ".f.", 3);
+}
+
+int unlinkat(int dir, const char *name, int flags) {
+    int (*real_unlink)(int, const char *, int) = dlsym(RTLD_NEXT, "unlinkat");
+    char stage[4096], temporary[256];
+    bool targeted = flags == 0 && worker_unlink_match(dir, name, stage, temporary);
+    if (targeted) worker_namespace_pause("UNLINK", "unlinkat", "before", stage, temporary, 0, 0);
+    int result = real_unlink(dir, name, flags);
+    int saved_errno = errno;
+    if (targeted) worker_namespace_pause("UNLINK", "unlinkat", "after", stage, temporary, result, result == 0 ? 0 : saved_errno);
+    errno = saved_errno;
+    return result;
+}
+
+int unlink(const char *name) {
+    int (*real_unlink)(const char *) = dlsym(RTLD_NEXT, "unlink");
+    char stage[4096], temporary[256];
+    bool targeted = worker_unlink_match(AT_FDCWD, name, stage, temporary);
+    if (targeted) worker_namespace_pause("UNLINK", "unlink", "before", stage, temporary, 0, 0);
+    int result = real_unlink(name);
+    int saved_errno = errno;
+    if (targeted) worker_namespace_pause("UNLINK", "unlink", "after", stage, temporary, result, result == 0 ? 0 : saved_errno);
+    errno = saved_errno;
+    return result;
 }
