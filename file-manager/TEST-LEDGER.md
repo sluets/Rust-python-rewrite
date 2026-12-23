@@ -208,3 +208,19 @@ Local synthetic fixture batch started at 22:47 from `d3e9fc0`. The Rust copy rea
 | `20261222-224820-2385dc6a` / `20261222-224834-9703514a` | Corrective rerun, 53/53 quick and history audit passed, 67 checker controls, 94 repeat recoveries across 47 journal cases, 212 attempted bytes and 1,947 independently verified terminal bytes in 14.314 s. Strict locked offline Clippy passed. |
 
 Engine SHA-256 `719148cecbba390fc298382318f683155e12e130f47a3663e4d55e2ebdea490d`. Batch transcripts under `target/file-manager-tests/batch-GSVS1T3c` and `batch-Mc9Jsa7s`; exact primary logs under their run IDs. Use `file-manager/run-local-qualification.sh [repetitions]` for bounded independent local reruns. The command builds offline, preserves transcripts, stops on a failed quick run or audit, and uses the repository filesystem. No physical-drive testing. AR06 has local corrective evidence. G0/G1 remain open, including remaining AR cases, schema/version and other fault/capability coverage, large-file and two-machine qualification.
+
+### G0/G1 checkpoint 6 · 22 December 2026
+
+User independently ran five repetitions of checkpoint 5. Verified the retained `batch-r7ldIgt4` summaries, all five 53-case quick runs and all five 53-case history audits PASS (265 cases each). Quick IDs `20261222-225015-129a0cda`, `20261222-225031-4ce0ea1e`, `20261222-225046-9db84e55`, `20261222-225102-7e2b5cae`, `20261222-225117-dc8015ea`; audit IDs `20261222-225030-90574bbe`, `20261222-225046-53018f42`, `20261222-225101-361b38e4`, `20261222-225117-e5abb4bc`, `20261222-225132-81c1c86c`.
+
+Corrective batch started 22:54 from `a5372ac`. Cleanup now checks for a surviving unchanged original before removing nonempty stage data, refuses entries before worker registration and checks the stage inventory before unlinking. Publication rechecks the current destination before durable acknowledgement. Registered AR01/02/03/11 with independent observations of intentional mutations. The cleanup inventory check does not establish arbitrary worker-created names as owned or make check/unlink atomic; AR09/10 and other ownership variants remain required.
+
+| Run ID | Observed result |
+|---|---|
+| `20261222-225448-e75c7048` | AR01 PASS, source missing and verified stage retained. |
+| `20261222-225449-e85f4c53` | AR02 PASS, foreign entry retained. |
+| `20261222-225451-d57d0942` | AR03 PASS, mutated destination retained with RecoveryRequired. |
+| `20261222-225452-211061e7` | AR11 PASS, changed source and verified stage retained. |
+| `20261222-225506-06cee73b` / `20261222-225521-3b28cfa7` | Strict Clippy initially flagged nested conditional, corrected; locked offline build and strict Clippy passed. 57/57 quick and history audit passed, 67 checker controls, 102 repeat recoveries across 51 journal cases, 228 attempted bytes and 2,103 verified terminal bytes, 15.321 s. |
+
+Corrected engine SHA-256 `88c7068f2388978df94e4ba60955b022bff844ab4687be0e36803547bd4a4208`. Batch `batch-3zUmgv7t`, all run evidence retained repository-locally. AR01–03, AR06 and AR11 have local corrective evidence. G0/G1 remain open; next AR04/05 historical receipt/current availability, AR07/08 explicit controls and AR09/10 ownership races. No physical-drive testing.
