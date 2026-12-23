@@ -292,7 +292,7 @@ struct Record {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     reason: Option<String>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Worker {
     pid: u32,
     start: u64,
@@ -307,6 +307,128 @@ struct Envelope {
 struct Journal {
     dir: Dir,
     record: Record,
+}
+impl Record {
+    fn validate_copy_history(&self, previous: Option<&Record>) -> Result<()> {
+        let earlier = previous.map_or("None", |record| record.state.as_str());
+        let legal = match earlier {
+            "None" => self.state == "ReserveIntent",
+            "ReserveIntent" => matches!(
+                self.state.as_str(),
+                "StageOwned" | "RecoveryCleanupIntent" | "RecoveryRequired"
+            ),
+            "StageOwned" => matches!(
+                self.state.as_str(),
+                "WorkerRegistered" | "RecoveryCleanupIntent" | "RecoveryRequired"
+            ),
+            "WorkerRegistered" => matches!(
+                self.state.as_str(),
+                "Staged" | "RecoveryCleanupIntent" | "RecoveryRequired"
+            ),
+            "Staged" => matches!(
+                self.state.as_str(),
+                "Verified" | "RecoveryCleanupIntent" | "RecoveryRequired"
+            ),
+            "Verified" => matches!(
+                self.state.as_str(),
+                "StagingSynced" | "RecoveryCleanupIntent" | "RecoveryRequired"
+            ),
+            "StagingSynced" => matches!(
+                self.state.as_str(),
+                "Published" | "RecoveryCleanupIntent" | "RecoveryRequired"
+            ),
+            "Published" => matches!(
+                self.state.as_str(),
+                "Published" | "DestinationDurable" | "RecoveryRequired"
+            ),
+            "DestinationDurable" => self.state == "CleanupIntent",
+            "CleanupIntent" => self.state == "Finalized",
+            "RecoveryCleanupIntent" => matches!(
+                self.state.as_str(),
+                "RecoveryCleanupIntent" | "Finalized" | "RecoveryRequired"
+            ),
+            "RecoveryRequired" => {
+                previous.and_then(|record| record.reason.as_deref()) == Some("DestinationSync")
+                    && self.state == "Published"
+            }
+            _ => false,
+        };
+        if !legal {
+            return fail(format!(
+                "illegal journal transition {earlier} -> {}",
+                self.state
+            ));
+        }
+        if previous.is_some_and(|old| {
+            old.source != self.source || old.request_digest != self.request_digest
+        }) {
+            return fail("changed journal source or request binding");
+        }
+        fn binding<T: Eq>(
+            old: Option<&T>,
+            new: Option<&T>,
+            introduce: bool,
+            required: bool,
+        ) -> bool {
+            match old {
+                Some(value) => new == Some(value),
+                None => {
+                    if required {
+                        new.is_some()
+                    } else {
+                        introduce || new.is_none()
+                    }
+                }
+            }
+        }
+        if !binding(
+            previous.and_then(|r| r.stage.as_ref()),
+            self.stage.as_ref(),
+            self.state == "StageOwned",
+            self.state == "StageOwned",
+        ) || !binding(
+            previous.and_then(|r| r.worker.as_ref()),
+            self.worker.as_ref(),
+            self.state == "WorkerRegistered",
+            self.state == "WorkerRegistered",
+        ) || !binding(
+            previous.and_then(|r| r.staged_file.as_ref()),
+            self.staged_file.as_ref(),
+            matches!(self.state.as_str(), "Verified" | "RecoveryRequired"),
+            self.state == "Verified",
+        ) {
+            return fail("invalid journal object or worker binding");
+        }
+        let verdict = self.verdict.as_deref();
+        let reason = self.reason.as_deref();
+        let labels_valid = match self.state.as_str() {
+            "Finalized" => {
+                reason.is_none()
+                    && if earlier == "CleanupIntent" {
+                        verdict == Some("Copied")
+                    } else {
+                        matches!(
+                            verdict,
+                            Some("FailedBeforeCommit" | "CancelledBeforeCommit" | "Conflict")
+                        )
+                    }
+            }
+            "StagingSynced" => verdict.is_none() && reason == Some("PublishIntent"),
+            "RecoveryRequired" => {
+                verdict == Some("RecoveryRequired") && reason.is_some_and(|r| !r.is_empty())
+            }
+            _ => verdict.is_none() && reason.is_none(),
+        };
+        if !labels_valid
+            || (matches!(
+                self.state.as_str(),
+                "StagingSynced" | "Published" | "DestinationDurable" | "CleanupIntent"
+            ) && self.staged_file.is_none())
+        {
+            return fail("invalid journal state evidence or verdict");
+        }
+        Ok(())
+    }
 }
 impl Journal {
     fn save(&mut self, state: &str, verdict: Option<&str>) -> Result<()> {
@@ -343,7 +465,7 @@ impl Journal {
         self.record = next;
         Ok(())
     }
-    fn load(dir: Dir) -> Result<Option<Self>> {
+    fn load(dir: Dir, request_digest: &str, copy_history: bool) -> Result<Option<Self>> {
         let mut names: Vec<_> = dir
             .names()?
             .into_iter()
@@ -356,8 +478,12 @@ impl Journal {
             if envelope.record.sequence != index as u64 + 1
                 || *name != format!("record-{:08}.json", envelope.record.sequence)
                 || envelope.sha256 != hash_bytes(&serde_json::to_vec(&envelope.record)?)?
+                || envelope.record.request_digest != request_digest
             {
                 return fail("journal corrupt or incomplete");
+            }
+            if copy_history {
+                envelope.record.validate_copy_history(last.as_ref())?;
             }
             last = Some(envelope.record);
         }
@@ -735,7 +861,7 @@ fn copy(ctx: &Context) -> Result<()> {
         return Ok(());
     }
     let journal_dir = Dir::open(&ctx.journal_path)?;
-    if Journal::load(Dir::open(&ctx.journal_path)?)?.is_some() {
+    if Journal::load(Dir::open(&ctx.journal_path)?, &ctx.request_digest, true)?.is_some() {
         return fail("job already exists; recover instead");
     }
     if ctx.dst.exists("f")? {
@@ -835,7 +961,9 @@ fn copy(ctx: &Context) -> Result<()> {
 }
 fn recover(ctx: &Context) -> Result<()> {
     ctx.check_root()?;
-    let Some(mut journal) = Journal::load(Dir::open(&ctx.journal_path)?)? else {
+    let Some(mut journal) =
+        Journal::load(Dir::open(&ctx.journal_path)?, &ctx.request_digest, true)?
+    else {
         if ctx.dst.exists(STAGE)? || ctx.dst.exists("f")? {
             return fail("no journal for existing output or stage");
         }

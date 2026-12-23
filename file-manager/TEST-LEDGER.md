@@ -195,3 +195,16 @@ Resumed at 22:39 local with repository-local synthetic fixtures and the checkpoi
 | `20261222-224056-732e086b` / `20261222-224116-61c8f71b` | 52/52 quick and 52/52 history audit PASS, 67 checker controls, 10 confirmed I/O schedules, 92 repeat recoveries across 46 journal cases. 208 attempted bytes and 1,908 independently verified terminal bytes, 14.099 s. |
 
 All logs retained in repository-local run directories. Engine unchanged from checkpoint 3. Rebuilt shim SHA-256 `e282244d77be4d62d98c2be21054820f891de93b7e0c064c6eacc66c3eac156f`. No drive actions. G0 remains open; the small successful short-write case establishes the adapter. Large bounded-memory short-I/O, remaining journal and cleanup fault variants, runtime journal semantic validation, capability and AR cases remain required.
+
+### G0 checkpoint 5 · 22 December 2026
+
+Local synthetic fixture batch started at 22:47 from `d3e9fc0`. The Rust copy reader checks every record against the request digest, legal copy state progression, immutable source/stage/worker/staged-file bindings and verdict evidence. Registered AR06 as an executable regression: the impossible Finalized Copied claim after StagingSynced must return RecoveryRequired and preserve all data and journal evidence. W03 now independently checks foreign-boot refusal on a structurally valid fixture record before testing a changed worker binding. Tree preflight remains separately scoped.
+
+| Run ID | Observed result |
+|---|---|
+| `20261222-224732-6954f9c1` | AR06 PASS, illegal terminal transition refused, three recoveries preserve data and journal. |
+| `20261222-224734-8a07f4a0` | W03 PASS, foreign boot and illegal worker transition refused. |
+| `20261222-224750-e1fc911c` / `20261222-224805-f4b94e84` | First local batch helper run, 53/53 quick and history audit passed, 67 checker controls, 94 repeat recoveries. Initial strict Clippy flagged a collapsible conditional, subsequently corrected. |
+| `20261222-224820-2385dc6a` / `20261222-224834-9703514a` | Corrective rerun, 53/53 quick and history audit passed, 67 checker controls, 94 repeat recoveries across 47 journal cases, 212 attempted bytes and 1,947 independently verified terminal bytes in 14.314 s. Strict locked offline Clippy passed. |
+
+Engine SHA-256 `719148cecbba390fc298382318f683155e12e130f47a3663e4d55e2ebdea490d`. Batch transcripts under `target/file-manager-tests/batch-GSVS1T3c` and `batch-Mc9Jsa7s`; exact primary logs under their run IDs. Use `file-manager/run-local-qualification.sh [repetitions]` for bounded independent local reruns. The command builds offline, preserves transcripts, stops on a failed quick run or audit, and uses the repository filesystem. No physical-drive testing. AR06 has local corrective evidence. G0/G1 remain open, including remaining AR cases, schema/version and other fault/capability coverage, large-file and two-machine qualification.
