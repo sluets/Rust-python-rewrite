@@ -703,11 +703,32 @@ fn clean_stage(ctx: &Context, journal: &Journal) -> Result<()> {
         }
         entries.push((name, observed));
     }
-    for (name, observed) in entries {
-        if stamp(&stage.regular(&name)?)? != observed {
-            return fail("staging entry changed before cleanup");
+    if !entries.is_empty() {
+        ctx.point("after_cleanup_inventory_before_unlink")?;
+    }
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    for index in 0..entries.len() {
+        ctx.check_root()?;
+        ctx.original(&journal.record.source)?;
+        if ctx.dst.sub(STAGE)?.id()? != stage.id()? {
+            return fail("staging identity changed before cleanup");
         }
-        stage.unlink(&name, false)?;
+        let remaining = &entries[index..];
+        let mut names = stage.names()?;
+        names.sort();
+        if names
+            .iter()
+            .map(String::as_str)
+            .ne(remaining.iter().map(|(name, _)| name.as_str()))
+        {
+            return fail("staging inventory changed before cleanup");
+        }
+        for (name, observed) in remaining {
+            if stamp(&stage.regular(name)?)? != *observed {
+                return fail("staging entry changed before cleanup");
+            }
+        }
+        stage.unlink(&remaining[0].0, false)?;
     }
     stage.sync()?;
     if ctx.dst.sub(STAGE)?.id()? != stage.id()? {

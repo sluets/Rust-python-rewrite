@@ -238,3 +238,15 @@ Repository-local synthetic batch started at 22:58 from `54852c9`. Copy receipts 
 | `20261222-225828-356a4ca2` / `20261222-225846-22d956b5` | 61/61 quick and history audit PASS, 67 checker controls, 110 repeat recoveries across 55 journal cases, 244 attempted bytes and 2,261 verified terminal bytes in 17.637 s. Strict Clippy and locked offline build passed. |
 
 Engine SHA-256 `fbc8354b76c792320ca7e4ae467c7455fb153d11336a2a0436a80f808b28815a`. Batch `batch-eCkd6OHF`, repository-local run evidence retained. AR01–08 and AR11 now have local corrective/positive-control evidence. Remaining AR09/10, AR12–16 and other qualification requirements stay open. Receipt observations are point-in-time checks; any future destructive operation needs fresh validation. No physical-drive tests.
+
+### G0/G1 checkpoint 8 · 22 December 2026
+
+Repository-local synthetic batch started at 23:03 from `7ffd8a9`. Cleanup now revalidates the source, stage binding, complete remaining filename inventory and object stamps after an explicit inventory-approved barrier and before each unlink. AR09 inserts a foreign temporary-looking entry at that barrier; AR10 moves the verified staged object aside and installs an identical-byte replacement under the same name. A confirmed rename EIO establishes the cleanup path for both cases. All surviving objects and the original source remain intact through recovery. This qualifies the specified interference boundary. The final inspection-to-unlink race and ownership of unregistered worker residual names remain unresolved and must be qualified before production use.
+
+| Run ID | Observed result |
+|---|---|
+| `20261222-230337-d0bde805` | AR09 PASS, foreign entry and verified staging object retained, 45 independently verified bytes. |
+| `20261222-230338-616164fd` | AR10 PASS, original object aside and substituted stage inode retained, 43 independently verified bytes. |
+| `20261222-230345-f36dc666` / `20261222-230403-3a414dbe` | 63/63 quick and history audit PASS, 67 checker controls, 12 confirmed I/O schedules, 114 repeat recoveries across 57 journal cases. 252 attempted bytes, 2,349 independently verified terminal bytes, 17.091 s. Locked offline build and strict Clippy passed. |
+
+Engine SHA-256 `eb6cc6786918f93c6b2704bd5997fae7042406cbd2e368f42d68a598667be79a`; batch `batch-1DdziIXf`, all run evidence retained repository-locally. The registered AR01–11 cases now have local passing evidence at their specified boundaries. G0/G1 remain open. Resume AR12/13 interrupted cancellation cleanup and immutable original outcome, AR14 final binding change, AR15 request replay and AR16 qualified alternate-mount recovery; complete remaining ownership/adapter/capability and two-machine qualification. No external-drive actions.
