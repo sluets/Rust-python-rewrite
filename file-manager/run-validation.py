@@ -58,7 +58,8 @@ def quick_options(case):
     action = first["action"]
     injection = {"E01": "stage-write", "E02": "stage-sync", "E03": "publish-rename",
                  "E04": "publish-sync", "E05": "journal-write-1-enospc", "E06": "journal-write-6-eio",
-                 "E07": "journal-write-8-enospc", "K07": "worker-wait", "K08": "partial-wait",
+                 "E07": "journal-write-8-enospc", "E08": "journal-sync-6-eio", "E09": "coordinator-stage-sync", "E10": "stage-short-write",
+                 "K07": "worker-wait", "K08": "partial-wait",
                  "K08b": "partial-worker-only"}
     if name in injection:
         return options | {"fault": injection[name]}
@@ -76,6 +77,7 @@ def quick_options(case):
                 "cancel": (point, "cancel"), "external_remove_source": (point, "source-remove"),
                 "external_change_source_in_place": ("worker_success_before_staged_record", "source-change"),
                 "truncate_new_journal_record_then_kill": (point, "journal-tail"),
+                "truncate_committed_record_then_kill": (point, "journal-torn"),
                 "corrupt_earlier_journal_record_then_kill": ("after_staged_record_before_verification", "journal-corrupt"),
                 "fixture_claim_published_without_rename_then_kill": (point, "journal-false-published")}
     if name == "X03":
@@ -195,8 +197,8 @@ def capabilities(run_data, rename_override=None):
     return {"no_replace_occupied": True, "no_replace_absent": True, "directory_sync": True}
 
 
-def read_journal(journal):
-    last = None
+def read_journal_records(journal):
+    records = []
     request_hash = digest_bytes((journal / "request.json").read_bytes())
     for index, path in enumerate(sorted(journal.glob("record-*.json")), 1):
         envelope = json.loads(path.read_text())
@@ -206,8 +208,72 @@ def read_journal(journal):
             raise RuntimeError("invalid journal sequence/checksum")
         if record["request_digest"] != request_hash:
             raise RuntimeError("journal request digest mismatch")
-        last = record
-    return last
+        records.append(record)
+    return records
+
+
+def read_journal(journal):
+    records = read_journal_records(journal)
+    return records[-1] if records else None
+
+
+# Independent copy-v1 history policy. Rechecking a published destination before
+# the durable transition is allowed; a durable receipt cannot move backwards.
+COPY_HISTORY_TRANSITIONS = {
+    None: {"ReserveIntent"},
+    "ReserveIntent": {"StageOwned", "RecoveryCleanupIntent", "RecoveryRequired"},
+    "StageOwned": {"WorkerRegistered", "RecoveryCleanupIntent", "RecoveryRequired"},
+    "WorkerRegistered": {"Staged", "RecoveryCleanupIntent", "RecoveryRequired"},
+    "Staged": {"Verified", "RecoveryCleanupIntent", "RecoveryRequired"},
+    "Verified": {"StagingSynced", "RecoveryCleanupIntent", "RecoveryRequired"},
+    "StagingSynced": {"Published", "RecoveryCleanupIntent", "RecoveryRequired"},
+    "Published": {"Published", "DestinationDurable", "RecoveryRequired"},
+    "DestinationDurable": {"CleanupIntent"},
+    "CleanupIntent": {"Finalized"},
+    "RecoveryCleanupIntent": {"RecoveryCleanupIntent", "Finalized", "RecoveryRequired"},
+    "RecoveryRequired": {"Published"},
+    "Finalized": set(),
+}
+
+
+def check_copy_history(records):
+    """Check state progression and immutable bindings independently of the Rust reader."""
+    previous = None
+    bound = {}
+    introduced = {"stage": {"StageOwned"}, "worker": {"WorkerRegistered"},
+                  "staged_file": {"Verified", "RecoveryRequired"}}
+    for record in records:
+        state = record.get("state")
+        earlier = previous["state"] if previous else None
+        sequence = record["sequence"]
+        if state not in COPY_HISTORY_TRANSITIONS.get(earlier, set()):
+            raise RuntimeError(f"record {sequence}: illegal transition {earlier} -> {state}")
+        if earlier == "RecoveryRequired" and previous.get("reason") != "DestinationSync":
+            raise RuntimeError(f"record {sequence}: unresolved recovery cannot resume publication")
+        journal_label(record)
+        if state == "Finalized":
+            allowed = {"Copied"} if earlier == "CleanupIntent" else {"FailedBeforeCommit", "CancelledBeforeCommit", "Conflict"}
+            if record.get("verdict") not in allowed:
+                raise RuntimeError(f"record {sequence}: terminal verdict does not follow its intent")
+        if state == "StagingSynced" and record.get("reason") != "PublishIntent":
+            raise RuntimeError(f"record {sequence}: missing publish intent")
+        if state == "RecoveryRequired" and not record.get("reason"):
+            raise RuntimeError(f"record {sequence}: missing recovery reason")
+        for field in ("request_digest", "source", "stage", "worker", "staged_file"):
+            value = record.get(field)
+            if field in bound and value != bound[field]:
+                raise RuntimeError(f"record {sequence}: changed or missing {field} binding")
+            if field in ("request_digest", "source") and not value:
+                raise RuntimeError(f"record {sequence}: missing {field} binding")
+            if field in introduced and field not in bound and value is not None and state not in introduced[field]:
+                raise RuntimeError(f"record {sequence}: premature {field} binding")
+            if field in introduced and state in introduced[field] and state != "RecoveryRequired" and value is None:
+                raise RuntimeError(f"record {sequence}: missing {field} binding")
+            if value is not None:
+                bound[field] = value
+        if state in ("StagingSynced", "Published", "DestinationDurable", "CleanupIntent") and "staged_file" not in bound:
+            raise RuntimeError(f"record {sequence}: missing verified staged file")
+        previous = record
 
 
 def boot_id():
@@ -237,6 +303,79 @@ def check_journal_label(journal, record, expected):
     if actual != expected:
         raise RuntimeError(f"journal expected {expected}, got {actual}")
     return actual
+
+
+def qualify_copy_history(root, log):
+    """Build independent journal controls, including a malformed committed tail."""
+    root.mkdir(mode=0o700)
+    request = b'{"fixture":"checker-only"}\n'
+    records = []
+    bindings = {"request_digest": digest_bytes(request), "source": {"id": 101},
+                "stage": None, "worker": None, "staged_file": None}
+    for state in ("ReserveIntent", "StageOwned", "WorkerRegistered", "Staged", "Verified",
+                  "StagingSynced", "Published", "DestinationDurable", "CleanupIntent", "Finalized"):
+        if state == "StageOwned":
+            bindings["stage"] = {"id": 102}
+        elif state == "WorkerRegistered":
+            bindings["worker"] = {"pid": 103, "start": 104, "boot_id": "checker-only"}
+        elif state == "Verified":
+            bindings["staged_file"] = {"id": 105}
+        records.append({**bindings, "sequence": len(records) + 1, "state": state,
+                        "verdict": "Copied" if state == "Finalized" else None,
+                        "reason": "PublishIntent" if state == "StagingSynced" else None})
+
+    controls = [
+        ("complete", records, None, None),
+        ("interrupted", records[:6], None, None),
+        ("pending-fragment", records[:6], "pending", None),
+        ("publication-recheck", records[:7] + [records[6]] + records[7:], None, None),
+        ("precommit-cleanup", records[:2] + [{**records[1], "state": "RecoveryCleanupIntent"},
+                                              {**records[1], "state": "Finalized", "verdict": "FailedBeforeCommit"}], None, None),
+        ("illegal-terminal", records[:6] + [records[-1]], None, "illegal transition"),
+        ("duplicate-durable", records[:8] + [records[7]] + records[8:], None, "illegal transition"),
+        ("after-finalized", records + [records[-1]], None, "illegal transition"),
+        ("changed-source", records[:1] + [{**records[1], "source": {"id": 999}}], None, "source binding"),
+        ("missing-stage", records[:1] + [{**records[1], "stage": None}], None, "missing stage binding"),
+        ("wrong-terminal-verdict", records[:-1] + [{**records[-1], "verdict": "FailedBeforeCommit"}], None, "terminal verdict"),
+        ("wrong-publish-reason", records[:5] + [{**records[5], "reason": None}], None, "missing publish intent"),
+        ("checksum-mismatch", records[:2], "checksum", "sequence/checksum"),
+        ("missing-record", records[:3], "missing", "sequence/checksum"),
+        ("committed-torn-tail", records[:3], "torn", "JSON"),
+        ("wrong-request", records[:1], "request", "request digest"),
+    ]
+    for name, history, corruption, expected_error in controls:
+        case = root / name
+        case.mkdir(mode=0o700)
+        (case / "request.json").write_bytes(request)
+        for index, record in enumerate(history, 1):
+            record = {**record, "sequence": index}
+            # durable_json sorts keys, so hash that exact stored field order.
+            encoded = json.dumps(record, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+            checksum = digest_bytes(encoded)
+            if corruption == "checksum" and index == len(history):
+                checksum = "0" * 64
+            durable_json(case / f"record-{index:08d}.json", {"record": record, "sha256": checksum})
+        if corruption == "pending":
+            (case / "pending-checker-tail").write_bytes(b'{"record":')
+        elif corruption == "torn":
+            (case / f"record-{len(history):08d}.json").write_bytes(b'{"record":')
+        elif corruption == "missing":
+            (case / "record-00000002.json").unlink()
+        elif corruption == "request":
+            (case / "request.json").write_bytes(b'{"fixture":"changed"}\n')
+        rejection = None
+        try:
+            check_copy_history(read_journal_records(case))
+        except json.JSONDecodeError as error:
+            rejection = f"JSON: {error}"
+        except (RuntimeError, OSError, ValueError, KeyError, TypeError) as error:
+            rejection = str(error)
+        passed = rejection is None if expected_error is None else rejection is not None and expected_error in rejection
+        emit(log, "journal_history_checker_control", case=name, expected_error=expected_error,
+             observed_error=rejection, pass_=passed)
+        if not passed:
+            raise RuntimeError(f"journal history checker misclassified {name}: {rejection}")
+    return len(controls)
 
 
 def proc_info(pid):
@@ -315,6 +454,47 @@ def coordinator_parent_guard(parent):
     # The harness is single-threaded. On parent death stop the coordinator.
     if LIBC.prctl(1, signal.SIGKILL, 0, 0, 0) != 0 or os.getppid() != parent:
         os._exit(126)
+
+
+def interrupt_owned_worker_group(coordinator, worker, log):
+    """Freeze our coordinator, then independently interrupt its verified worker group."""
+    coordinator.send_signal(signal.SIGSTOP)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        current = proc_info(coordinator.pid)
+        if current and current["state"] == "T":
+            break
+        time.sleep(0.01)
+    else:
+        raise FaultEvidenceError("coordinator did not stop before group interruption")
+    group_id = worker["pid"]
+    snapshot = {item["pid"]: item for item in process_snapshot()}
+    leader = snapshot.get(group_id)
+    if (not leader or worker.get("boot_id") != boot_id() or leader["group"] != group_id or
+            leader["start"] != worker["start"] or leader["ppid"] != coordinator.pid or group_id == os.getpgrp()):
+        raise FaultEvidenceError("cannot establish ownership of interrupted worker group")
+    members = [item for item in snapshot.values() if item["group"] == group_id]
+    for member in members:
+        ancestor = member
+        while ancestor and ancestor["pid"] != coordinator.pid:
+            ancestor = snapshot.get(ancestor["ppid"])
+        if not ancestor or proc_info(member["pid"]) != member:
+            raise FaultEvidenceError("worker group membership changed before interruption")
+    os.killpg(group_id, signal.SIGKILL)
+    emit(log, "worker_group_signal", coordinator=coordinator.pid, group=group_id, members=members,
+         signal=signal.SIGKILL, coordinator_stopped=True)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        surviving = [current for member in members if (current := proc_info(member["pid"])) and
+                     current["start"] == member["start"] and current["state"] != "Z"]
+        if not surviving:
+            emit(log, "worker_group_signal_confirmed", group=group_id, signal=signal.SIGKILL,
+                 coordinator_stopped=True, confirmed_members=len(members), fault_confirmed=True)
+            break
+        time.sleep(0.01)
+    else:
+        raise FaultEvidenceError(f"worker members survived group interruption: {surviving}")
+    coordinator.kill()
 
 
 def supervisor_death(engine, journal, log, unverifiable=False):
@@ -434,14 +614,15 @@ class FaultEvidenceError(RuntimeError):
 
 
 def journal_fault_evidence(lines, invocation, pid, journal, requested):
-    """Compare one observed journal write fault with the declarative schedule."""
+    """Compare one observed journal I/O fault with the declarative schedule."""
     sequences = {"reserve_intent_write": 1, "publish_intent_write": 6,
-                 "durable_commit_record_write": 8}
+                 "durable_commit_record_write": 8, "publish_intent_sync": 6}
     sequence = sequences[requested["at"]]
-    expected = [invocation, "write", str(pid), str(sequence),
+    operation = "fsync" if requested["at"] == "publish_intent_sync" else "write"
+    expected = [invocation, operation, str(pid), str(sequence),
                 str(getattr(errno, requested["errno"])), str(journal / f"pending-{pid}-{sequence}")]
     observed = [line.split(" ", 6)[1:] for line in lines if line.startswith("FM_JOURNAL_FAULT ")]
-    unexpected = [line for line in lines if line.startswith(("FM_INJECTED ", "FM_IO_FAULT ", "FM_WORKER_WAIT ", "FM_PARTIAL_WAIT "))]
+    unexpected = [line for line in lines if line.startswith(("FM_INJECTED ", "FM_IO_FAULT ", "FM_SHORT_WRITE ", "FM_WORKER_WAIT ", "FM_PARTIAL_WAIT "))]
     return {"requested": expected, "observed": observed, "unexpected": unexpected,
             "fault_confirmed": observed == [expected] and not unexpected}
 
@@ -450,14 +631,29 @@ def io_fault_evidence(lines, invocation, pid, worker_group, fixture, requested):
     """Check persistent worker I/O faults or a single coordinator fault."""
     stage = fixture / "dst/.fm-staging-copy-v1"
     destination = fixture / "dst"
+    if requested["action"] == "inject_short_write":
+        observed = [line.split(" ", 6)[1:] for line in lines if line.startswith("FM_SHORT_WRITE ")]
+        unexpected = [line for line in lines if line.startswith(("FM_INJECTED ", "FM_IO_FAULT ", "FM_JOURNAL_FAULT ", "FM_WORKER_WAIT ", "FM_PARTIAL_WAIT "))]
+        confirmed = False
+        if len(observed) == 1 and len(observed[0]) == 6:
+            token, actor, group, attempted, returned, target = observed[0]
+            path = Path(target)
+            confirmed = (token == invocation and actor.isdecimal() and int(actor) > 0 and actor != str(pid)
+                         and worker_group is not None and group == str(worker_group)
+                         and attempted.isdecimal() and int(attempted) > requested["returned"]
+                         and returned == str(requested["returned"]) and path.parent == stage
+                         and (path.name == "f" or path.name.startswith(".f.")) and not unexpected)
+        return {"requested": requested, "operation": "write", "role": "worker", "expected_group": worker_group,
+                "observed": observed, "unexpected": unexpected, "fault_confirmed": confirmed}
     operations = {"stage_write": ("write", "worker"), "staging_file_sync": ("fsync", "worker"),
+                  "coordinator_staged_file_sync": ("fsync", "coordinator"),
                   "before_rename": ("renameat2", "coordinator"),
                   "destination_parent_sync_after_rename": ("fsync", "coordinator")}
     operation, role = operations[requested["at"]]
     error = str(getattr(errno, requested["errno"]))
     expected_group = worker_group if role == "worker" else pid
     observed = [line.split(" ", 7)[1:] for line in lines if line.startswith("FM_IO_FAULT ")]
-    unexpected = [line for line in lines if line.startswith(("FM_INJECTED ", "FM_JOURNAL_FAULT ", "FM_WORKER_WAIT ", "FM_PARTIAL_WAIT "))]
+    unexpected = [line for line in lines if line.startswith(("FM_INJECTED ", "FM_JOURNAL_FAULT ", "FM_SHORT_WRITE ", "FM_WORKER_WAIT ", "FM_PARTIAL_WAIT "))]
     confirmed = bool(observed) and expected_group is not None and not unexpected
     occurrences = {}
     for item in observed:
@@ -471,7 +667,12 @@ def io_fault_evidence(lines, invocation, pid, worker_group, fixture, requested):
             target_matches = target_path.parent == stage and (target_path.name == "f" or target_path.name.startswith(".f."))
             actor_matches = actor.isdecimal() and int(actor) > 0 and actor != str(pid)
         else:
-            target_matches = target == (f"{stage / 'f'} -> {destination / 'f'}" if operation == "renameat2" else str(destination))
+            if operation == "renameat2":
+                target_matches = target == f"{stage / 'f'} -> {destination / 'f'}"
+            elif requested["at"] == "coordinator_staged_file_sync":
+                target_matches = target == str(stage / "f")
+            else:
+                target_matches = target == str(destination)
             actor_matches = actor == str(pid)
         confirmed &= (token == invocation and actual_operation == operation and actor_matches and
                       group == str(expected_group) and occurrence == str(occurrences[actor]) and
@@ -523,7 +724,7 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
                     path = fixture / relative
                     if path.exists() and not path.is_symlink():
                         observed_identities[alias] = list(identity(path))
-                if barrier_action in ("kill", "journal-tail", "journal-corrupt", "journal-false-published"):
+                if barrier_action in ("kill", "journal-tail", "journal-corrupt", "journal-torn", "journal-false-published"):
                     if barrier_action == "journal-tail":
                         with (journal / "pending-injected-truncated-tail").open("xb") as incomplete:
                             incomplete.write(b'{"record":')
@@ -536,6 +737,23 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
                             corrupt.write(b"!")
                             corrupt.flush()
                             os.fsync(corrupt.fileno())
+                    elif barrier_action == "journal-torn":
+                        last = read_journal(journal)
+                        path = journal / f"record-{last['sequence']:08d}.json"
+                        original = path.read_bytes()
+                        if len(original) < 2 or last["state"] != "Staged":
+                            raise FaultEvidenceError("unexpected committed record at truncation barrier")
+                        with path.open("r+b") as torn:
+                            torn.truncate(len(original) // 2)
+                            torn.flush()
+                            os.fsync(torn.fileno())
+                        retained = path.read_bytes()
+                        if retained != original[:len(original) // 2]:
+                            raise FaultEvidenceError("committed record did not retain the scheduled prefix")
+                        emit(log, "committed_tail_fault", path=str(path), sequence=last["sequence"],
+                             original_size=len(original), retained_size=len(retained),
+                             original_sha256=digest_bytes(original), retained_sha256=digest_bytes(retained),
+                             fault_confirmed=True)
                     elif barrier_action == "journal-false-published":
                         record = read_journal(journal)
                         record.update(sequence=record["sequence"] + 1, state="Published")
@@ -600,7 +818,10 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
                 deadline = time.monotonic() + 30
                 observed = None
                 while time.monotonic() < deadline and process.poll() is None:
-                    observed = next((line for line in (journal / "stderr.log").read_text().splitlines() if line.startswith(marker)), None)
+                    with (journal / "stderr.log").open("rb") as marker_file:
+                        marker_file.seek(stderr_offset)
+                        observed = next((line for line in marker_file.read().decode(errors="replace").splitlines()
+                                         if line.startswith(marker)), None)
                     if observed:
                         break
                     time.sleep(0.01)
@@ -621,6 +842,8 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
                 fired = True
                 if fault == "partial-worker-only":
                     os.kill(pid, signal.SIGKILL)
+                elif fault == "partial-wait":
+                    interrupt_owned_worker_group(process, record["worker"], log)
                 else:
                     process.kill()
             rest, _ = process.communicate(timeout=timeout)
@@ -658,11 +881,11 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
             raise FaultEvidenceError(f"I/O fault did not match requested operation, role, errno, occurrence and target: {evidence}")
     elif fault and fault not in ("worker-wait", "partial-wait", "partial-worker-only"):
         raise FaultEvidenceError(f"no declarative I/O evidence expectation for {fault}")
-    elif not fault and any(line.startswith(("FM_IO_FAULT ", "FM_JOURNAL_FAULT ", "FM_INJECTED ", "FM_PARTIAL_WAIT ", "FM_WORKER_WAIT ")) for line in evidence_lines):
+    elif not fault and any(line.startswith(("FM_IO_FAULT ", "FM_JOURNAL_FAULT ", "FM_SHORT_WRITE ", "FM_INJECTED ", "FM_PARTIAL_WAIT ", "FM_WORKER_WAIT ")) for line in evidence_lines):
         raise FaultEvidenceError("unexpected injection in invocation without a scheduled I/O fault")
     emit(log, "coordinator_exit", operation=operation, exit_code=process.returncode, events=events,
          fault_fired=fired, worker_count=worker_count)
-    if (barrier and barrier_action in ("kill", "journal-tail", "journal-corrupt", "journal-false-published")) or fault in ("worker-wait", "partial-wait"):
+    if (barrier and barrier_action in ("kill", "journal-tail", "journal-corrupt", "journal-torn", "journal-false-published")) or fault in ("worker-wait", "partial-wait"):
         if not fired or process.returncode != -signal.SIGKILL or results:
             raise RuntimeError("kill fault did not produce the required interrupted outcome")
         return {"verdict": "Interrupted", "worker_count": worker_count, "partial": partial,
@@ -751,6 +974,37 @@ def verify_checkpoint(case, journal, spec, state_name, pre, payload, result, log
         raise RuntimeError(f"{spec['id']}: checkpoint differs: {errors}")
 
 
+def repeat_recovery(case, journal, first_result, log):
+    """After an independently verified result, replay twice without new mutations."""
+    def journal_inventory():
+        return {path.name: {"identity": list(identity(path)), "sha256": digest_bytes(path.read_bytes())}
+                for path in journal.iterdir() if path.name.startswith(("record-", "pending-")) or
+                path.name in ("request.json", "oracle.json")}
+
+    baseline = observe(case)
+    journal_before = journal_inventory()
+    mismatches = []
+    for attempt in (1, 2):
+        replay = invoke(ENGINE, journal, log, operation="recover")
+        current = observe(case)
+        journal_after = journal_inventory()
+        errors = []
+        if current != baseline:
+            errors.append("filesystem inventory changed during result replay")
+        if journal_after != journal_before:
+            errors.append("journal inventory changed during result replay")
+        for field in ("verdict", "journal_state", "exit_code", "worker_count"):
+            if replay.get(field) != first_result.get(field):
+                errors.append(f"replay changed {field}")
+        emit(log, "repeat_recovery", case=case.name, attempt=attempt, result=replay,
+             inventory_digest=manifest_digest(current), journal_digest=manifest_digest(journal_after),
+             pass_=not errors, mismatches=errors)
+        if errors:
+            mismatches.extend(errors)
+            break
+    return mismatches
+
+
 def run_case(run_data, journals, name, payload, rsync, external, log, barrier=None, expected="Copied", occupied=None, mode=0o644, barrier_action="kill", fault=None, recovery_barrier=None, hardlinked=False, no_replace_supported=True, recipe=None):
     case = run_data / f"case-{name}"
     journal = journals / name
@@ -792,7 +1046,7 @@ def run_case(run_data, journals, name, payload, rsync, external, log, barrier=No
         result = supervisor_death(ENGINE, journal, log, barrier_action == "supervisor-unverifiable")
     else:
         journal_fault = next((event for event in spec["faults"] if event["action"] == "inject_journal_errno"), None)
-        io_fault = next((event for event in spec["faults"] if event["action"] == "inject_errno"), None)
+        io_fault = next((event for event in spec["faults"] if event["action"] in ("inject_errno", "inject_short_write")), None)
         try:
             result = invoke(ENGINE, journal, log, barrier=barrier, barrier_action=barrier_action, fault=fault,
                             journal_fault=journal_fault, io_fault=io_fault)
@@ -811,7 +1065,7 @@ def run_case(run_data, journals, name, payload, rsync, external, log, barrier=No
                 raise RuntimeError(f"{name}: {'; '.join(violations)}; invalid fault evidence: {error}") from error
             raise
     observed = dict(result.get("observed_identities", {}))
-    if barrier_action in ("journal-corrupt", "journal-false-published"):
+    if barrier_action in ("journal-corrupt", "journal-torn", "journal-false-published"):
         result = invoke(ENGINE, journal, log, operation="recover")
     elif (barrier and barrier_action in ("kill", "journal-tail")) or fault in ("worker-wait", "partial-wait") or barrier_action == "supervisor-death":
         verify_checkpoint(case, journal, spec, spec["interrupted"], pre, payload, result, log, observed)
@@ -857,6 +1111,8 @@ def run_case(run_data, journals, name, payload, rsync, external, log, barrier=No
         mismatches.append("copied result missing journaled staged-file identity")
     if expected != "Copied" and result.get("exit_code") == 0:
         mismatches.append("unsuccessful result had zero exit")
+    if not mismatches and name in SPEC_CASES and terminal["journal"] != "none":
+        mismatches.extend(repeat_recovery(case, journal, result, log))
     passed = not mismatches
     checked_bytes = sum(entry.get("size", 0) for entry in post.values()) if passed else 0
     result["verified_bytes"] = checked_bytes
@@ -945,11 +1201,25 @@ def run_qualification(root, log):
         emit(log, "io_fault_checker_control", case=f"rename-{name}", **evidence)
         if evidence["fault_confirmed"] != (name == "correct"):
             raise RuntimeError(f"rename fault checker incorrectly classified {name}")
+    short_request = {"at": "stage_write", "action": "inject_short_write", "returned": 2}
+    short_marker = f"FM_SHORT_WRITE {invocation} 235 {worker_group} 4 2 {stage_target}"
+    short_controls = {"correct": [short_marker], "full-write": [short_marker.replace(" 4 2 ", " 4 4 ")],
+                      "zero-write": [short_marker.replace(" 4 2 ", " 4 0 ")],
+                      "missing": [], "duplicate": [short_marker, short_marker],
+                      "wrong-role": [short_marker.replace(" 235 ", f" {pid} ")],
+                      "stale-invocation": [short_marker.replace(invocation, "stale")]}
+    for name, lines in short_controls.items():
+        evidence = io_fault_evidence(lines, invocation, pid, worker_group, root, short_request)
+        emit(log, "io_fault_checker_control", case=f"short-write-{name}", **evidence)
+        if evidence["fault_confirmed"] != (name == "correct"):
+            raise RuntimeError(f"short-write fault checker incorrectly classified {name}")
+    history_controls = qualify_copy_history(root / "journal-history", log)
     print(f"Verifier qualification PASS ({len(results)} cases)", flush=True)
     print("Capability-probe sabotage PASS", flush=True)
     print(f"Journal fault evidence controls PASS ({len(controls)} cases)", flush=True)
-    print(f"I/O fault evidence controls PASS ({len(worker_controls) + len(coordinator_controls)} cases)", flush=True)
-    return len(results) + 2 + 1 + len(controls) + len(worker_controls) + len(coordinator_controls)
+    print(f"I/O fault evidence controls PASS ({len(worker_controls) + len(coordinator_controls) + len(short_controls)} cases)", flush=True)
+    print(f"Journal history controls PASS ({history_controls} cases)", flush=True)
+    return len(results) + 2 + 1 + len(controls) + len(worker_controls) + len(coordinator_controls) + len(short_controls) + history_controls
 
 
 def safe_remove_case(case, run_root, root_identity, case_identity):
@@ -1052,9 +1322,68 @@ def readback_completed_run(run):
     return 0
 
 
+def audit_history_run(source_run):
+    """Audit retained quick-test journals without invoking the backend."""
+    source_run = source_run.resolve(strict=True)
+    if source_run.parent != LOG_ROOT or not source_run.name.startswith("run-"):
+        raise RuntimeError("history audit requires a repository-local run")
+    run_id = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8]
+    output = LOG_ROOT / f"run-{run_id}"
+    output.mkdir(mode=0o700)
+    print(f"Run logs: {output}", flush=True)
+    results = []
+    with (output / "events.jsonl").open("x", encoding="utf-8") as log:
+        emit(log, "history_audit_start", source_run=str(source_run),
+             runner_sha256=digest_bytes(Path(__file__).read_bytes()),
+             fixture_sha256=digest_bytes((REPO / "file-manager/fixtures/copy-v1.json").read_bytes()))
+        for name, case in SPEC_CASES.items():
+            journal = source_run / "journals" / name
+            # These fixtures intentionally retain structurally invalid history.
+            expected_invalid = name in ("J02", "J04", "W03")
+            reason = None
+            framing_error = False
+            try:
+                if not (journal / "verdict.json").is_file() or not json.loads((journal / "verdict.json").read_text()).get("pass"):
+                    raise RuntimeError("missing original case verdict")
+            except (RuntimeError, OSError, ValueError, KeyError, TypeError) as error:
+                reason = f"original verdict unavailable: {error}"
+            try:
+                if reason is not None:
+                    raise RuntimeError(reason)
+                try:
+                    records = read_journal_records(journal)
+                except json.JSONDecodeError:
+                    framing_error = True
+                    raise
+                check_copy_history(records)
+                check_journal_label(journal, records[-1] if records else None,
+                                    SPEC["states"][case["terminal"]]["journal"])
+            except (RuntimeError, OSError, ValueError, KeyError, TypeError) as error:
+                reason = str(error)
+            if expected_invalid:
+                if name in ("J02", "J04"):
+                    passed = framing_error
+                else:
+                    passed = reason is not None and ("WorkerRegistered -> WorkerRegistered" in reason or "worker binding" in reason)
+            else:
+                passed = reason is None
+            result = {"case": name, "expected_invalid": expected_invalid, "pass": passed, "reason": reason}
+            results.append(result)
+            emit(log, "history_audit_case", **result)
+            print(f"{name}: {'PASS' if passed else 'FAIL'}" + (f" ({reason})" if reason else ""), flush=True)
+        passed = sum(result["pass"] for result in results)
+        summary = {"run_id": run_id, "source_run": str(source_run), "attempted": len(results),
+                   "completed": passed, "outcome": "PASS" if passed == len(SPEC_CASES) else "FAIL",
+                   "failed_cases": [result for result in results if not result["pass"]]}
+        durable_json(output / "summary.json", summary)
+        emit(log, "history_audit_end", **summary)
+        print(json.dumps(summary, indent=2), flush=True)
+    return 0 if summary["outcome"] == "PASS" else 1
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("qualify", "quick", "soak", "readback", "replay"))
+    parser.add_argument("mode", choices=("qualify", "quick", "soak", "readback", "replay", "audit-history"))
     parser.add_argument("--run", type=Path, help="existing soak run for read-only verification after remount")
     parser.add_argument("--case", help="run exactly one named JSON oracle case in quick mode")
     parser.add_argument("--drive", type=Path)
@@ -1077,6 +1406,10 @@ def main():
         if args.run is None:
             parser.error("readback requires --run")
         return readback_completed_run(args.run)
+    if args.mode == "audit-history":
+        if args.run is None or args.drive:
+            parser.error("audit-history requires --run and uses repository-local evidence")
+        return audit_history_run(args.run)
     if args.mode == "replay" and (not args.run or not args.case):
         parser.error("replay requires --run and --case")
     if min(args.seconds, args.operations, args.max_bytes, args.max_live_bytes, args.max_stage_bytes, args.max_file_bytes) <= 0 or args.interval < 0:

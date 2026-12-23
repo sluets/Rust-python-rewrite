@@ -55,14 +55,19 @@ static void report(const char *operation, int error, int fd, const char *name, i
 }
 
 /* Journal faults target the coordinator's exact pending record. */
-static bool journal_write_fault(int fd) {
+static bool journal_fault(int fd, const char *operation) {
     const char *mode = getenv("FM_INJECT_MODE");
     const char *journal = getenv("FM_INJECT_JOURNAL");
     const char *invocation = getenv("FM_INJECT_INVOCATION");
     unsigned sequence;
     int error;
     if (!mode || !journal || !invocation || !strstr(journal, "/target/file-manager-tests/run-")) return false;
-    if (!strcmp(mode, "journal-write-1-enospc")) {
+    if (!strcmp(mode, "journal-sync-6-eio") && !strcmp(operation, "fsync")) {
+        sequence = 6;
+        error = EIO;
+    } else if (strcmp(operation, "write")) {
+        return false;
+    } else if (!strcmp(mode, "journal-write-1-enospc")) {
         sequence = 1;
         error = ENOSPC;
     } else if (!strcmp(mode, "journal-write-6-eio")) {
@@ -79,14 +84,29 @@ static bool journal_write_fault(int fd) {
     int length = snprintf(expected, sizeof(expected), "%s/pending-%ld-%u", journal, (long)getpid(), sequence);
     if (length < 0 || (size_t)length >= sizeof(expected) || !fd_path(fd, path, sizeof(path)) ||
         strcmp(path, expected) || fstat(fd, &metadata) < 0 || !S_ISREG(metadata.st_mode)) return false;
-    fprintf(stderr, "FM_JOURNAL_FAULT %s write %ld %u %d %s\n", invocation, (long)getpid(), sequence, error, path);
+    fprintf(stderr, "FM_JOURNAL_FAULT %s %s %ld %u %d %s\n", invocation, operation, (long)getpid(), sequence, error, path);
     errno = error;
     return true;
 }
 
 ssize_t write(int fd, const void *data, size_t size) {
     ssize_t (*real_write)(int, const void *, size_t) = dlsym(RTLD_NEXT, "write");
-    if (journal_write_fault(fd)) return -1;
+    static bool shortened;
+    if (journal_fault(fd, "write")) return -1;
+    if (!shortened && mode_is("stage-short-write") && size > 2 &&
+        matches(fd, "FM_INJECT_FIXTURE", "dst/.fm-staging-copy-v1/", true)) {
+        char path[4096];
+        const char *invocation = getenv("FM_INJECT_INVOCATION");
+        if (invocation && fd_path(fd, path, sizeof(path))) {
+            shortened = true;
+            ssize_t wrote = real_write(fd, data, 2);
+            int saved_errno = errno;
+            fprintf(stderr, "FM_SHORT_WRITE %s %ld %ld %zu %zd %s\n",
+                    invocation, (long)getpid(), (long)getpgrp(), size, wrote, path);
+            errno = saved_errno;
+            return wrote;
+        }
+    }
     if (mode_is("stage-write") && matches(fd, "FM_INJECT_FIXTURE", "dst/.fm-staging-copy-v1/", true)) {
         report("write", ENOSPC, fd, NULL, -1, NULL);
         return -1;
@@ -108,6 +128,12 @@ ssize_t write(int fd, const void *data, size_t size) {
 
 int fsync(int fd) {
     int (*real_fsync)(int) = dlsym(RTLD_NEXT, "fsync");
+    if (journal_fault(fd, "fsync")) return -1;
+    if (mode_is("coordinator-stage-sync") && getpid() == getpgrp() &&
+        matches(fd, "FM_INJECT_FIXTURE", "dst/.fm-staging-copy-v1/f", true)) {
+        report("fsync", EIO, fd, NULL, -1, NULL);
+        return -1;
+    }
     if (mode_is("stage-sync") && matches(fd, "FM_INJECT_FIXTURE", "dst/.fm-staging-copy-v1/", true)) {
         report("fsync", EIO, fd, NULL, -1, NULL);
         return -1;
