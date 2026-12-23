@@ -1,5 +1,13 @@
 # Changelog
 
+## File manager G0 checkpoint 4 · 22 December 2026
+
+Added journal pending-record sync EIO, coordinator staged-file sync EIO and actual short worker write qualification (E08–10). Local 52/52 preliminary regression and history audit cases passed, 67 checker controls, ten confirmed I/O schedules and 92 repeat recoveries. G0 remains open. Evidence in `file-manager/TEST-LEDGER.md`.
+
+## File manager G0 checkpoint 3 · 22 December 2026
+
+Added independent journal-history controls and audit, detected and corrected repeated durable transitions on recovery (K16–18), confirmed direct owned-group interruption for K08, and registered separate committed-record truncation J04. The 49-case preliminary suite and history audit passed with 60 checker controls and 86 repeat recoveries. G0 remains open; runtime semantic history enforcement and outstanding AR/adapter cases remain required. Evidence in `file-manager/TEST-LEDGER.md`.
+
 ## File manager G0 checkpoint 2 · 22 December 2026
 
 Extended exact evidence matching to E01–04 worker and coordinator I/O faults, and reject unexpected injection markers during clean invocations. Local 48/48 preliminary quick cases and 44 checker controls passed, with confirmed actual faults for E01–07. Live wrong-operation/errno negative control returned INVALID. G0 remains open. Run evidence in `file-manager/TEST-LEDGER.md`.

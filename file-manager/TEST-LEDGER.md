@@ -160,3 +160,38 @@ Extended actual error evidence to E01–04. Worker markers include the invocatio
 | `20261222-174553-76b4de60` | 48/48 preliminary quick cases PASS, 44 checker controls PASS, all seven E01–07 observed fault schedules confirmed, 192 attempted bytes and 1,760 independently verified bytes in 10.094 s. |
 
 Run evidence in the same repository-local run directories. Source base `38b9718` plus checkpoint changes, engine unchanged at `7ca202bcfd53b2b9ef7d8a37a4fa366f22ca09156c5f39f33012114c2fc571c2`, rebuilt test shim SHA-256 `1c9199106e69b5c2f98e6cf0d12a9dde6b5e07fa43340327094da3b17fe41d57` with strict C warning flags. G0 remains open. Further error variants, full journal history semantics, process/action evidence, independent whole-group termination, and repeat recovery are required. No physical drive tests.
+
+### G0 checkpoint 3 start · 22 December 2026
+
+Repository-local ext4, source base `b23a237`. Begin independent copy-journal history qualification and audit of retained checkpoint-2 evidence. No external-drive actions.
+
+- Added independent state-transition and binding checks, checksum/framing controls and a read-only history audit of completed quick runs. The first checker run exposed a checksum field-order mistake in its synthetic fixtures; corrected it before using the qualified checker. The retained baseline audit detected repeated durable/publish transitions after `DestinationDurable` or `CleanupIntent` in K16–18. Corrected the coordinator to resume the remaining durable cleanup steps without regressing the journal state or recording another durable transition.
+- K08 now freezes the test coordinator and independently signals its validated worker group, confirms original members stopped before killing the coordinator, and verifies exact partial data and final recovery. Added J04, a separate committed-record truncation fixture, and two repeat recoveries for each quick case with a retained journal. The latter independently compare exact data inventories, record/pending/request/oracle file identities and checksums, verdict, exit and worker state.
+
+| Run ID | Observed result |
+|---|---|
+| `20261222-175518-011d2e27` | FAIL, initial synthetic checker fixture encoded checksum with incorrect field order. Retained and corrected. |
+| `20261222-175519-40e571ed` | Baseline history audit `20261222-174553-76b4de60`: FAIL, 45/48. K16 DestinationDurable→Published, K17 CleanupIntent→Published, K18 CleanupIntent→DestinationDurable. |
+| `20261222-175526-7e57355c` | Corrected checker PASS, 60 controls including 16 journal-history controls. |
+| `20261222-175559-fad56f4a` / `20261222-175622-30661966` | Corrected engine 48/48 quick cases and separate 48/48 history audit PASS. |
+| `20261222-175705-b7841808` | K08 direct owned-group termination PASS. |
+| `20261222-175739-25b06661` / `20261222-175758-327fce38` | 48 prior cases and history audit PASS, 84 repeat recoveries across 42 journal cases PASS, group termination confirmed four members. |
+| `20261222-175829-407c1569` | New J04 PASS, committed record truncated and recovery refused, 39 independently verified bytes. |
+| `20261222-175842-e77e3925` / `20261222-175901-7bba4fb7` | Expanded 49/49 quick cases and 49/49 history audit PASS; 60 checker controls, 86 repeat recoveries across 43 journal cases PASS. 196 attempted bytes, 1,799 independently verified terminal bytes in 13.337 s. K08 confirmed four members stopped before coordinator kill; J04 committed record 4 cut from 543 to 271 bytes, exact prefix and digests recorded. |
+
+Run logs retained under `target/file-manager-tests/run-<ID>/`. Offline locked build and strict Clippy passed. Engine SHA-256 `d07d9aa15daed472e49d107bf82511ba8cfe6cada41259e98bc6f75`, source base `b23a237` plus checkpoint changes. The extra case expands the registered subset to 49; historical 48-case results retain their original counts. J02/J04 and W03 deliberately contain invalid framing or identity history and passed the audit by detection; J03 has structurally plausible history but conflicting namespace evidence handled by the independent inventory. Six cases with no committed journal do not have a replayed receipt. No drive actions.
+
+**Decision:** G0 remains open. Structural history validation is now qualified for the current audited controls, and receipt replay for this subset was locally exercised. The Rust journal reader still needs full transition enforcement (AR06), plus missing adapters, genuine short I/O, distinct sync/cleanup failures and the outstanding AR and mount/capability cases. Further cases and both machine profiles remain required.
+
+### G0 checkpoint 4 · 22 December 2026
+
+Resumed at 22:39 local with repository-local synthetic fixtures and the checkpoint 3 engine. Added E08 pending publish-intent record fsync EIO, E09 coordinator verified staged-file fsync EIO, and E10 successful short worker write. Both sync faults independently confirm the actual syscall, role, target and errno before recovery; E10 confirms the real write returned two of four requested bytes and verifies complete published content. Added seven short-write checker controls including missing, full, zero, duplicate, wrong-role and stale markers.
+
+| Run ID | Observed result |
+|---|---|
+| `20261222-223958-2c21e1cb` | E08 PASS, journal fsync EIO at sequence 6, no publication, 35 verified bytes. |
+| `20261222-224000-bee685b3` | E09 PASS, coordinator staged-file fsync EIO, no publication, 35 verified bytes. |
+| `20261222-224050-0af21735` | E10 PASS, actual partial write, complete output, 39 verified bytes. |
+| `20261222-224056-732e086b` / `20261222-224116-61c8f71b` | 52/52 quick and 52/52 history audit PASS, 67 checker controls, 10 confirmed I/O schedules, 92 repeat recoveries across 46 journal cases. 208 attempted bytes and 1,908 independently verified terminal bytes, 14.099 s. |
+
+All logs retained in repository-local run directories. Engine unchanged from checkpoint 3. Rebuilt shim SHA-256 `e282244d77be4d62d98c2be21054820f891de93b7e0c064c6eacc66c3eac156f`. No drive actions. G0 remains open; the small successful short-write case establishes the adapter. Large bounded-memory short-I/O, remaining journal and cleanup fault variants, runtime journal semantic validation, capability and AR cases remain required.

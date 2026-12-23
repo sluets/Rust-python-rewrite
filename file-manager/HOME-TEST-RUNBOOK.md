@@ -143,3 +143,11 @@ The default bulk workload schedules 12 synthetic trees, three seeds across four 
 The original copy-v1 run completed with PASS (22,747/22,747) and the normal clean remount and complete 52,295,446,831-byte independent read-back also passed. The five drive tree quick cases passed. Bulk run `run-tree-20261222-061213-52ec6f73` is active, with health snapshots and exact evidence linked in the [test ledger](TEST-LEDGER.md#persisted-read-back-and-round-3-launch--22-december-2026).
 
 The 483,000-file tree workload completed all 12 trees and same-mount retained read-through successfully. The [round 3 completion report](TEST-LEDGER.md#round-3-completion-and-master-plan-reconciliation--22-december-2026) records counters, limitations and evidence paths. Before any new capability workload, follow the work checkout’s master gate order and review the outstanding AR cases. A separate authorized clean-remount read-back of the retained tree corpus is still pending.
+
+## G0 corrective checkpoints · 22 December 2026
+
+The current repository-local candidate passed the 48-case preliminary subset and 44 checker controls; E01–07 actual fault evidence was confirmed and three deliberately invalid schedules rejected. Full details and run IDs are in the [test ledger](TEST-LEDGER.md#g0-checkpoint-2--individual-io-fault-evidence). Further G0 and G1 correction and qualification precede the next endurance round under the [master plan](MASTER-VALIDATION.md#gate-sequence-and-scope). The previous Samsung endurance results remain recorded against their original build.
+
+Checkpoint 3 expands the quick registry to 49, including J04. Run `python3 -B file-manager/run-validation.py quick`, then `python3 -B file-manager/run-validation.py audit-history --run target/file-manager-tests/run-<ID>` for the completed full quick run. The audit reads retained journal evidence only and writes its own repository-local report. The corrected local candidate passed both commands, 60 checker controls and 86 repeat recoveries. G0/G1 remain open.
+
+Checkpoint 4 expands the current local subset to 52 cases with distinct journal and coordinator sync failures and a real short worker write. All 52 quick cases and the separate history audit passed, along with 67 checker controls and 92 repeat recoveries. Further G0/G1 work is required before the next endurance phase.

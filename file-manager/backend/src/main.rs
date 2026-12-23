@@ -599,34 +599,41 @@ fn finish_published(ctx: &Context, journal: &mut Journal) -> Result<()> {
     if actual.id != expected.id {
         return fail("destination is not the verified staged file");
     }
+    let already_durable = matches!(
+        journal.record.state.as_str(),
+        "DestinationDurable" | "CleanupIntent"
+    );
     if ctx.dst.exists(STAGE)? {
         let stage = ctx.dst.sub(STAGE)?;
         if Some(stage.id()?) != journal.record.stage || !stage.names()?.is_empty() {
             return fail("publishing stage is not owned and empty");
         }
-        journal.save("Published", None)?;
-        ctx.point("after_published_record_before_parent_sync")?;
-        ctx.point("recovery_after_published_record_before_parent_sync")?;
-        if let Err(error) = file
-            .sync_all()
-            .map_err(Into::into)
-            .and_then(|_| stage.sync())
-        {
-            return recovery_required(journal, "DestinationSync", &error.to_string());
+        if !already_durable {
+            journal.save("Published", None)?;
+            ctx.point("after_published_record_before_parent_sync")?;
+            ctx.point("recovery_after_published_record_before_parent_sync")?;
+            if let Err(error) = file
+                .sync_all()
+                .map_err(Into::into)
+                .and_then(|_| stage.sync())
+            {
+                return recovery_required(journal, "DestinationSync", &error.to_string());
+            }
         }
-    } else if !matches!(
-        journal.record.state.as_str(),
-        "CleanupIntent" | "DestinationDurable"
-    ) {
+    } else if !already_durable {
         return fail("published stage missing before durable cleanup");
     }
-    if let Err(error) = ctx.dst.sync() {
-        return recovery_required(journal, "DestinationSync", &error.to_string());
+    if !already_durable {
+        if let Err(error) = ctx.dst.sync() {
+            return recovery_required(journal, "DestinationSync", &error.to_string());
+        }
+        ctx.point("after_parent_sync_before_durable_record")?;
+        journal.save("DestinationDurable", None)?;
     }
-    ctx.point("after_parent_sync_before_durable_record")?;
-    journal.save("DestinationDurable", None)?;
-    ctx.point("after_durable_record_before_cleanup_intent")?;
-    journal.save("CleanupIntent", None)?;
+    if journal.record.state == "DestinationDurable" {
+        ctx.point("after_durable_record_before_cleanup_intent")?;
+        journal.save("CleanupIntent", None)?;
+    }
     ctx.point("after_cleanup_intent_before_rmdir")?;
     clean_stage(ctx, journal)?;
     ctx.dst.sync()?;
