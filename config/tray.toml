@@ -4,7 +4,7 @@ height = 296
 # Fixed at the right bar edge on the clicked monitor. Use "window" for an xdg window.
 position = "bar"
 x_offset = -150  # positive moves right, negative moves left
-y_offset = 6  # gap below the bar in logical pixels
+y_offset = 8  # gap below the bar in logical pixels
 # Tooltip offsets are relative to the hovered icon.
 tooltip_x_offset = 0
 tooltip_y_offset = 6
