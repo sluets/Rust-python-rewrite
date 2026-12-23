@@ -61,6 +61,10 @@ def quick_options(case):
                  "E07": "journal-write-8-enospc", "E08": "journal-sync-6-eio", "E09": "coordinator-stage-sync", "E10": "stage-short-write",
                  "K07": "worker-wait", "K08": "partial-wait",
                  "K08b": "partial-worker-only"}
+    if name in ("W06", "W07"):
+        fault = "worker-bound-write" if name == "W06" else "worker-bound-error"
+        return options | {"fault": fault, "barrier": faults[-1]["at"],
+                          "barrier_action": "worker-exit-observe"}
     if name in ("AR09", "AR10"):
         cleanup = faults[1]
         cleanup_actions = {"insert_foreign_before_unlink": "cleanup-foreign", "replace_stage_before_unlink": "cleanup-replace"}
@@ -71,6 +75,15 @@ def quick_options(case):
         return options | {"barrier_action": "supervisor-death" if name == "W02" else "supervisor-unverifiable"}
     if action == "no_replace_unsupported":
         return options | {"no_replace_supported": False}
+    if action == "cancel" and len(faults) > 1:
+        if faults[1]["action"] != "kill_coordinator":
+            raise RuntimeError("unsupported cancellation interruption schedule")
+        options.update(barrier=f"{point},{faults[1]['at']}", barrier_action="cancel-then-kill")
+        if len(faults) == 3:
+            if faults[2]["action"] != "kill_recovery_coordinator":
+                raise RuntimeError("unsupported recovery interruption schedule")
+            options["recovery_barrier"] = faults[2]["at"]
+        return options
     if action == "kill_coordinator":
         options["barrier"] = point
         if len(faults) == 2:
@@ -81,11 +94,14 @@ def quick_options(case):
                 "cancel": (point, "cancel"),
                 "remove_committed_destination": (point, "committed-remove"),
                 "replace_committed_destination": (point, "committed-replace"),
+                "replace_uncommitted_destination": (point, "uncommitted-replace"),
                 "add_rival_and_remove_source": (point, "rival-remove-source"),
                 "continue_unchanged": (point, "continue"),
                 "remove_source_and_cancel": (point, "source-remove-cancel"),
                 "change_source_and_cancel": (point, "source-change-cancel"),
                 "add_foreign_stage_and_cancel": (point, "foreign-stage-cancel"),
+                "insert_foreign_and_kill_before_gate": (point, "foreign-stage-kill"),
+                "insert_foreign_leaf_before_gate": (point, "foreign-leaf-continue"),
                 "overwrite_destination_and_continue": (point, "destination-change"), "external_remove_source": (point, "source-remove"),
                 "external_change_source_in_place": ("worker_success_before_staged_record", "source-change"),
                 "truncate_new_journal_record_then_kill": (point, "journal-tail"),
@@ -264,8 +280,15 @@ def check_copy_history(records):
         if earlier == "RecoveryRequired" and previous.get("reason") != "DestinationSync":
             raise RuntimeError(f"record {sequence}: unresolved recovery cannot resume publication")
         journal_label(record)
+        if state == "RecoveryCleanupIntent":
+            if record.get("reason") not in (None, "FailedBeforeCommit", "CancelledBeforeCommit", "Conflict"):
+                raise RuntimeError(f"record {sequence}: invalid cleanup disposition")
+            if earlier == "RecoveryCleanupIntent" and (previous.get("reason") is not None or record.get("reason") is not None):
+                raise RuntimeError(f"record {sequence}: repeated cleanup intent")
         if state == "Finalized":
             allowed = {"Copied"} if earlier == "CleanupIntent" else {"FailedBeforeCommit", "CancelledBeforeCommit", "Conflict"}
+            if earlier == "RecoveryCleanupIntent" and previous.get("reason") is not None:
+                allowed = {previous["reason"]}
             if record.get("verdict") not in allowed:
                 raise RuntimeError(f"record {sequence}: terminal verdict does not follow its intent")
         if state == "StagingSynced" and record.get("reason") != "PublishIntent":
@@ -344,6 +367,12 @@ def qualify_copy_history(root, log):
         ("publication-recheck", records[:7] + [records[6]] + records[7:], None, None),
         ("precommit-cleanup", records[:2] + [{**records[1], "state": "RecoveryCleanupIntent"},
                                               {**records[1], "state": "Finalized", "verdict": "FailedBeforeCommit"}], None, None),
+        ("cancelled-cleanup", records[:6] + [{**records[5], "state": "RecoveryCleanupIntent", "reason": "CancelledBeforeCommit"},
+                                              {**records[5], "state": "Finalized", "reason": None, "verdict": "CancelledBeforeCommit"}], None, None),
+        ("changed-cleanup-verdict", records[:6] + [{**records[5], "state": "RecoveryCleanupIntent", "reason": "CancelledBeforeCommit"},
+                                              {**records[5], "state": "Finalized", "reason": None, "verdict": "FailedBeforeCommit"}], None, "terminal verdict"),
+        ("invalid-cleanup-disposition", records[:6] + [{**records[5], "state": "RecoveryCleanupIntent", "reason": "Copied"}], None, "invalid cleanup disposition"),
+        ("duplicate-cleanup-intent", records[:6] + [{**records[5], "state": "RecoveryCleanupIntent", "reason": "CancelledBeforeCommit"}] * 2, None, "repeated cleanup intent"),
         ("illegal-terminal", records[:6] + [records[-1]], None, "illegal transition"),
         ("duplicate-durable", records[:8] + [records[7]] + records[8:], None, "illegal transition"),
         ("after-finalized", records + [records[-1]], None, "illegal transition"),
@@ -649,6 +678,7 @@ def io_fault_evidence(lines, invocation, pid, worker_group, fixture, requested):
     """Check persistent worker I/O faults or a single coordinator fault."""
     stage = fixture / "dst/.fm-staging-copy-v1"
     destination = fixture / "dst"
+    alias = fixture.parent.parent / "journals" / fixture.name.removeprefix("case-") / "worker-mount/destination"
     if requested["action"] == "inject_short_write":
         observed = [line.split(" ", 6)[1:] for line in lines if line.startswith("FM_SHORT_WRITE ")]
         unexpected = [line for line in lines if line.startswith(("FM_INJECTED ", "FM_IO_FAULT ", "FM_JOURNAL_FAULT ", "FM_WORKER_WAIT ", "FM_PARTIAL_WAIT "))]
@@ -659,8 +689,9 @@ def io_fault_evidence(lines, invocation, pid, worker_group, fixture, requested):
             confirmed = (token == invocation and actor.isdecimal() and int(actor) > 0 and actor != str(pid)
                          and worker_group is not None and group == str(worker_group)
                          and attempted.isdecimal() and int(attempted) > requested["returned"]
-                         and returned == str(requested["returned"]) and path.parent == stage
-                         and (path.name == "f" or path.name.startswith(".f.")) and not unexpected)
+                         and returned == str(requested["returned"])
+                         and ((path.parent == stage and (path.name == "f" or path.name.startswith(".f."))) or path == alias)
+                         and not unexpected)
         return {"requested": requested, "operation": "write", "role": "worker", "expected_group": worker_group,
                 "observed": observed, "unexpected": unexpected, "fault_confirmed": confirmed}
     operations = {"stage_write": ("write", "worker"), "staging_file_sync": ("fsync", "worker"),
@@ -682,7 +713,7 @@ def io_fault_evidence(lines, invocation, pid, worker_group, fixture, requested):
         occurrences[actor] = occurrences.get(actor, 0) + 1
         if role == "worker":
             target_path = Path(target)
-            target_matches = target_path.parent == stage and (target_path.name == "f" or target_path.name.startswith(".f."))
+            target_matches = (target_path.parent == stage and (target_path.name == "f" or target_path.name.startswith(".f."))) or target_path == alias
             actor_matches = actor.isdecimal() and int(actor) > 0 and actor != str(pid)
         else:
             if operation == "renameat2":
@@ -701,9 +732,139 @@ def io_fault_evidence(lines, invocation, pid, worker_group, fixture, requested):
             "observed": observed, "unexpected": unexpected, "fault_confirmed": bool(confirmed)}
 
 
+def worker_namespace_interference(process, journal, log, invocation, stderr_offset, fault):
+    """Pause the actual rsync rename or unlink before and after its syscall."""
+    unlinking = fault == "worker-unlink-race"
+    operation = "unlink" if unlinking else "rename"
+    marker_prefix = f"FM_WORKER_{operation.upper()}\t"
+    fixture = Path(json.loads((journal / "request.json").read_text())["fixture"])
+    stage = fixture / "dst/.fm-staging-copy-v1"
+    def wait_marker(phase):
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline and process.poll() is None:
+            with (journal / "stderr.log").open("rb") as handle:
+                handle.seek(stderr_offset)
+                markers = [line.split("\t") for line in handle.read().decode(errors="replace").splitlines()
+                           if line.startswith(marker_prefix)]
+            selected = [entry for entry in markers if len(entry) == 10 and entry[3] == phase]
+            if selected:
+                if len(selected) != 1:
+                    raise FaultEvidenceError(f"duplicate worker {operation} marker")
+                _, token, syscall, _, actor, group, returned, error, directory, temporary = selected[0]
+                record = read_journal(journal)
+                worker = record.get("worker") if record else None
+                if not worker:
+                    raise FaultEvidenceError(f"worker {operation} occurred before durable registration")
+                if (token != invocation or syscall not in (operation, operation + "at") or group != str(worker["pid"]) or not actor.isdecimal()
+                        or Path(directory) != stage or not temporary.startswith(".f.") or Path(temporary).name != temporary):
+                    raise FaultEvidenceError(f"worker {operation} marker did not match scheduled invocation, role or path")
+                actor = int(actor)
+                info = proc_info(actor)
+                if (info and info["group"] == worker["pid"] and info["state"] == "T"):
+                    if Path(os.readlink(f"/proc/{actor}/exe")).resolve() != RSYNC.resolve():
+                        raise FaultEvidenceError(f"{operation} actor is not the pinned rsync executable")
+                    return syscall, actor, group, int(returned), int(error), temporary
+            time.sleep(0.01)
+        raise FaultEvidenceError(f"actual worker {operation} {phase} barrier not reached")
+
+    syscall, actor, group, _, _, temporary = wait_marker("before")
+    temp = stage / temporary
+    destination = temp if unlinking else stage / "f"
+    expected_bytes = b"" if unlinking else b"new\n"
+    if not temp.is_file() or temp.read_bytes() != expected_bytes or (not unlinking and destination.exists()):
+        raise FaultEvidenceError(f"worker {operation} precondition differs from fixture")
+    original = list(identity(temp))
+    if unlinking:
+        aside = stage / "aside"
+        if aside.exists():
+            raise FaultEvidenceError("worker original retention name already exists")
+        temp.rename(aside)
+        if list(identity(aside)) != original or aside.read_bytes() != expected_bytes:
+            raise FaultEvidenceError("original worker inode was not preserved by substitution")
+    write_fixture_file(destination, b"third\n")
+    foreign = list(identity(destination))
+    emit(log, f"worker_{operation}_before", invocation=invocation, syscall=syscall, pid=actor, group=group,
+         temporary=temporary, original_identity=original, foreign_identity=foreign,
+         temporary_sha256=digest_bytes(expected_bytes), foreign_sha256=digest_bytes(destination.read_bytes()))
+    os.kill(actor, signal.SIGCONT)
+    after_syscall, after_actor, after_group, returned, error, after_temporary = wait_marker("after")
+    if (after_syscall, after_actor, after_group, after_temporary) != (syscall, actor, group, temporary):
+        raise FaultEvidenceError(f"post-{operation} marker came from a different worker or leaf")
+    inventory = observe(fixture)
+    emit(log, f"worker_{operation}_after", invocation=invocation, syscall=syscall, pid=actor, group=group,
+         returned=returned, errno=error, inventory=inventory,
+         foreign_preserved=inventory.get(str(destination.relative_to(fixture)), {}).get("identity") == foreign,
+         foreign_identity=foreign, original_identity=original)
+    os.kill(actor, signal.SIGCONT)
+    observed = {"foreign_file": foreign}
+    if unlinking:
+        observed["worker_original"] = original
+    return observed, {"name": temporary, "identity": foreign if unlinking else original}
+
+
+def worker_bound_interference(process, journal, log, invocation, stderr_offset, fault):
+    fixture = Path(json.loads((journal / "request.json").read_text())["fixture"])
+    stage = fixture / "dst/.fm-staging-copy-v1"
+    expected_path = journal / "worker-mount/destination"
+
+    def wait_marker(phase):
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline and process.poll() is None:
+            with (journal / "stderr.log").open("rb") as handle:
+                handle.seek(stderr_offset)
+                entries = [line.split("\t") for line in handle.read().decode(errors="replace").splitlines()
+                           if line.startswith("FM_BOUND_WRITE\t")]
+            selected = [entry for entry in entries if len(entry) == 10 and entry[2] == phase]
+            if selected:
+                if len(selected) != 1:
+                    raise FaultEvidenceError("duplicate bound write marker")
+                _, token, _, actor, group, returned, error, dev, ino, path = selected[0]
+                record = read_journal(journal)
+                worker = record.get("worker") if record else None
+                if (not worker or token != invocation or group != str(worker["pid"]) or not actor.isdecimal()
+                        or Path(path) != expected_path):
+                    raise FaultEvidenceError("bound write marker did not match scheduled worker, invocation or alias")
+                actor = int(actor)
+                info = proc_info(actor)
+                if info and info["group"] == worker["pid"] and info["state"] == "T":
+                    if Path(os.readlink(f"/proc/{actor}/exe")).resolve() != RSYNC.resolve():
+                        raise FaultEvidenceError("bound write actor is not pinned rsync")
+                    status = Path(f"/proc/{actor}/status").read_text()
+                    if any(int(line.split()[1], 16) for line in status.splitlines()
+                           if line.startswith(("CapEff:", "CapBnd:", "CapAmb:"))):
+                        raise FaultEvidenceError("rsync worker retained capabilities")
+                    return actor, group, int(returned), int(error), [int(dev), int(ino)]
+            time.sleep(0.01)
+        raise FaultEvidenceError(f"bound worker write {phase} barrier not reached")
+
+    actor, group, _, _, original = wait_marker("before")
+    leaf = stage / "f"
+    aside = stage / "aside"
+    if list(identity(leaf)) != original or leaf.read_bytes() != b"" or aside.exists():
+        raise FaultEvidenceError("reserved output does not match bound worker descriptor")
+    leaf.rename(aside)
+    write_fixture_file(leaf, b"third\n")
+    foreign = list(identity(leaf))
+    emit(log, "bound_write_before", invocation=invocation, pid=actor, group=group,
+         original_identity=original, foreign_identity=foreign, foreign_sha256=digest_bytes(leaf.read_bytes()),
+         alias=str(expected_path))
+    os.kill(actor, signal.SIGCONT)
+    after_actor, after_group, returned, error, after_identity = wait_marker("after")
+    if (after_actor, after_group, after_identity) != (actor, group, original):
+        raise FaultEvidenceError("bound write identity changed")
+    if (fault == "worker-bound-error" and (returned, error) != (-1, errno.ENOSPC)) or (fault == "worker-bound-write" and returned != 4):
+        raise FaultEvidenceError("bound worker write result differs from schedule")
+    inventory = observe(fixture)
+    emit(log, "bound_write_after", invocation=invocation, pid=actor, group=group,
+         returned=returned, errno=error, inventory=inventory,
+         foreign_preserved=list(identity(leaf)) == foreign and leaf.read_bytes() == b"third\n")
+    os.kill(actor, signal.SIGCONT)
+    return {"foreign_file": foreign, "worker_original": original}
+
+
 def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action="kill", fault=None, timeout=120, barrier_timeout=90,
-           journal_fault=None, io_fault=None):
-    args = [str(engine), operation, str(journal)] + ([barrier] if barrier else [])
+           journal_fault=None, io_fault=None, command_prefix=()):
+    args = list(command_prefix) + [str(engine), operation, str(journal)] + ([barrier] if barrier else [])
     emit(log, "invoke", argv=args)
     parent = os.getpid()
     env = {key: value for key, value in os.environ.items()
@@ -725,7 +886,30 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
         partial = None
         observed_identities = {}
         try:
+            if fault in ("worker-rename-race", "worker-unlink-race"):
+                observed_identities, partial = worker_namespace_interference(process, journal, log, invocation, stderr_offset, fault)
+                fired = True
+            elif fault in ("worker-bound-write", "worker-bound-error"):
+                observed_identities = worker_bound_interference(process, journal, log, invocation, stderr_offset, fault)
+                fired = True
             if barrier:
+                requested_barriers = barrier.split(",")
+                if barrier_action == "cancel-then-kill":
+                    if len(requested_barriers) != 2:
+                        raise RuntimeError("cancellation interruption requires two barriers")
+                    cancellation, barrier = requested_barriers
+                    with selectors.DefaultSelector() as selector:
+                        selector.register(process.stdout, selectors.EVENT_READ)
+                        if not selector.select(timeout=barrier_timeout):
+                            raise TimeoutError(f"barrier {cancellation} not reached")
+                    cancellation_line = process.stdout.readline()
+                    if json.loads(cancellation_line).get("barrier") != cancellation:
+                        raise FaultEvidenceError("cancellation barrier did not fire")
+                    emit(log, "fault_fired", barrier=cancellation, action="cancel", pid=process.pid)
+                    process.stdin.write(b"cancel\n")
+                    process.stdin.flush()
+                    output += cancellation_line
+                    barrier_action = "kill"
                 with selectors.DefaultSelector() as selector:
                     selector.register(process.stdout, selectors.EVENT_READ)
                     if not selector.select(timeout=barrier_timeout):
@@ -742,6 +926,8 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
                     path = fixture / relative
                     if path.exists() and not path.is_symlink():
                         observed_identities[alias] = list(identity(path))
+                if barrier in ("after_worker_spawn_before_durable_registration", "after_registration_before_gate_release") and "stage_file" in observed_identities:
+                    observed_identities["reserved_file"] = observed_identities["stage_file"]
                 if barrier_action in ("kill", "journal-tail", "journal-corrupt", "journal-torn", "journal-false-published", "journal-false-finalized"):
                     if barrier_action == "journal-tail":
                         with (journal / "pending-injected-truncated-tail").open("xb") as incomplete:
@@ -817,6 +1003,29 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
                             raise RuntimeError("competing coordinator did not reject the active lock")
                     process.stdin.write(b"continue\n")
                     process.stdin.flush()
+                elif barrier_action in ("foreign-stage-kill", "foreign-leaf-continue"):
+                    stage = fixture / "dst/.fm-staging-copy-v1"
+                    target = stage / (".f.unrelated" if barrier_action == "foreign-stage-kill" else "f")
+                    if barrier_action == "foreign-leaf-continue":
+                        if not target.is_file() or target.read_bytes() != b"":
+                            raise FaultEvidenceError("pre-release substitution requires reserved empty output")
+                        target.rename(stage / "aside")
+                    elif target.exists():
+                        raise FaultEvidenceError("foreign-object injection requires an absent staging leaf")
+                    write_fixture_file(target, b"third\n")
+                    observed_identities["foreign_file"] = list(identity(target))
+                    emit(log, "interference_observed", action=barrier_action, target=str(target),
+                         identity=observed_identities["foreign_file"], sha256=digest_bytes(target.read_bytes()))
+                    if barrier_action == "foreign-stage-kill":
+                        process.kill()
+                    else:
+                        process.stdin.write(b"continue\n")
+                        process.stdin.flush()
+                elif barrier_action == "worker-exit-observe":
+                    emit(log, "worker_exit_inventory", inventory=observe(fixture),
+                         foreign_identity=observed_identities["foreign_file"])
+                    process.stdin.write(b"continue\n")
+                    process.stdin.flush()
                 elif barrier_action in ("cancel", "continue"):
                     process.stdin.write(b"cancel\n" if barrier_action == "cancel" else b"continue\n")
                     process.stdin.flush()
@@ -840,23 +1049,23 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
                         emit(log, "interference_observed", action=barrier_action, target=str(target), original=list(original), replacement=list(replacement), sha256=digest_bytes(target.read_bytes()))
                     process.stdin.write(b"continue\n")
                     process.stdin.flush()
-                elif barrier_action in ("committed-remove", "committed-replace", "rival-remove-source"):
+                elif barrier_action in ("committed-remove", "committed-replace", "uncommitted-replace", "rival-remove-source"):
                     target = fixture / "dst/f"
                     if barrier_action == "committed-remove":
                         target.unlink()
                         if target.exists():
                             raise FaultEvidenceError("committed destination was not removed")
                         emit(log, "interference_observed", action=barrier_action, target=str(target), absent=True)
-                    elif barrier_action == "committed-replace":
+                    elif barrier_action in ("committed-replace", "uncommitted-replace"):
                         original = identity(target)
                         aside = fixture / "dst/aside"
                         target.rename(aside)
                         write_fixture_file(target, b"new\n")
                         replacement = identity(target)
-                        if identity(aside) != original or replacement == original:
-                            raise FaultEvidenceError("destination identity replacement did not occur")
+                        if identity(aside) != original or replacement == original or target.read_bytes() != aside.read_bytes():
+                            raise FaultEvidenceError("destination replacement did not preserve original and substitute identical bytes")
                         observed_identities["replacement_file"] = list(replacement)
-                        emit(log, "interference_observed", action=barrier_action, target=str(target), original=list(original), replacement=list(replacement))
+                        emit(log, "interference_observed", action=barrier_action, target=str(target), original=list(original), replacement=list(replacement), sha256=digest_bytes(target.read_bytes()))
                     else:
                         write_fixture_file(target, b"other\n")
                         observed_identities["third_file"] = list(identity(target))
@@ -920,6 +1129,8 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
                 if marker == "FM_PARTIAL_WAIT ":
                     path = Path(observed.split("path=", 1)[1])
                     fixture = Path(json.loads((journal / "request.json").read_text())["fixture"])
+                    if path == journal / "worker-mount/destination":
+                        path = fixture / "dst/.fm-staging-copy-v1/f"
                     if path.parent != fixture / "dst/.fm-staging-copy-v1" or path.read_bytes() != b"ne":
                         raise RuntimeError("partial-write barrier did not produce expected owned bytes")
                     partial = {"name": path.name, "identity": list(identity(path))}
@@ -948,6 +1159,19 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
     with (journal / "stderr.log").open("rb") as evidence_file:
         evidence_file.seek(stderr_offset)
         evidence_lines = evidence_file.read().decode(errors="replace").splitlines()
+    bound_markers = [line for line in evidence_lines if line.startswith("FM_BOUND_WRITE\t")]
+    if fault in ("worker-bound-write", "worker-bound-error"):
+        if len(bound_markers) != 2:
+            raise FaultEvidenceError("bound worker schedule requires exactly two markers")
+    elif bound_markers:
+        raise FaultEvidenceError("unexpected bound worker write marker")
+    namespace_markers = [line for line in evidence_lines if line.startswith(("FM_WORKER_RENAME\t", "FM_WORKER_UNLINK\t"))]
+    namespace_prefix = {"worker-rename-race": "FM_WORKER_RENAME\t", "worker-unlink-race": "FM_WORKER_UNLINK\t"}.get(fault)
+    if namespace_prefix is not None:
+        if len(namespace_markers) != 2 or any(not line.startswith(namespace_prefix) for line in namespace_markers):
+            raise FaultEvidenceError("worker namespace schedule did not have exactly two matching markers")
+    elif namespace_markers:
+        raise FaultEvidenceError("unexpected worker namespace marker in invocation")
     if journal_fault is not None:
         evidence = journal_fault_evidence(evidence_lines, invocation, process.pid, journal, journal_fault)
         emit(log, "journal_fault_evidence", invocation=invocation, role="coordinator", **evidence)
@@ -964,13 +1188,13 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
         fired = evidence["fault_confirmed"]
         if not fired:
             raise FaultEvidenceError(f"I/O fault did not match requested operation, role, errno, occurrence and target: {evidence}")
-    elif fault and fault not in ("worker-wait", "partial-wait", "partial-worker-only"):
+    elif fault and fault not in ("worker-wait", "partial-wait", "partial-worker-only", "worker-rename-race", "worker-bound-write"):
         raise FaultEvidenceError(f"no declarative I/O evidence expectation for {fault}")
     elif not fault and any(line.startswith(("FM_IO_FAULT ", "FM_JOURNAL_FAULT ", "FM_SHORT_WRITE ", "FM_INJECTED ", "FM_PARTIAL_WAIT ", "FM_WORKER_WAIT ")) for line in evidence_lines):
         raise FaultEvidenceError("unexpected injection in invocation without a scheduled I/O fault")
     emit(log, "coordinator_exit", operation=operation, exit_code=process.returncode, events=events,
          fault_fired=fired, worker_count=worker_count)
-    if (barrier and barrier_action in ("kill", "journal-tail", "journal-corrupt", "journal-torn", "journal-false-published", "journal-false-finalized")) or fault in ("worker-wait", "partial-wait"):
+    if (barrier and barrier_action in ("kill", "journal-tail", "journal-corrupt", "journal-torn", "journal-false-published", "journal-false-finalized", "foreign-stage-kill")) or fault in ("worker-wait", "partial-wait"):
         if not fired or process.returncode != -signal.SIGKILL or results:
             raise RuntimeError("kill fault did not produce the required interrupted outcome")
         return {"verdict": "Interrupted", "worker_count": worker_count, "partial": partial,
@@ -981,6 +1205,8 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
     result["worker_count"] = worker_count
     result["exit_code"] = process.returncode
     result["observed_identities"] = observed_identities
+    if partial:
+        result["partial"] = partial
     return result
 
 
@@ -1004,7 +1230,7 @@ def case_payload(recipe):
     raise RuntimeError("unknown fixture generator")
 
 
-def oracle_inventory(inventory_name, initial_name, pre, payload, record=None, observed=None, partial=None):
+def oracle_inventory(inventory_name, initial_name, pre, payload, record=None, observed=None, partial=None, allow_partial_placeholder=False):
     """Materialize the declarative inventory without consulting actual file contents."""
     initial_entries = SPEC["common_inventory"] | SPEC["inventories"][initial_name]
     aliases = {entry["identity"]: pre[path]["identity"] for path, entry in initial_entries.items()
@@ -1023,9 +1249,10 @@ def oracle_inventory(inventory_name, initial_name, pre, payload, record=None, ob
     for relative, entry in (SPEC["common_inventory"] | SPEC["inventories"][inventory_name]).items():
         path = relative.replace("{stage}", "dst/.fm-staging-copy-v1")
         if "{worker_temp}" in path:
-            if not partial:
+            if partial:
+                path = path.replace("{worker_temp}", partial["name"])
+            elif not allow_partial_placeholder:
                 raise RuntimeError("partial-worker inventory has no observed temporary name")
-            path = path.replace("{worker_temp}", partial["name"])
         object_id = aliases.get(entry["identity"])
         if entry["type"] == "directory":
             inventory[path] = directory(object_id)
@@ -1037,7 +1264,7 @@ def oracle_inventory(inventory_name, initial_name, pre, payload, record=None, ob
         group = pre[f"{path.split('/')[0]}/guard"]["gid"]
         item = regular(data, mode, identity=object_id, gid=group)
         item["links"] = entry.get("link_count", 1)
-        if entry["identity"] == "worker_temp":
+        if entry["identity"] in ("worker_temp", "worker_original", "reserved_file"):
             item.pop("mtime_ns")
         inventory[path] = item
     return inventory
@@ -1092,6 +1319,50 @@ def repeat_recovery(case, journal, first_result, log):
     return mismatches
 
 
+def resubmit_finalized_copy(case, journal, log):
+    baseline = observe(case)
+    original_journal = journal_inventory(journal)
+    record = read_journal(journal)
+    errors = []
+    for attempt in (1, 2):
+        reply = invoke(ENGINE, journal, log, operation="copy")
+        unchanged = observe(case) == baseline and journal_inventory(journal) == original_journal
+        receipt_ok = (reply.get("verdict") == "Copied" and reply.get("journal_state") == "Finalized"
+                      and reply.get("exit_code") == 0 and reply.get("committed_identity") == record["staged_file"]["id"]
+                      and reply.get("destination_observation") == "Verified" and reply.get("worker_count") == 0)
+        emit(log, "copy_resubmission", attempt=attempt, result=reply, unchanged=unchanged, pass_=receipt_ok and unchanged)
+        if not receipt_ok or not unchanged:
+            errors.append(f"identical copy resubmission {attempt} failed or changed evidence")
+    request_path = journal / "request.json"
+    original_request = request_path.read_bytes()
+    changed_request = json.loads(original_request)
+    changed_request["expected_size"] += 1
+    try:
+        with request_path.open("wb") as handle:
+            handle.write(json.dumps(changed_request).encode())
+            handle.flush()
+            os.fsync(handle.fileno())
+        changed_journal = journal_inventory(journal)
+        if changed_journal["request.json"]["sha256"] == original_journal["request.json"]["sha256"]:
+            raise RuntimeError("changed-request control did not change request bytes")
+        reply = invoke(ENGINE, journal, log, operation="copy")
+        unchanged = observe(case) == baseline and journal_inventory(journal) == changed_journal
+        refused = reply.get("verdict") == "RecoveryRequired" and reply.get("exit_code") != 0 and reply.get("worker_count") == 0
+        emit(log, "changed_copy_resubmission", result=reply, unchanged=unchanged, pass_=refused and unchanged,
+             original_digest=original_journal["request.json"]["sha256"], changed_digest=changed_journal["request.json"]["sha256"])
+        if not refused or not unchanged:
+            errors.append("changed copy request was accepted or changed evidence")
+    finally:
+        with request_path.open("wb") as handle:
+            handle.write(original_request)
+            handle.flush()
+            os.fsync(handle.fileno())
+    if journal_inventory(journal) != original_journal or observe(case) != baseline:
+        errors.append("original journal or filesystem evidence changed during resubmission")
+    if errors:
+        raise RuntimeError("; ".join(errors))
+
+
 def run_case(run_data, journals, name, payload, rsync, external, log, barrier=None, expected="Copied", occupied=None, mode=0o644, barrier_action="kill", fault=None, recovery_barrier=None, hardlinked=False, no_replace_supported=True, recipe=None):
     case = run_data / f"case-{name}"
     journal = journals / name
@@ -1117,7 +1388,7 @@ def run_case(run_data, journals, name, payload, rsync, external, log, barrier=No
     if initial != pre:
         raise RuntimeError(f"{name}: generated initial fixture differs from oracle inventory")
     pre = initial
-    post = oracle_inventory(terminal["inventory"], spec["initial"], pre, payload)
+    post = oracle_inventory(terminal["inventory"], spec["initial"], pre, payload, allow_partial_placeholder=True)
     pre_digest = manifest_digest(pre)
     post_digest = manifest_digest(post)
     durable_json(journal / "request.json", request)
@@ -1152,6 +1423,7 @@ def run_case(run_data, journals, name, payload, rsync, external, log, barrier=No
                 raise RuntimeError(f"{name}: {'; '.join(violations)}; invalid fault evidence: {error}") from error
             raise
     observed = dict(result.get("observed_identities", {}))
+    partial = result.get("partial")
     if barrier_action in ("journal-corrupt", "journal-torn", "journal-false-published", "journal-false-finalized"):
         before = (observe(case), journal_inventory(journal))
         result = invoke(ENGINE, journal, log, operation="recover")
@@ -1159,8 +1431,10 @@ def run_case(run_data, journals, name, payload, rsync, external, log, barrier=No
             raise RuntimeError("invalid history recovery changed retained evidence")
         if barrier_action == "journal-false-finalized" and "illegal journal transition" not in result.get("detail", ""):
             raise RuntimeError("AR06 did not observe semantic history refusal")
-    elif (barrier and barrier_action in ("kill", "journal-tail")) or fault in ("worker-wait", "partial-wait") or barrier_action == "supervisor-death":
+    elif (barrier and barrier_action in ("kill", "journal-tail", "cancel-then-kill", "foreign-stage-kill")) or fault in ("worker-wait", "partial-wait") or barrier_action == "supervisor-death":
         verify_checkpoint(case, journal, spec, spec["interrupted"], pre, payload, result, log, observed)
+        if name == "AR15":
+            resubmit_finalized_copy(case, journal, log)
         if recovery_barrier:
             result = invoke(ENGINE, journal, log, operation="recover", barrier=recovery_barrier)
             observed.update(result.get("observed_identities", {}))
@@ -1190,8 +1464,9 @@ def run_case(run_data, journals, name, payload, rsync, external, log, barrier=No
         except RuntimeError as error:
             mismatches.append(str(error))
     observed.update(result.get("observed_identities", {}))
-    resolved_post = oracle_inventory(terminal["inventory"], spec["initial"], pre, payload, record, observed)
-    if set(resolved_post) != set(post) or any(resolved_post[path].get(field) != value for path, entry in post.items() for field, value in entry.items()):
+    resolved_post = oracle_inventory(terminal["inventory"], spec["initial"], pre, payload, record, observed, partial)
+    declared_post = {path.replace("{worker_temp}", partial["name"]) if partial else path: entry for path, entry in post.items()}
+    if set(resolved_post) != set(declared_post) or any(resolved_post[path].get(field) != value for path, entry in declared_post.items() for field, value in entry.items()):
         mismatches.append("resolved inventory differs from predeclared terminal oracle")
     mismatches += verify(case, resolved_post, expected, result, manifest_digest(resolved_post), require_commit=(expected == "Copied"))
     saved_oracle = json.loads((journal / "oracle.json").read_text())
@@ -1210,7 +1485,9 @@ def run_case(run_data, journals, name, payload, rsync, external, log, barrier=No
             mismatches.append("destination observation timestamp missing")
     if expected != "Copied" and result.get("exit_code") == 0:
         mismatches.append("unsuccessful result had zero exit")
-    if not mismatches and name in SPEC_CASES and terminal["journal"] != "none":
+    stable_unlink_failure = (name == "W07" and record is not None and record.get("state") == "RecoveryRequired"
+                             and result.get("verdict") == "RecoveryRequired")
+    if (not mismatches or stable_unlink_failure) and name in SPEC_CASES and terminal["journal"] != "none":
         mismatches.extend(repeat_recovery(case, journal, result, log))
     passed = not mismatches
     checked_bytes = sum(entry.get("size", 0) for entry in post.values()) if passed else 0

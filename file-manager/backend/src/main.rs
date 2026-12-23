@@ -1,4 +1,5 @@
 //! Copy-milestone engine. Only a harness-owned regular `src/f` to absent `dst/f`.
+mod isolated_worker;
 mod tree;
 
 use serde::{Deserialize, Serialize};
@@ -343,10 +344,12 @@ impl Record {
             ),
             "DestinationDurable" => self.state == "CleanupIntent",
             "CleanupIntent" => self.state == "Finalized",
-            "RecoveryCleanupIntent" => matches!(
-                self.state.as_str(),
-                "RecoveryCleanupIntent" | "Finalized" | "RecoveryRequired"
-            ),
+            "RecoveryCleanupIntent" => {
+                matches!(self.state.as_str(), "Finalized" | "RecoveryRequired")
+                    || (self.state == "RecoveryCleanupIntent"
+                        && previous.is_some_and(|record| record.reason.is_none())
+                        && self.reason.is_none())
+            }
             "RecoveryRequired" => {
                 previous.and_then(|record| record.reason.as_deref()) == Some("DestinationSync")
                     && self.state == "Published"
@@ -410,8 +413,19 @@ impl Record {
                         matches!(
                             verdict,
                             Some("FailedBeforeCommit" | "CancelledBeforeCommit" | "Conflict")
-                        )
+                        ) && previous
+                            .and_then(|record| record.reason.as_deref())
+                            .is_none_or(|intended| verdict == Some(intended))
                     }
+            }
+            // Historical completed journals can lack a disposition. An unfinished
+            // legacy intent is refused during recovery rather than guessed.
+            "RecoveryCleanupIntent" => {
+                verdict.is_none()
+                    && matches!(
+                        reason,
+                        None | Some("FailedBeforeCommit" | "CancelledBeforeCommit" | "Conflict")
+                    )
             }
             "StagingSynced" => verdict.is_none() && reason == Some("PublishIntent"),
             "RecoveryRequired" => {
@@ -596,7 +610,11 @@ impl Context {
         Ok(())
     }
     fn point(&self, name: &str) -> Result<bool> {
-        if self.barrier.as_deref() == Some(name) {
+        if self
+            .barrier
+            .as_deref()
+            .is_some_and(|barriers| barriers.split(',').any(|barrier| barrier == name))
+        {
             println!("{}", serde_json::json!({"barrier":name}));
             io::stdout().flush()?;
             let mut line = String::new();
@@ -673,7 +691,7 @@ fn source_recovery_required(
 fn clean_stage(ctx: &Context, journal: &Journal) -> Result<()> {
     ctx.check_root()?;
     if !ctx.dst.exists(STAGE)? {
-        return Ok(());
+        return ctx.dst.sync();
     }
     let stage = ctx.dst.sub(STAGE)?;
     if Some(stage.id()?) != journal.record.stage {
@@ -681,24 +699,21 @@ fn clean_stage(ctx: &Context, journal: &Journal) -> Result<()> {
     }
     let mut entries = Vec::new();
     for name in stage.names()? {
-        if name != "f" && !name.starts_with(".f.") {
+        if name != "f" || journal.record.state == "CleanupIntent" {
             return fail("unexpected staging entry");
         }
-        if journal.record.worker.is_none() || journal.record.state == "CleanupIntent" {
-            return fail("staging entry has no transfer ownership");
-        }
+        let expected = journal
+            .record
+            .staged_file
+            .as_ref()
+            .ok_or("staging entry has no verified object binding")?;
         let file = stage.regular(&name)?;
         let meta = file.metadata()?;
         if !meta.is_file() || meta.nlink() != 1 || meta.uid() != unsafe { libc::geteuid() } {
             return fail("unexpected staged object");
         }
         let observed = stamp(&file)?;
-        if journal
-            .record
-            .staged_file
-            .as_ref()
-            .is_some_and(|expected| name != "f" || observed != *expected)
-        {
+        if observed != *expected {
             return fail("unexpected verified stage entry");
         }
         entries.push((name, observed));
@@ -730,9 +745,12 @@ fn clean_stage(ctx: &Context, journal: &Journal) -> Result<()> {
         }
         stage.unlink(&remaining[0].0, false)?;
     }
+    if journal.record.state == "RecoveryCleanupIntent" && !entries.is_empty() {
+        ctx.point("after_recovery_stage_unlink_before_rmdir")?;
+    }
     stage.sync()?;
-    if ctx.dst.sub(STAGE)?.id()? != stage.id()? {
-        return fail("staging identity changed");
+    if ctx.dst.sub(STAGE)?.id()? != stage.id()? || !stage.names()?.is_empty() {
+        return fail("staging identity or inventory changed before directory removal");
     }
     ctx.dst.unlink(STAGE, true)?;
     if journal.record.state == "CleanupIntent" {
@@ -757,7 +775,13 @@ fn finalize_failure(ctx: &Context, journal: &mut Journal, verdict: &str) -> Resu
             return source_recovery_required(ctx, journal, error.as_ref());
         }
     }
-    journal.save("RecoveryCleanupIntent", None)?;
+    if journal.record.state == "RecoveryCleanupIntent" {
+        if journal.record.reason.as_deref() != Some(verdict) {
+            return fail("cleanup disposition is missing or changed");
+        }
+    } else {
+        journal.save_reason("RecoveryCleanupIntent", None, Some(verdict))?;
+    }
     ctx.point("recovery_after_cleanup_intent_before_rmdir")?;
     if let Err(error) = clean_stage(ctx, journal) {
         return recovery_required(journal, "StageOwnership", &error.to_string());
@@ -872,13 +896,17 @@ fn finish_published(ctx: &Context, journal: &mut Journal) -> Result<()> {
     copied_receipt(ctx, journal)
 }
 
-fn spawn_worker(ctx: &Context, journal: &mut Journal, mode: u32, stage: &Dir) -> Result<()> {
+fn spawn_worker(ctx: &Context, journal: &mut Journal, source: &File, output: &File) -> Result<()> {
+    let source_id = identity(source)?;
+    let output_id = identity(output)?;
+    journal.dir.mkdir("worker-mount")?;
     spawn_transfer(
         ctx,
         journal,
-        ctx.src.proc_path().join("f"),
-        stage.proc_path().join("f"),
-        &format!("--chmod=F{mode:o}"),
+        ctx.request.fixture.join("src/f"),
+        ctx.request.fixture.join("dst").join(STAGE).join("f"),
+        &format!("--chmod=F{:o}", journal.record.source.mode),
+        Some((source_id, output_id)),
     )
 }
 
@@ -888,6 +916,7 @@ fn spawn_transfer(
     source: PathBuf,
     destination: PathBuf,
     option: &str,
+    isolated: Option<(Identity, Identity)>,
 ) -> Result<()> {
     let rsync = OpenOptions::new()
         .read(true)
@@ -899,7 +928,11 @@ fn spawn_transfer(
     let parent = std::process::id();
     let mut command = Command::new(std::env::current_exe()?);
     command
-        .arg("worker")
+        .arg(if isolated.is_some() {
+            "copy-worker"
+        } else {
+            "worker"
+        })
         .arg(&ctx.request.rsync)
         .arg(source)
         .arg(destination)
@@ -909,6 +942,14 @@ fn spawn_transfer(
         .stdout(Stdio::null())
         .stderr(Stdio::inherit())
         .process_group(0);
+    if let Some((source, output)) = isolated {
+        command.arg(ctx.journal_path.join("worker-mount")).args([
+            source.dev.to_string(),
+            source.ino.to_string(),
+            output.dev.to_string(),
+            output.ino.to_string(),
+        ]);
+    }
     // SAFETY: only async-signal-safe syscalls in child; gate prevents rsync before registration.
     unsafe {
         command.pre_exec(move || {
@@ -929,6 +970,17 @@ fn spawn_transfer(
         });
         journal.save("WorkerRegistered", None)?;
         ctx.point("after_registration_before_gate_release")?;
+        if let Some((source, output)) = isolated {
+            ctx.check_root()?;
+            let stage = ctx.dst.sub(STAGE)?;
+            if Some(stage.id()?) != journal.record.stage
+                || stage.names()? != ["f"]
+                || identity(&stage.regular("f")?)? != output
+                || identity(&ctx.src.regular("f")?)? != source
+            {
+                return fail("file or staging binding changed before worker gate release");
+            }
+        }
         child
             .stdin
             .take()
@@ -956,13 +1008,17 @@ fn spawn_transfer(
 }
 fn copy(ctx: &Context) -> Result<()> {
     ctx.check_root()?;
+    let journal_dir = Dir::open(&ctx.journal_path)?;
+    if let Some(journal) = Journal::load(Dir::open(&ctx.journal_path)?, &ctx.request_digest, true)?
+    {
+        if journal.record.state == "Finalized" {
+            return recover_existing(ctx, journal);
+        }
+        return fail("job already exists; recover instead");
+    }
     if !ctx.request.no_replace_supported {
         result("Unsupported", "None", "no-replace capability not qualified");
         return Ok(());
-    }
-    let journal_dir = Dir::open(&ctx.journal_path)?;
-    if Journal::load(Dir::open(&ctx.journal_path)?, &ctx.request_digest, true)?.is_some() {
-        return fail("job already exists; recover instead");
     }
     if ctx.dst.exists("f")? {
         result("Conflict", "None", "destination exists");
@@ -1007,15 +1063,31 @@ fn copy(ctx: &Context) -> Result<()> {
     if ctx.point("after_stage_identity_record_before_spawn")? {
         return finalize_failure(ctx, &mut journal, "CancelledBeforeCommit");
     }
-    let source_mode = journal.record.source.mode;
-    if let Err(error) = spawn_worker(ctx, &mut journal, source_mode, &stage) {
+    if !matches!(ctx.src.regular("f").and_then(|current| stamp(&current)), Ok(current) if current == journal.record.source)
+    {
+        return finalize_failure(ctx, &mut journal, "FailedBeforeCommit");
+    }
+    let file = stage.open_entry("f", libc::O_RDWR | libc::O_CREAT | libc::O_EXCL, 0o600)?;
+    let output_id = identity(&file)?;
+    stage.sync()?;
+    let worker_result = spawn_worker(ctx, &mut journal, &source, &file);
+    ctx.point("after_worker_exit_before_cleanup")?;
+    if let Err(error) = worker_result {
         eprintln!("{error}");
         return finalize_failure(ctx, &mut journal, "FailedBeforeCommit");
     }
     ctx.point("worker_success_before_staged_record")?;
     journal.save("Staged", None)?;
     ctx.point("after_staged_record_before_verification")?;
-    let file = stage.regular("f")?;
+    if stage.names()? != ["f"]
+        || !matches!(stage.regular("f").and_then(|current| identity(&current)), Ok(current) if current == output_id)
+    {
+        return recovery_required(
+            &mut journal,
+            "StageOwnership",
+            "reserved staging file changed during isolated transfer",
+        );
+    }
     let verified = ctx.staged_matches(&file, &journal.record.source)?;
     journal.record.staged_file = Some(verified);
     if let Err(error) = ctx.original(&journal.record.source) {
@@ -1061,8 +1133,7 @@ fn copy(ctx: &Context) -> Result<()> {
 }
 fn recover(ctx: &Context) -> Result<()> {
     ctx.check_root()?;
-    let Some(mut journal) =
-        Journal::load(Dir::open(&ctx.journal_path)?, &ctx.request_digest, true)?
+    let Some(journal) = Journal::load(Dir::open(&ctx.journal_path)?, &ctx.request_digest, true)?
     else {
         if ctx.dst.exists(STAGE)? || ctx.dst.exists("f")? {
             return fail("no journal for existing output or stage");
@@ -1070,6 +1141,10 @@ fn recover(ctx: &Context) -> Result<()> {
         result("FailedBeforeCommit", "None", "no durable intent");
         return Ok(());
     };
+    recover_existing(ctx, journal)
+}
+
+fn recover_existing(ctx: &Context, mut journal: Journal) -> Result<()> {
     if journal.record.request_digest != ctx.request_digest {
         return fail("request changed since durable reservation");
     }
@@ -1140,11 +1215,20 @@ fn recover(ctx: &Context) -> Result<()> {
         );
         return Ok(());
     }
+    let verdict = if journal.record.state == "RecoveryCleanupIntent" {
+        journal
+            .record
+            .reason
+            .clone()
+            .ok_or("legacy cleanup intent has no original disposition")?
+    } else {
+        "FailedBeforeCommit".into()
+    };
     ctx.original(&journal.record.source)?;
-    if ctx.dst.exists("f")? {
+    if ctx.dst.exists("f")? && verdict != "Conflict" {
         return fail("unexpected external destination during recovery");
     }
-    finalize_failure(ctx, &mut journal, "FailedBeforeCommit")
+    finalize_failure(ctx, &mut journal, &verdict)
 }
 
 extern "C" fn stop_worker_group(_: libc::c_int) {
@@ -1155,7 +1239,8 @@ extern "C" fn stop_worker_group(_: libc::c_int) {
 }
 
 fn worker(args: &[std::ffi::OsString]) -> Result<()> {
-    if args.len() != 7 {
+    let isolated = args[1] == "copy-worker";
+    if args.len() != if isolated { 12 } else { 7 } {
         return fail("invalid worker invocation");
     }
     let parent: u32 = args[6].to_str().ok_or("invalid parent PID")?.parse()?;
@@ -1195,21 +1280,42 @@ fn worker(args: &[std::ffi::OsString]) -> Result<()> {
         }
     }
     let wrapper = std::process::id();
-    let mut transfer = Command::new(Path::new(&args[2]));
-    transfer
-        .args([
-            "--times",
-            "--perms",
-            "--fsync",
-            "--ignore-times",
-            "--no-owner",
-            "--no-group",
-        ])
-        .arg(&args[5])
-        .arg("--")
-        .arg(&args[3])
-        .arg(&args[4])
-        .stdin(Stdio::null());
+    let mut transfer = if isolated {
+        let mut command = Command::new("/usr/bin/unshare");
+        command
+            .args([
+                "--user",
+                "--map-current-user",
+                "--keep-caps",
+                "--mount",
+                "--propagation",
+                "private",
+            ])
+            .arg(std::env::current_exe()?)
+            .arg("isolated-worker")
+            .args(&args[2..6])
+            .args(&args[7..])
+            .arg(fs::read_link("/proc/self/ns/user")?)
+            .arg(fs::read_link("/proc/self/ns/mnt")?);
+        command
+    } else {
+        let mut command = Command::new(Path::new(&args[2]));
+        command
+            .args([
+                "--times",
+                "--perms",
+                "--fsync",
+                "--ignore-times",
+                "--no-owner",
+                "--no-group",
+            ])
+            .arg(&args[5])
+            .arg("--")
+            .arg(&args[3])
+            .arg(&args[4]);
+        command
+    };
+    transfer.stdin(Stdio::null());
     // SAFETY: child setup uses only syscalls; rsync inherits the dedicated process group.
     unsafe {
         transfer.pre_exec(move || {
@@ -1234,8 +1340,11 @@ fn main_inner() -> Result<()> {
         .get(1)
         .and_then(|s| s.to_str())
         .ok_or("usage: file-manager-copy copy|recover JOURNAL [BARRIER]")?;
-    if operation == "worker" {
+    if matches!(operation, "worker" | "copy-worker") {
         return worker(&args);
+    }
+    if operation == "isolated-worker" {
+        return isolated_worker::run(&args);
     }
     if !(3..=4).contains(&args.len()) {
         return fail("usage: file-manager-copy copy|recover JOURNAL [BARRIER]");
