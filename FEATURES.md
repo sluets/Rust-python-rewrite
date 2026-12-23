@@ -1,5 +1,9 @@
 # Verification ledger
 
+## File manager validation checkpoint 8 · 22 December 2026
+
+Added cleanup inventory and identity revalidation, and registered AR09/10 interference cases. Both passed at the specified barrier, with 63/63 quick and history audit cases, 67 checker controls, 12 confirmed I/O schedules and 114 repeat recoveries. Strict Clippy and offline build passed. AR12–16 and remaining ownership and qualification requirements stay open. Evidence in `file-manager/TEST-LEDGER.md`.
+
 ## File manager validation checkpoint 7 · 22 December 2026
 
 Separated historical copy receipts from timestamped current destination observations. AR04/05 and AR07/08 passed, along with 61 quick cases and history audits, 67 checker controls and 110 repeat recoveries. Locked offline build and strict Clippy passed. AR09/10 and AR12–16 and further gate requirements remain open. Evidence in `file-manager/TEST-LEDGER.md`.

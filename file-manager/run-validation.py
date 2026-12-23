@@ -61,6 +61,10 @@ def quick_options(case):
                  "E07": "journal-write-8-enospc", "E08": "journal-sync-6-eio", "E09": "coordinator-stage-sync", "E10": "stage-short-write",
                  "K07": "worker-wait", "K08": "partial-wait",
                  "K08b": "partial-worker-only"}
+    if name in ("AR09", "AR10"):
+        cleanup = faults[1]
+        cleanup_actions = {"insert_foreign_before_unlink": "cleanup-foreign", "replace_stage_before_unlink": "cleanup-replace"}
+        return options | {"fault": "publish-rename", "barrier": cleanup["at"], "barrier_action": cleanup_actions[cleanup["action"]]}
     if name in injection:
         return options | {"fault": injection[name]}
     if name in ("W02", "W03"):
@@ -815,6 +819,26 @@ def invoke(engine, journal, log, operation="copy", barrier=None, barrier_action=
                     process.stdin.flush()
                 elif barrier_action in ("cancel", "continue"):
                     process.stdin.write(b"cancel\n" if barrier_action == "cancel" else b"continue\n")
+                    process.stdin.flush()
+                elif barrier_action in ("cleanup-foreign", "cleanup-replace"):
+                    stage = fixture / "dst/.fm-staging-copy-v1"
+                    if barrier_action == "cleanup-foreign":
+                        target = stage / ".f.unrelated"
+                        write_fixture_file(target, b"third\n")
+                        observed_identities["foreign_file"] = list(identity(target))
+                        emit(log, "interference_observed", action=barrier_action, target=str(target), identity=observed_identities["foreign_file"], sha256=digest_bytes(target.read_bytes()))
+                    else:
+                        target = stage / "f"
+                        original = identity(target)
+                        aside = fixture / "dst/aside"
+                        target.rename(aside)
+                        write_fixture_file(target, b"new\n")
+                        replacement = identity(target)
+                        if identity(aside) != original or replacement == original or target.read_bytes() != aside.read_bytes():
+                            raise FaultEvidenceError("stage replacement did not preserve original and substitute identical bytes")
+                        observed_identities["replacement_file"] = list(replacement)
+                        emit(log, "interference_observed", action=barrier_action, target=str(target), original=list(original), replacement=list(replacement), sha256=digest_bytes(target.read_bytes()))
+                    process.stdin.write(b"continue\n")
                     process.stdin.flush()
                 elif barrier_action in ("committed-remove", "committed-replace", "rival-remove-source"):
                     target = fixture / "dst/f"
