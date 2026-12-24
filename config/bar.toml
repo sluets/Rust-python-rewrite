@@ -1,8 +1,8 @@
-scale = 1.0 # proportional UI zoom (0.5–2.0)
+scale = 1.1 # proportional UI zoom (0.5–2.0)
 # Omit a group to hide it. "space" absorbs remaining width.
 modules = ["workspaces", "media", "space", "tray", "network", "bluetooth", "volume", "timer", "clock"]
 height = 38
-text_y_offset = -2 # negative moves text up, positive moves it down (logical pixels)
+text_y_offset = -1 # negative moves text up, positive moves it down (logical pixels)
 margin = 8
 gap = 2
 # Gaps between workspace buttons and extra padding on each side of labels
