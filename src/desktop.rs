@@ -16,6 +16,8 @@ use std::{
     cmp::Reverse,
     collections::HashMap,
     io,
+    io::Read,
+    os::{fd::AsRawFd, unix::net::UnixStream},
     path::{Path, PathBuf},
     process::Command,
 };
@@ -107,6 +109,51 @@ pub struct Catalog {
     selection: Option<Selection>,
 }
 
+/// A single startup result. The socket closes on completion or panic, so the
+/// existing event wait never needs a timer to check the catalog.
+pub struct CatalogStartup {
+    pub origin: Option<std::time::Instant>,
+    ready: UnixStream,
+    worker: Option<std::thread::JoinHandle<io::Result<Catalog>>>,
+}
+
+impl CatalogStartup {
+    pub fn start(bookmarks: Option<PathBuf>, rebuild: bool) -> io::Result<Self> {
+        let (ready, wake) = UnixStream::pair()?;
+        ready.set_nonblocking(true)?;
+        let worker = crate::startup::spawn("launcher-catalog", move || {
+            let result = Catalog::open(bookmarks.as_deref(), rebuild);
+            drop(wake);
+            result
+        })?;
+        Ok(Self {
+            origin: crate::startup::origin(),
+            ready,
+            worker: Some(worker),
+        })
+    }
+
+    pub fn fd(&self) -> i32 {
+        self.ready.as_raw_fd()
+    }
+
+    pub fn take(&mut self) -> Option<io::Result<Catalog>> {
+        if self
+            .ready
+            .read(&mut [0; 1])
+            .is_err_and(|e| e.kind() == io::ErrorKind::WouldBlock)
+        {
+            return None;
+        }
+        let worker = self.worker.take()?;
+        Some(
+            worker
+                .join()
+                .unwrap_or_else(|_| Err(io::Error::other("Launcher discovery failed"))),
+        )
+    }
+}
+
 enum Selection {
     Open(usize),
     Move(usize),
@@ -171,9 +218,12 @@ fn builtins() -> impl Iterator<Item = Entry> {
 }
 
 impl Catalog {
-    pub fn open(bookmark_database: Option<&Path>) -> io::Result<Self> {
+    fn open(bookmark_database: Option<&Path>, rebuild: bool) -> io::Result<Self> {
         let mut entries = gio::entries()?;
+        crate::startup::stage("gio_enumeration");
+        crate::startup::count("desktop_entries", entries.len());
         entries.extend(builtins());
+        crate::startup::stage("builtins");
         if let Some(path) = bookmark_database {
             let bookmarks = bookmarks::read(path)?;
             eprintln!(
@@ -181,20 +231,18 @@ impl Catalog {
                 bookmarks.len()
             );
             entries.extend(bookmarks);
+            crate::startup::stage("bookmarks");
         }
         entries.sort_by_cached_key(|entry| (entry.name.to_lowercase(), entry.id.clone()));
+        crate::startup::stage("catalog_sort");
         let lookup = icons::Icons::open();
-        let icons = entries
-            .iter()
-            .map(|entry| {
-                let icon = entry.icon.as_deref()?;
-                if entry.builtin.is_some() {
-                    Some(icon.into())
-                } else {
-                    lookup.find(icon)
-                }
-            })
-            .collect();
+        crate::startup::stage("icon_themes");
+        let icons = lookup.catalog_icons(&entries, rebuild);
+        crate::startup::stage("icon_resolution");
+        lookup.report_probes();
+        if crate::startup::enabled() {
+            crate::startup::count("resolved_icons", icons.iter().flatten().count());
+        }
         let mut catalog = Self {
             entries,
             visible: Vec::new(),
@@ -203,7 +251,9 @@ impl Catalog {
             hidden_only: false,
             selection: None,
         };
+        crate::startup::stage("preferences_and_history");
         catalog.rebuild();
+        crate::startup::stage("visible_sort");
         Ok(catalog)
     }
     pub fn icons(&self) -> Vec<Option<String>> {

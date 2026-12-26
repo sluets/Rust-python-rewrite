@@ -29,7 +29,41 @@ Add opt-in startup profiling using `std::time::Instant`, disabled by default. Re
 
 Compare first launch after login, launch after extended inactivity and at least ten consecutive warm launches. Record median and worst-case timings; compare against the mock launcher and window switcher where available. Distinguish first visible frame from catalog readiness and, if measurable, actual compositor presentation. Do not flush system caches or log private bookmark/history contents.
 
+### Desktop baseline · 26 December 2026
+
+The opt-in profile and [repeatable live runner](docs/LAUNCHER.md#startup-profiling) are available. These measurements use the 0.2-dev16 working tree based on 59e2723, Rust 1.90.0 release, Hyprland, Radeon RX 9070 XT, Mesa 26.3.2 and repository-local temporary and XDG cache paths. Each mode started once, followed by ten fresh processes. No cache flush or application selection. Timings start at Rust argument parsing and exclude the launch script and any build.
+
+| Mode | Initial swap / presentation (ms) | Warm swap median / worst (ms) | Warm presentation median / worst (ms) |
+| --- | ---: | ---: | ---: |
+| Installed applications | 90.77 / 95.74 | 88.12 / 92.47 | 99.52 / 105.19 |
+| Simulated launcher | 70.81 / 77.66 | 67.48 / 72.92 | 77.03 / 84.73 |
+| Window switcher | 73.64 / 80.72 | 69.57 / 71.77 | 80.85 / 83.93 |
+
+All 30 warm presentations were for the second submitted frame. The first swap alone understates the elapsed time to the first visible frame in these runs. The first sample in each series was taken during an existing session. First login, extended inactivity and Intel laptop measurements remain open.
+
+Installed applications reached catalog readiness in 22.21 ms median and 22.91 ms worst. Median stage costs were font initialization 38.93 ms, EGL display 18.36 ms, icon resolution 12.67 ms, three SQLite calls combined 5.70 ms, and GIO enumeration 3.12 ms. Icon discovery and lookup performed 12,145 metadata and candidate file checks across 676 locations, with 34 desktop entries and five built-ins. The first draw took 3.86 ms including 3.22 ms of glyph preparation. The simulated launcher also spent 39.68 ms on fonts. The three-second delay did not occur in these samples. Capture the slow path before attributing it to a particular stage.
+
+### Parallel startup and icon cache · 26 December 2026
+
+The reported multi-second delay occurs mainly on the work laptop. The AMD samples below establish a comparison for that machine. The slow laptop path still needs a trace.
+
+| Installed launcher, ten fresh warm starts | First swap median / worst (ms) | First presentation median / worst (ms) | Icon probes |
+| --- | ---: | ---: | ---: |
+| Sequential baseline | 88.12 / 92.47 | 99.52 / 105.19 | 12,145 |
+| Parallel font and catalog startup | 47.26 / 50.26 | 59.78 / 59.98 | 12,145 |
+| Parallel startup with lookup cache | 48.75 / 49.94 | 59.60 / 61.62 | 711 |
+
+The 40% median presentation improvement came mainly from overlapping discovery with graphics setup. Font initialization remained the longest worker stage, at 43.52 ms median, with 15.58 ms of remaining wait after renderer setup. Warm icon resolution fell from 13.40 to 1.24 ms across the two parallel builds. The cache reduced catalog work while the first presented frame remained close to 60 ms. The 50 ms presentation target remains open.
+
+The initial cache miss took 60.85 ms to present. A forced rebuild took 59.06 ms. These were fresh launches on an existing desktop session. A separate run holding an exclusive lock on a synthetic preferences database presented after 57.28 ms. Results arrived after the lock was released at 669.40 ms. The launcher accepts text during discovery and applies the current query when results arrive. A second blocked run closed with both SQLite helper processes gone before lock release.
+
+### Work laptop follow-up
+
+Capture a single `--profile-startup` report after login and again after the usual period of inactivity. Compare the first swap, presentation and catalog readiness with ten warm launches. When the window appears early and the results arrive late, inspect GIO, icon resolution and each SQLite invocation. When the window itself is late, compare the parallel font discovery time and remaining wait with EGL setup. A late presentation after an early swap points to the display path. Use the matching checkout-local cache paths for comparisons. Keep a trace of the reported slow start before changing the font selection or desktop entry discovery.
+
 ## Phase 2 — Persistent incremental catalog cache
+
+Current implementation caches named icon lookups and misses only. The launcher still enumerates desktop entries through GIO on each launch, and reads SQLite and explicitly enabled bookmarks live. This preserves current desktop visibility and launch validation while avoiding repeated exhaustive icon searches. The rest of this section describes the proposed broader catalog cache.
 
 Store a disposable, versioned cache under `$XDG_CACHE_HOME` (fallback `~/.cache`), using the project's existing application namespace. A suggested filename is `application-catalog.cache`.
 
@@ -107,12 +141,10 @@ These are aspirational targets, not measured guarantees. Report cache-miss/rebui
 - [ ] Close during refresh; verify no orphan workers or additional idle resource usage.
 - [ ] Verify keyboard navigation, focus, scroll position and appearance during asynchronous updates.
 
-## Implementation order
+## Remaining implementation order
 
-1. Profile and establish a baseline.
-2. Implement persistent catalog and icon-path caching with incremental invalidation.
-3. Defer off-screen icon work and reconcile cached entries after first frame where safe.
-4. Benchmark and address remaining measured bottlenecks.
-5. Run regression tests and document results before merging.
+1. Capture the first login and post-inactivity startup profiles on the work laptop, followed by ten warm launches.
+2. Compare the slow stage with the desktop baseline. Decide whether further caching or font work is warranted.
+3. Check keyboard navigation, focus and scroll position during delayed catalog delivery. Repeat affected regression tests and record results.
 
-No production changes have been made by this proposal. The exact cache format, namespace, synchronization mechanism and timing thresholds should be verified against the current repository and local profiling results.
+The current icon cache uses versioned JSON under `target/runtime-cache/shell-lab/launcher-icons.json` or the checkout-local XDG cache directory. A nonblocking lock and generation check protect publication. A broader metadata cache remains a proposal pending laptop evidence.

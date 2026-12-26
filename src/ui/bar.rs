@@ -3,11 +3,11 @@ use crate::hyprland::workspaces::Label;
 
 // Private-use bar glyphs. Shape and measure with
 // the patched font explicitly, independent of the configured text font.
-const BAR_ICON_FONT: &str = "JetBrainsMono Nerd Font Propo";
+pub(crate) const BAR_ICON_FONT: &str = "JetBrainsMono Nerd Font Propo";
 const PLAY_GLYPH: &str = "\u{f040a}";
 const PAUSE_GLYPH: &str = "\u{f03e4}";
 
-fn utility_icon(module: Module) -> Option<&'static str> {
+pub(crate) fn utility_icon(module: Module) -> Option<&'static str> {
     match module {
         Module::Network => Some("\u{f1eb}"),
         Module::Bluetooth => Some("\u{f00af}"),

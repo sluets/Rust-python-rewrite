@@ -636,7 +636,7 @@ fn tray_icon_tint_preserves_alpha_contrast_and_texture() {
 }
 
 #[test]
-#[ignore = "requires a player with local artwork, position and Mesa surfaceless EGL"]
+#[ignore = "requires a player with artwork, position and Mesa surfaceless EGL"]
 fn current_player_media_panel_pixels() {
     use crate::media::Feed;
     let mut feed = Feed::start().unwrap();
@@ -647,8 +647,25 @@ fn current_player_media_panel_pixels() {
     };
     // SAFETY: the descriptor is borrowed and lives throughout the bounded wait.
     assert_eq!(unsafe { libc::poll(&mut event, 1, 2000) }, 1);
-    let reading = feed.take().expect("player reading");
-    assert!(reading.artwork.is_some(), "Player has no local album art");
+    let mut reading = feed.take().expect("player reading");
+    if reading.spotify
+        && reading
+            .artwork
+            .as_deref()
+            .is_some_and(|s| s.starts_with("https://"))
+    {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(6);
+        while reading.cover.is_none() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "Spotify cover unavailable"
+            );
+            if unsafe { libc::poll(&mut event, 1, 1000) } > 0 {
+                reading = feed.take().expect("player update");
+            }
+        }
+    }
+    assert!(reading.artwork.is_some(), "Player has no album art");
     assert!(
         reading.position.is_some() && reading.length_us.is_some(),
         "Player has no seek timeline"
@@ -669,11 +686,16 @@ fn current_player_media_panel_pixels() {
         .paint
         .iter()
         .find_map(|paint| match paint {
-            Paint::Artwork { key, .. } => Some(key),
+            Paint::Artwork { key, .. } | Paint::TraySource(_, key, ..) => Some(key),
             _ => None,
         })
         .expect("art scene command");
-    assert_eq!(scene.sliders.len(), 1);
+    assert!(
+        scene
+            .sliders
+            .iter()
+            .any(|(_, _, _, action)| matches!(action(128), Action::Seek(128)))
+    );
     let display = egl::Display::new(None).unwrap();
     let mut window = display.offscreen().unwrap();
     window.current(width, height).unwrap();

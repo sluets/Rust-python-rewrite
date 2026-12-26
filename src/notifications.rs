@@ -34,6 +34,13 @@ pub(crate) fn send_music_notice(
     gio::send_music_notice(session, artist, title, artwork)
 }
 
+pub(crate) fn send_spotify_notice(
+    session: &crate::media::gio::SessionConnection,
+    reading: &crate::media::Reading,
+) -> io::Result<()> {
+    gio::send_spotify_notice(session, reading)
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Notice {
     pub id: u32,
@@ -112,12 +119,25 @@ pub enum Intent {
 struct Current {
     notice: Option<Notice>,
     deadline: Option<Instant>,
+    show_at: Option<Instant>,
     next_id: u32,
     generation: u64,
 }
 
 impl Current {
-    fn notify(&mut self, incoming: Incoming, now: Instant) -> (u32, Option<u32>) {
+    fn notify(&mut self, mut incoming: Incoming, now: Instant) -> (u32, Option<u32>) {
+        // Spotify sends a separate song notice with an opaque action key
+        // and a Skip label. Its summary is the track title.
+        let native_song = incoming.app_name.eq_ignore_ascii_case("Spotify")
+            && incoming
+                .actions
+                .iter()
+                .any(|(_, label)| label.eq_ignore_ascii_case("Skip"));
+        if native_song {
+            incoming
+                .actions
+                .retain(|(_, label)| !label.eq_ignore_ascii_case("Skip"));
+        }
         let replacement = self
             .notice
             .as_ref()
@@ -137,11 +157,26 @@ impl Current {
             },
             |notice| notice.id,
         );
+        // If the artwork arrived first, acknowledge and retire the duplicate
+        // without disturbing the visible card or its expiration.
+        if native_song
+            && incoming.actions.is_empty()
+            && replacement.is_none()
+            && self.notice.as_ref().is_some_and(|notice| {
+                notice.app_name == "Shell Lab Spotify" && notice.body == incoming.summary
+            })
+        {
+            return (id, Some(id));
+        }
         self.generation = self.generation.wrapping_add(1);
         self.deadline = match incoming.timeout {
             0 => None,
             value => Some(now + Duration::from_millis(if value < 0 { 5000 } else { value as u64 })),
         };
+        // Allow the bar to finish loading the cover. A standalone daemon
+        // still displays the native text after one bounded wait.
+        self.show_at = (native_song && incoming.actions.is_empty() && incoming.timeout == -1)
+            .then(|| now + Duration::from_secs(1));
         self.notice = Some(Notice {
             id,
             generation: self.generation,
@@ -155,12 +190,25 @@ impl Current {
         (id, superseded)
     }
 
+    fn next_deadline(&self) -> Option<Instant> {
+        self.show_at.or(self.deadline)
+    }
+
+    fn show_if_due(&mut self, now: Instant) -> bool {
+        if self.show_at.is_some_and(|at| at <= now) {
+            self.show_at = None;
+            return true;
+        }
+        false
+    }
+
     fn close(&mut self, id: u32) -> bool {
         if self.notice.as_ref().is_none_or(|notice| notice.id != id) {
             return false;
         }
         self.notice = None;
         self.deadline = None;
+        self.show_at = None;
         true
     }
 }
@@ -270,6 +318,40 @@ mod tests {
             resident: false,
         }
     }
+    #[test]
+    fn spotify_song_waits_for_artwork_and_hides_only_its_skip_action() {
+        let now = Instant::now();
+        let mut current = Current::default();
+        let native = || {
+            let mut song = incoming(0, -1);
+            song.app_name = "Spotify".into();
+            song.actions.push(("opaque-id".into(), "Skip".into()));
+            song
+        };
+        let (id, _) = current.notify(native(), now);
+        assert!(current.notice.as_ref().unwrap().actions.is_empty());
+        assert!(!current.show_if_due(now));
+        assert!(current.show_if_due(now + Duration::from_secs(1)));
+        assert!(!current.show_if_due(now + Duration::from_secs(2)));
+        assert!(current.close(id));
+
+        let (id, _) = current.notify(native(), now);
+        let mut rich = incoming(0, -1);
+        rich.app_name = "Shell Lab Spotify".into();
+        rich.body = "Summary".into();
+        let (rich_id, retired) = current.notify(rich, now);
+        assert_eq!(retired, Some(id));
+        assert!(current.show_at.is_none());
+        let (late, retired) = current.notify(native(), now);
+        assert_eq!(retired, Some(late));
+        assert_eq!(current.notice.as_ref().unwrap().id, rich_id);
+        let mut other = incoming(0, -1);
+        other.actions.push(("skip".into(), "Skip".into()));
+        current.notify(other, now);
+        assert_eq!(current.notice.as_ref().unwrap().actions.len(), 1);
+        assert!(current.show_at.is_none());
+    }
+
     #[test]
     fn replacement_preserves_id_and_replaces_deadline() {
         let now = Instant::now();

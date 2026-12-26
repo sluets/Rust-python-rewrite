@@ -56,6 +56,15 @@ fn music_candidate(name: &str) -> bool {
         )
 }
 
+fn is_spotify(name: &str) -> bool {
+    name.strip_prefix("org.mpris.MediaPlayer2.")
+        .is_some_and(|app| {
+            app.split('.')
+                .next()
+                .is_some_and(|name| name.eq_ignore_ascii_case("spotify"))
+        })
+}
+
 #[test]
 fn browser_names_are_excluded_before_discovery() {
     for player in [
@@ -122,6 +131,8 @@ api! {
     variant_string: "g_variant_get_string" => unsafe extern "C" fn(Handle, *mut usize) -> Str,
     variant_bool: "g_variant_get_boolean" => unsafe extern "C" fn(Handle) -> c_int,
     variant_i64: "g_variant_get_int64" => unsafe extern "C" fn(Handle) -> i64,
+    variant_u64: "g_variant_get_uint64" => unsafe extern "C" fn(Handle) -> u64,
+    object_path: "g_variant_is_object_path" => unsafe extern "C" fn(Str) -> c_int,
     variant_double: "g_variant_get_double" => unsafe extern "C" fn(Handle) -> f64,
     variant_inner: "g_variant_get_variant" => unsafe extern "C" fn(Handle) -> Handle,
     new_string: "g_variant_new_string" => unsafe extern "C" fn(Str) -> Handle,
@@ -320,7 +331,7 @@ impl Drop for Variant {
     }
 }
 
-struct Proxy(Object);
+struct Proxy(Object, bool);
 impl Proxy {
     fn property(&self, key: &CStr) -> Option<Variant> {
         Variant::from_owned(unsafe { (api().unwrap().property)(self.0.0, key.as_ptr()) })
@@ -346,6 +357,27 @@ impl Proxy {
         let flag = |key| self.property(key).is_some_and(|v| v.boolean());
         let control = flag(c"CanControl");
         let metadata = self.property(c"Metadata");
+        let track_id = metadata.as_ref().and_then(|m| {
+            m.lookup(c"mpris:trackid", c"o")
+                .and_then(|v| v.string())
+                .or_else(|| {
+                    // Spotify sends a string. Check it before constructing SetPosition's
+                    // object path, which GLib requires to be valid.
+                    let id = m.lookup(c"mpris:trackid", c"s")?.string()?;
+                    let path = CString::new(id.as_str()).ok()?;
+                    (unsafe { (api()?.object_path)(path.as_ptr()) } != 0).then_some(id)
+                })
+        });
+        let length_us = metadata
+            .as_ref()
+            .and_then(|m| {
+                if let Some(value) = m.lookup(c"mpris:length", c"t") {
+                    // The lookup checks the exact type and owns the variant.
+                    return Some(unsafe { (api()?.variant_u64)(value.0) });
+                }
+                u64::try_from(m.lookup(c"mpris:length", c"x")?.integer()?).ok()
+            })
+            .filter(|value| *value > 0 && *value <= i64::MAX as u64);
         Some(Reading {
             connection_generation: 0,
             owner: name,
@@ -364,21 +396,21 @@ impl Proxy {
             next: control && flag(c"CanGoNext"),
             previous: control && flag(c"CanGoPrevious"),
             stopped: status == "Stopped",
-            track_id: metadata
-                .as_ref()
-                .and_then(|m| m.lookup(c"mpris:trackid", c"o"))
-                .and_then(|v| v.string()),
-            length_us: metadata
-                .as_ref()
-                .and_then(|m| m.lookup(c"mpris:length", c"x"))
-                .and_then(|v| v.integer())
-                .and_then(|value| u64::try_from(value).ok())
-                .filter(|value| *value > 0),
+            track_id,
+            length_us,
+            spotify: self.1,
+            cover: None,
             artwork: metadata
                 .as_ref()
                 .and_then(|m| m.lookup(c"mpris:artUrl", c"s"))
                 .and_then(|v| v.string())
-                .and_then(|uri| artwork_path(&uri)),
+                .and_then(|uri| {
+                    if self.1 && super::spotify::is_cover(&uri) {
+                        Some(uri)
+                    } else {
+                        artwork_path(&uri)
+                    }
+                }),
             position: None,
             rate_milli,
             can_seek: control && flag(c"CanSeek"),
@@ -591,7 +623,8 @@ impl Players {
                 )
             });
             if let Some(proxy) = proxy {
-                self.proxies.insert(name, Proxy(proxy));
+                let spotify = is_spotify(&name);
+                self.proxies.insert(name, Proxy(proxy, spotify));
             }
         }
     }
@@ -641,16 +674,7 @@ impl Players {
         // players are paused. A newly playing player takes precedence.
         let mut selected = readings
             .iter()
-            .find(|(name, r)| {
-                r.playing
-                    && name
-                        .strip_prefix("org.mpris.MediaPlayer2.")
-                        .is_some_and(|app| {
-                            app.split('.')
-                                .next()
-                                .is_some_and(|name| name.eq_ignore_ascii_case("spotify"))
-                        })
-            })
+            .find(|(_, r)| r.playing && r.spotify)
             .or_else(|| {
                 readings
                     .iter()
@@ -692,6 +716,12 @@ impl Players {
             seek.or(previous.position)
         };
         selected
+    }
+
+    pub(super) fn notify_spotify(&self, reading: &Reading) {
+        if crate::notifications::send_spotify_notice(&self.connection, reading).is_err() {
+            eprintln!("Spotify notification unavailable");
+        }
     }
 
     #[cfg(test)]
@@ -777,8 +807,8 @@ impl Players {
             let (Ok(track_id), Ok(micros)) = (CString::new(track_id), i64::try_from(micros)) else {
                 return false;
             };
-            // SAFETY: track_id was read as a D-Bus object path, not an arbitrary
-            // string. The tuple consumes its floating children.
+            // SAFETY: the current proxy validated the matching object path.
+            // The tuple consumes its floating children.
             let parameters = unsafe {
                 let api = api().unwrap();
                 let children = [

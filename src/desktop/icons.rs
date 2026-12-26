@@ -1,12 +1,17 @@
 //! Resolve desktop entry icons through XDG icon themes and pixmaps.
 use std::{
+    cell::Cell,
     collections::HashSet,
     env, fs,
     path::{Component, Path, PathBuf},
 };
 
+mod cache;
+const EXTENSIONS: [&str; 5] = ["svg", "png", "webp", "jpg", "jpeg"];
+
 pub(crate) struct Icons {
     locations: Vec<PathBuf>,
+    probes: Option<Cell<usize>>,
 }
 
 impl Icons {
@@ -35,6 +40,7 @@ impl Icons {
             .collect();
         let mut icons = Self {
             locations: Vec::new(),
+            probes: crate::startup::enabled().then(Cell::default),
         };
         let mut seen = HashSet::new();
         icons.add_theme(&roots, theme, preferred, &mut seen);
@@ -71,6 +77,7 @@ impl Icons {
                 self.locations.push(theme_dir.join(relative));
             }
             let index = theme_dir.join("index.theme");
+            self.record_probe();
             if !index
                 .metadata()
                 .is_ok_and(|metadata| metadata.is_file() && metadata.len() <= 1_048_576)
@@ -98,37 +105,91 @@ impl Icons {
         }
     }
 
+    fn record_probe(&self) {
+        if let Some(probes) = &self.probes {
+            probes.set(probes.get() + 1);
+        }
+    }
+
+    pub(super) fn report_probes(&self) {
+        if let Some(probes) = &self.probes {
+            crate::startup::count("icon_filesystem_probes", probes.get());
+            crate::startup::count("icon_search_locations", self.locations.len());
+        }
+    }
+
     pub fn find(&self, value: &str) -> Option<String> {
         let path = Path::new(value);
         if path.is_absolute() {
             return supported(path)
                 .then_some(path)
-                .filter(|path| path.is_file())
+                .filter(|path| {
+                    self.record_probe();
+                    path.is_file()
+                })
                 .and_then(Path::to_str)
                 .map(str::to_owned);
         }
         if !plain_name(value) {
             return None;
         }
-        for location in &self.locations {
-            for extension in ["svg", "png", "webp", "jpg", "jpeg"] {
-                let name = if supported(path) {
-                    value.to_owned()
-                } else {
-                    format!("{value}.{extension}")
-                };
-                let candidate = location.join(name);
-                if candidate.is_file()
-                    && let Some(path) = candidate.to_str()
-                {
-                    return Some(path.to_owned());
-                }
-                if supported(path) {
-                    break;
+        self.resolve(value).map(|(_, path)| path)
+    }
+
+    fn resolve(&self, value: &str) -> Option<((usize, usize), String)> {
+        let extensions = if supported(Path::new(value)) {
+            1
+        } else {
+            EXTENSIONS.len()
+        };
+        for location in 0..self.locations.len() {
+            for extension in 0..extensions {
+                let choice = (location, extension);
+                if let Some(path) = self.candidate(value, choice) {
+                    return Some((choice, path));
                 }
             }
         }
         None
+    }
+
+    fn candidate(&self, value: &str, (location, extension): (usize, usize)) -> Option<String> {
+        let directory = self.locations.get(location)?;
+        let suffix = EXTENSIONS.get(extension)?;
+        let candidate = if supported(Path::new(value)) {
+            directory.join(value)
+        } else {
+            directory.join(format!("{value}.{suffix}"))
+        };
+        self.record_probe();
+        candidate
+            .is_file()
+            .then_some(candidate.as_path())?
+            .to_str()
+            .map(str::to_owned)
+    }
+
+    pub(super) fn catalog_icons(
+        &self,
+        entries: &[super::Entry],
+        rebuild: bool,
+    ) -> Vec<Option<String>> {
+        let mut cache = cache::Cache::load(self, rebuild);
+        let icons = entries
+            .iter()
+            .map(|entry| {
+                let value = entry.icon.as_deref()?;
+                if entry.builtin.is_some() {
+                    Some(value.to_owned())
+                } else if !plain_name(value) {
+                    self.find(value)
+                } else {
+                    cache.lookup(self, value)
+                }
+            })
+            .collect();
+        cache.publish(self);
+        icons
     }
 }
 

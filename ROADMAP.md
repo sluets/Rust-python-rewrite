@@ -1,5 +1,15 @@
 # Delivery checkpoints
 
+## Next shell session · 26 December 2026
+
+**Start with the theme editor preview.** Wi-Fi, Bluetooth and volume already use the live bar’s glyphs and font. Extend the preview to show normal, hovered, selected and pressed states using shared bar styling. Check preset switching, Escape cancellation, save and live reload on both monitors. Preserve the current appearance and local theme. Complete the configuration audit before moving bracket or hover settings between files. See the [refinement plan](shell_refinement_and_hardening.md#preview-corrections).
+
+**Launcher follow-up on the work laptop.** Capture a slow start after inactivity with `./run.sh --app applications --profile-startup`. Compare presentation with catalog readiness and the [desktop results](launcher_improvements.md#parallel-startup-and-icon-cache--26-december-2026). The AMD median fell from 99.52 to 59.60 ms. The reported laptop delay remains open.
+
+The current 0.2-dev16 working tree also includes Spotify artwork, timeline and notification fixes, and single-instance reopening across regular workspaces. See the [verification ledger](FEATURES.md) for the 188-test checkpoint and live results. Keep music independent. File-manager work and process consolidation are deferred.
+
+## Earlier checkpoints
+
 - [x] Rev 0a — Python references, audit and historical regression procedures.
 - [x] Rev 0b — native Rust architecture and mock GUI scope.
 - [x] Rev 0.1-dev4c — visual baseline with six surfaces and shared gradient styling.

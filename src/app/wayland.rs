@@ -56,6 +56,9 @@ handler!(wl_registry, WlRegistry, (), |a, r, e, _id, q| {
                 g.seat = Some((name, r.bind::<wl_seat::WlSeat, _, _>(name, 5, q, ())));
             }
             "wp_viewporter" => g.viewporter = Some(r.bind(name, 1, q, ())),
+            "wp_presentation" if a.profile_startup => {
+                g.presentation = Some(r.bind(name, version.min(2), q, ()));
+            }
             "wp_fractional_scale_manager_v1" => g.fractions = Some(r.bind(name, 1, q, ())),
             "wp_cursor_shape_manager_v1" => g.cursors = Some(r.bind(name, 1, q, ())),
             _ => (),
@@ -148,12 +151,52 @@ handler!(xdg_wm_base, XdgWmBase, (), |a, o, e, _id, _q| {
         }
     }
 });
+handler!(wp_presentation, WpPresentation, (), |a, _o, e, _id, _q| {
+    if let wp_presentation::Event::ClockId { clk_id } = e {
+        a.globals.presentation_clock = Some(clk_id);
+    }
+});
+handler!(
+    wp_presentation_feedback,
+    WpPresentationFeedback,
+    u64,
+    |a, _o, e, token, _q| {
+        let Some(start) = a.globals.presentation_start else {
+            return;
+        };
+        match e {
+            wp_presentation_feedback::Event::Presented {
+                tv_sec_hi,
+                tv_sec_lo,
+                tv_nsec,
+                ..
+            } => {
+                a.globals.presentation_start = None;
+                if let Some(presentation) = a.globals.presentation.take() {
+                    presentation.destroy();
+                }
+                let seconds = (u64::from(tv_sec_hi) << 32) | u64::from(tv_sec_lo);
+                eprintln!("startup presented_frame={token}");
+                crate::startup::presented(start, a.globals.presentation_clock, seconds, tv_nsec);
+            }
+            wp_presentation_feedback::Event::Discarded => {
+                // A newer buffer (often the first with icons) can replace
+                // the first submission before the next display refresh.
+                eprintln!("startup discarded_frame={token}");
+            }
+            _ => (),
+        }
+    }
+);
 handler!(xdg_surface, XdgSurface, Id, |a, o, e, id, _q| {
     if let xdg_surface::Event::Configure { serial } = e
         && let Some(s) = a.surfaces.get_mut(id)
         && matches!(&s.role,Role::Lab(x,_) if x==o)
     {
         o.ack_configure(serial);
+        if a.profile_startup && !s.ready {
+            crate::startup::stage("surface_configure");
+        }
         s.ready = true;
         s.frames.dirty = true;
     }
@@ -213,6 +256,9 @@ handler!(layer, ZwlrLayerSurfaceV1, Id, |a, o, e, id, _q| {
         } => {
             o.ack_configure(serial);
             let s = a.surfaces.get_mut(id).unwrap();
+            if a.profile_startup && !s.ready {
+                crate::startup::stage("surface_configure");
+            }
             if *id == TOOLTIP {
                 if width != 0 {
                     s.width = width as i32;

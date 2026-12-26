@@ -2,12 +2,14 @@
 use super::*;
 
 pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let started = std::time::Instant::now();
+    let mut profile_startup = false;
+    let mut rebuild_icons = false;
     let mut theme_editor = false;
     let mut music = false;
     let mut music_root = None;
     let mut live_workspaces = false;
     let mut notification_daemon = false;
-    let mut live_timer = false;
     let mut switch_windows = false;
     let mut installed_apps = false;
     let mut live_wallpaper = false;
@@ -18,12 +20,13 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut debug = diagnostics::DebugOptions::default();
     let mut scenario = "normal".to_string();
     let mut args = std::env::args().skip(1);
+    let mut mode = String::from("demo");
     let (mut bars, mut lab, mut software) = (true, true, false);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--demo" => {
+                mode = "demo".into();
                 notification_daemon = false;
-                live_timer = false;
                 live_workspaces = false;
                 switch_windows = false;
                 installed_apps = false;
@@ -37,7 +40,6 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             "--app" => {
                 notification_daemon = false;
-                live_timer = false;
                 theme_editor = false;
                 music = false;
                 live_workspaces = false;
@@ -45,62 +47,63 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 installed_apps = false;
                 live_wallpaper = false;
                 live_power = false;
-                match args.next().as_deref() {
-                    Some("live-timer") => {
-                        live_timer = true;
-                        standalone = None;
+                mode = args.next().ok_or("--app needs a name")?;
+                match mode.as_str() {
+                    "live-timer" | "timer" => {
+                        mode = "timer".into();
+                        standalone = Some(9);
                         bars = false;
                         lab = false;
                     }
-                    Some("notification-daemon") => {
+                    "notification-daemon" => {
                         notification_daemon = true;
                         standalone = None;
                         bars = false;
                         lab = false;
                     }
-                    Some("music") => {
+                    "music" => {
                         music = true;
                         standalone = None;
                         bars = false;
                         lab = true;
                     }
-                    Some("theme") => {
+                    "theme" => {
                         theme_editor = true;
                         standalone = None;
                         bars = false;
                         lab = true;
                     }
-                    Some(mode @ ("windows" | "applications")) => {
+                    mode @ ("windows" | "applications") => {
                         standalone = Some(0);
                         bars = false;
                         lab = false;
                         switch_windows = mode == "windows";
                         installed_apps = mode == "applications";
                     }
-                    Some("power-menu") => {
+                    "power-menu" => {
                         standalone = Some(3);
                         live_power = true;
                         bars = false;
                         lab = false;
                     }
-                    Some("wallpapers") => {
+                    "wallpapers" => {
                         standalone = Some(1);
                         live_wallpaper = true;
                         bars = false;
                         lab = false;
                     }
-                    Some(name) if FILES[..10].contains(&name) => {
+                    name if FILES[..10].contains(&name) => {
                         standalone = FILES[..10].iter().position(|v| *v == name);
                         bars = false;
                         lab = false;
                     }
-                    Some(name @ ("bar" | "live-bar")) => {
+                    name @ ("bar" | "live-bar") => {
                         standalone = None;
                         lab = false;
                         bars = true;
                         live_workspaces = name == "live-bar";
                     }
-                    Some("playground") => {
+                    "playground" => {
                         standalone = None;
                         bars = false;
                         lab = true
@@ -113,6 +116,8 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .map_err(|error| format!("Could not toggle resident bar: {error}"))?;
                 return Ok(());
             }
+            "--profile-startup" => profile_startup = true,
+            "--rebuild-launcher-cache" => rebuild_icons = true,
             "--debug-layout" => debug.layout = true,
             "--debug-input" => debug.input = true,
             "--debug-render" => debug.render = true,
@@ -157,44 +162,71 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "shell-lab --app windows | --app applications | --app wallpapers | --app power-menu"
                 );
                 println!("shell-lab --app applications [--firefox-bookmarks PATH]");
+                println!(
+                    "Use --app applications --rebuild-launcher-cache to refresh icon lookups."
+                );
+                println!(
+                    "Add --profile-startup to --app applications, launcher or windows for first-frame timings."
+                );
                 return Ok(());
             }
             _ => return Err(format!("Unknown argument {arg}").into()),
         }
     }
+    if profile_startup {
+        let mode = match mode.as_str() {
+            "applications" => "applications",
+            "launcher" => "launcher",
+            "windows" => "windows",
+            _ => {
+                return Err(
+                    "--profile-startup requires --app applications, launcher or windows".into(),
+                );
+            }
+        };
+        crate::startup::begin(mode, started);
+    }
     if music_root.is_some() && !music {
         return Err("--music-root requires --app music".into());
     }
-    let music_player = if music {
-        if crate::hyprland::windows::focus_application(
-            crate::music::APP_ID,
-            Some(crate::music::APP_ID),
-        )? {
-            return Ok(());
-        }
-        if crate::music::request_existing()? {
-            return Ok(());
-        }
-        Some(crate::music::Player::open(music_root)?)
-    } else {
-        None
-    };
     if bookmark_database.is_some() && !installed_apps {
         return Err("--firefox-bookmarks requires --app applications".into());
     }
-    if live_timer {
-        match timer::request_open() {
+    if rebuild_icons && !installed_apps {
+        return Err("--rebuild-launcher-cache requires --app applications".into());
+    }
+    if let Some(index @ (3 | 9)) = standalone
+        && (live_power || index == 9)
+    {
+        match timer::request_open(index) {
             Ok(()) => return Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused => {
-                eprintln!("Resident bar unavailable; opening standalone timer");
-                standalone = Some(9);
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::NotFound
+                ) =>
+            {
+                // Keep the standalone mode when no live bar is available.
             }
-            Err(error) => return Err(format!("Could not open resident timer: {error}").into()),
+            Err(error) => return Err(format!("Could not reach the resident bar: {error}").into()),
         }
     }
+    let Some(instance) = instance::Instance::claim(&mode)? else {
+        if profile_startup {
+            return Err(
+                "Startup profile requires a fresh launch. The existing window was reopened.".into(),
+            );
+        }
+        return Ok(());
+    };
+    let timer_control = live_workspaces.then(timer::Control::start).transpose()?;
+    let music_player = music
+        .then(|| crate::music::Player::open(music_root))
+        .transpose()?;
     eprintln!("Shell Lab {}", env!("CARGO_PKG_VERSION"));
     let mut model = MockProvider::default();
     let initial = model.scenario(&scenario)?;
+    crate::startup::stage("setup");
     let window_switcher = switch_windows
         .then(crate::hyprland::windows::Switcher::open)
         .transpose()?;
@@ -202,30 +234,33 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         let rows = switcher.rows();
         eprintln!("Window switcher loaded {} windows", rows.len());
         model.set_open_windows(rows, switcher.destination_name().map(str::to_owned));
+        crate::startup::stage("window_catalog_ready");
     }
     let mut watch = events::Watch::new()?;
     let config = Config::read()?;
-    let desktop_launcher = installed_apps
-        .then(|| crate::desktop::Catalog::open(bookmark_database.as_deref()))
+    crate::startup::stage("configuration");
+    let startup_fonts = (standalone == Some(0))
+        .then(|| {
+            crate::startup::spawn("launcher-fonts", || {
+                let fonts = cosmic_text::FontSystem::new();
+                crate::startup::stage("font_init");
+                fonts
+            })
+        })
         .transpose()?;
-    if let Some(launcher) = &desktop_launcher {
-        let rows = launcher.rows();
-        let web_start = launcher.web_start();
-        eprintln!(
-            "Application launcher loaded {} entries",
-            web_start.unwrap_or(rows.len())
-        );
+    let catalog_startup = installed_apps
+        .then(|| crate::desktop::CatalogStartup::start(bookmark_database, rebuild_icons))
+        .transpose()?;
+    if installed_apps {
         model.set_installed_apps(
-            rows,
-            launcher.icons(),
-            web_start,
+            Vec::new(),
+            Vec::new(),
+            None,
             config.views[0].0.rows.unwrap_or(1) as usize,
         );
+        model.launcher_status("Loading applications…".into());
     }
     let wallpaper_picker = if live_wallpaper {
-        if crate::hyprland::windows::reuse_wallpaper_picker()? {
-            return Ok(());
-        }
         let (picker, status) = crate::wallpaper::Picker::open()?;
         eprintln!("Wallpaper picker: {status}");
         model.set_wallpapers(picker.previews(), status);
@@ -240,7 +275,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         None
     };
     let media_feed = live_workspaces
-        .then(crate::media::Feed::start)
+        .then(crate::media::Feed::start_bar)
         .transpose()?;
     if media_feed.is_some() {
         model.update_media(Default::default(), config.bar.max_title_chars, false);
@@ -283,11 +318,16 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         model.update_clock(clock);
     }
+    crate::startup::stage("before_wayland");
     let conn = Connection::connect_to_env()?;
+    crate::startup::stage("wayland_connect");
     let mut queue = conn.new_event_queue();
     let q = queue.handle();
     conn.display().get_registry(&q, ());
+    let display = egl::Display::new(Some(conn.clone()))?;
+    crate::startup::stage("egl_display");
     let mut app = App {
+        profile_startup,
         editor: if theme_editor {
             Some(editor::ThemeEditor::open(
                 std::path::Path::new("config"),
@@ -297,11 +337,12 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             None
         },
         music_player,
-        resize_requests: Default::default(),
+        window_requests: Default::default(),
         surfaces: HashMap::new(),
         globals: Globals::default(),
-        display: Some(egl::Display::new(Some(conn.clone()))?),
+        display: Some(display),
         renderer: None,
+        startup_fonts,
         last_graphics_reset: None,
         config,
         model,
@@ -310,12 +351,14 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         media_feed,
         notification_feed: None,
         audio_feed,
-        timer_control: live_workspaces.then(timer::Control::start).transpose()?,
+        timer_control,
+        instance,
         tray_feed,
         tooltip: Default::default(),
         notification_suspended: false,
         window_switcher,
-        desktop_launcher,
+        desktop_launcher: None,
+        catalog_startup,
         wallpaper_picker,
         power_feed,
         debug,
@@ -336,6 +379,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         quit: false,
     };
     queue.roundtrip(&mut app)?;
+    crate::startup::stage("registry_roundtrip");
     if app.globals.compositor.is_none() {
         return Err("wl_compositor v4 required".into());
     }
@@ -356,6 +400,9 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             return Err("xdg-shell required".into());
         }
         app.dispatch(Action::Toggle(i));
+        if i == 0 && !switch_windows && !installed_apps {
+            crate::startup::stage("mock_catalog_ready");
+        }
     }
     if lab {
         if app.globals.wm.is_none() {
@@ -377,6 +424,37 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut music_checkpoint_deadline: Option<std::time::Instant> = None;
     let application_move = loop {
         queue.dispatch_pending(&mut app)?;
+        if finish_catalog(
+            &mut app.catalog_startup,
+            &mut app.desktop_launcher,
+            &mut app.model,
+            app.config.views[0].0.rows.unwrap_or(1) as usize,
+        ) && let Some(surface) = app.surfaces.get_mut(&PREVIEW)
+        {
+            surface.pressed = None;
+            surface.hover = None;
+            surface.nav = None;
+            surface.frames.dirty = true;
+        }
+        let presentation_deadline = app
+            .globals
+            .presentation_start
+            .map(|start| start + std::time::Duration::from_secs(1));
+        if presentation_deadline.is_some_and(|deadline| deadline <= std::time::Instant::now()) {
+            app.globals.presentation_start = None;
+            if let Some(presentation) = app.globals.presentation.take() {
+                presentation.destroy();
+            }
+            eprintln!("startup presentation=timeout");
+        }
+        let open = app.instance.take_open();
+        if open && !app.quit {
+            if let Some(index) = app.standalone {
+                app.bring_to_front(PREVIEW + index as u32);
+            } else if lab {
+                app.bring_to_front(0);
+            }
+        }
         let music_height = app
             .surfaces
             .get(&0)
@@ -395,7 +473,6 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         if let Some(player) = app.music_player.as_mut() {
             let changed = player.take_playback(music_height, animate_music);
             let changed = player.advance_title(std::time::Instant::now(), animate_music) || changed;
-            let open = player.take_open();
             let quitting = player.quit_requested();
             let resident = player.resident();
             let playing = player.playing();
@@ -436,10 +513,13 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         if let Some(control) = &app.timer_control {
-            let (open, toggles) = control.take_commands();
+            let (open, power, toggles) = control.take_commands();
             let failed = control.failed_notice(app.model.snapshot().timer_notice_revision);
             if open {
-                app.open_timer();
+                app.open_bar_utility(9);
+            }
+            if power {
+                app.open_bar_utility(3);
             }
             for output in toggles {
                 app.toggle_bar(&output);
@@ -825,6 +905,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .chain(music_checkpoint_deadline)
                 .chain(app.tooltip.deadline())
                 .chain(app.graphics_deadline())
+                .chain(presentation_deadline)
                 .chain(memory.as_ref().map(|log| log.next))
                 .min(),
             events::SourceFds {
@@ -834,6 +915,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .as_ref()
                     .map(|feed| feed.fd())
                     .or_else(|| app.window_switcher.as_ref().map(|picker| picker.fd()))
+                    .or_else(|| app.catalog_startup.as_ref().map(|startup| startup.fd()))
                     .unwrap_or(-1),
                 clock: minute_timer.as_ref().map_or(-1, events::MinuteTimer::fd),
                 media: app.media_feed.as_ref().map_or(-1, crate::media::Feed::fd),
@@ -851,10 +933,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .music_player
                     .as_ref()
                     .map_or(-1, crate::music::Player::playback_fd),
-                music_control: app
-                    .music_player
-                    .as_ref()
-                    .map_or(-1, crate::music::Player::control_fd),
+                instance: app.instance.fd(),
                 power: app.power_feed.as_ref().map_or(-1, crate::power::Feed::fd),
                 wallpaper: app
                     .wallpaper_picker
@@ -888,4 +967,50 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         launcher.finish(software, application_move)?;
     }
     Ok(())
+}
+
+pub(super) fn finish_catalog(
+    startup: &mut Option<crate::desktop::CatalogStartup>,
+    catalog: &mut Option<crate::desktop::Catalog>,
+    model: &mut MockProvider,
+    rows_per_page: usize,
+) -> bool {
+    let Some(result) = startup
+        .as_mut()
+        .and_then(crate::desktop::CatalogStartup::take)
+    else {
+        return false;
+    };
+    let origin = startup.take().and_then(|job| job.origin);
+    let applied = std::time::Instant::now();
+    match result {
+        Ok(launcher) => {
+            let rows = launcher.rows();
+            let web_start = launcher.web_start();
+            eprintln!(
+                "Application launcher loaded {} entries",
+                web_start.unwrap_or(rows.len())
+            );
+            model.refresh_installed_apps(
+                crate::desktop::RowsUpdate {
+                    rows,
+                    icons: launcher.icons(),
+                    previous_indices: Vec::new(),
+                    hidden_only: false,
+                    web_start,
+                },
+                rows_per_page,
+            );
+            *catalog = Some(launcher);
+            crate::startup::catalog_ready(origin, applied);
+        }
+        Err(error) => {
+            eprintln!("Application discovery failed: {error}");
+            if origin.is_some() {
+                eprintln!("startup catalog=failed");
+            }
+            model.launcher_status("Application discovery failed".into());
+        }
+    }
+    true
 }

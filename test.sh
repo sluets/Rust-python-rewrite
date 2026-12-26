@@ -25,6 +25,7 @@ for option in "$@"; do
             EGL_PLATFORM=surfaceless MESA_SHADER_CACHE_DISABLE=true cargo test --locked --release -- --ignored --exact render::tests::wallpaper_preload_retains_more_than_the_normal_texture_limit --nocapture
             ;;
         --mpris)
+            SHELL_LAB_FIXTURE_SPOTIFY=1 SHELL_LAB_EXPECT_POSITION_SET=1 timeout -k 1s 8s python3 -IB tests/mpris_fixture.py cargo test --locked --release -- --ignored --exact media::private_spotify_timeline_and_notice --nocapture
             SHELL_LAB_EXPECT_GETALL=1 SHELL_LAB_EXPECT_POSITION_GET=7 timeout -k 1s 8s python3 -IB tests/mpris_fixture.py cargo test --locked --release -- --ignored --exact media::private_player_round_trip --nocapture
             timeout -k 1s 8s python3 -IB tests/mpris_fixture.py cargo test --locked --release -- --ignored --exact media::private_player_lifecycle --nocapture
             SHELL_LAB_EXPECT_GETALL=1 SHELL_LAB_EXPECT_POSITION_GET=5 SHELL_LAB_EXPECT_POSITION_SET=1 timeout -k 1s 8s python3 -IB tests/mpris_fixture.py cargo test --locked --release -- --ignored --exact media::private_player_position_artwork_and_seek --nocapture

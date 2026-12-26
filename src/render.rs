@@ -27,6 +27,7 @@ struct Texture {
 }
 pub struct Renderer {
     glyph_texture: gl::Texture,
+    profile_glyphs: bool,
     textures: HashMap<String, (Option<Texture>, u64)>,
     texture_limit: usize,
     preload: Option<VecDeque<String>>,
@@ -54,7 +55,14 @@ impl Renderer {
     pub fn load_editor_fonts(&self, editor: &mut crate::editor::ThemeEditor) {
         editor.load_fonts(&self.fonts)
     }
+    #[cfg(test)]
     pub fn new(software: bool) -> Result<Self, String> {
+        Self::with_fonts(software, None)
+    }
+    pub fn with_fonts(
+        software: bool,
+        fonts: Option<std::thread::JoinHandle<FontSystem>>,
+    ) -> Result<Self, String> {
         unsafe {
             // glow's constructor panics if a driver cannot expose a valid GL
             // version. Convert that library initialization failure to a diagnostic.
@@ -149,8 +157,17 @@ impl Renderer {
             if error != gl::NO_ERROR {
                 return Err(format!("Initialize GL renderer failed (GL 0x{error:04x})"));
             }
+            crate::startup::stage("renderer_init");
+            let fonts = if let Some(worker) = fonts {
+                let fonts = worker.join().map_err(|_| "Font discovery worker failed")?;
+                crate::startup::stage("font_wait");
+                fonts
+            } else {
+                FontSystem::new()
+            };
             Ok(Self {
                 glyph_texture,
+                profile_glyphs: crate::startup::enabled(),
                 textures: HashMap::new(),
                 texture_limit: MAX_TEXTURES,
                 preload: None,
@@ -164,7 +181,7 @@ impl Renderer {
                 labels: HashMap::new(),
                 screen,
                 gl: g,
-                fonts: FontSystem::new(),
+                fonts,
                 raster: SwashCache::new(),
                 atlas: HashMap::new(),
                 x: 0,
@@ -352,7 +369,12 @@ impl Renderer {
             let y = (r.1 + (r.3 - line) * 0.5 + run.line_y).round();
             for item in run.glyphs {
                 let ph = item.physical((x, y), 1.);
-                let Some(g) = self.glyph(ph.cache_key) else {
+                let start = self.profile_glyphs.then(std::time::Instant::now);
+                let glyph = self.glyph(ph.cache_key);
+                if let Some(start) = start {
+                    crate::startup::glyph(start);
+                }
+                let Some(g) = glyph else {
                     continue;
                 };
                 let left = (ph.x + g.left) as f32;
@@ -797,6 +819,7 @@ impl Renderer {
         }
         self.flush();
         self.advance_preload();
+        self.profile_glyphs = false;
     }
 }
 #[cfg(test)]

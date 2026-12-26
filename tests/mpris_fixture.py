@@ -10,7 +10,8 @@ import dbus.service
 from dbus.mainloop.glib import DBusGMainLoop
 from gi.repository import GLib
 
-NAME = "org.mpris.MediaPlayer2.ShellLabFixture"
+SPOTIFY = os.environ.get("SHELL_LAB_FIXTURE_SPOTIFY") == "1"
+NAME = "org.mpris.MediaPlayer2.spotify" if SPOTIFY else "org.mpris.MediaPlayer2.ShellLabFixture"
 PATH = "/org/mpris/MediaPlayer2"
 PLAYER = "org.mpris.MediaPlayer2.Player"
 PROPS = dbus.PROPERTIES_IFACE
@@ -35,7 +36,7 @@ class Player(dbus.service.Object):
     def properties(self, interface):
         if interface != PLAYER:
             raise dbus.exceptions.DBusException("Unknown interface")
-        return {
+        state = {
             "PlaybackStatus": self.status,
             "Position": dbus.Int64(self.position_us),
             "Rate": dbus.Double(1.0),
@@ -51,6 +52,12 @@ class Player(dbus.service.Object):
             "CanControl": True, "CanPlay": True, "CanPause": True,
             "CanGoNext": True, "CanGoPrevious": True,
         }
+        if SPOTIFY:
+            metadata = state["Metadata"]
+            metadata["mpris:trackid"] = dbus.String(f"/track/{self.index}")
+            metadata["mpris:length"] = dbus.UInt64(metadata["mpris:length"])
+            metadata["mpris:artUrl"] = "https://i.scdn.co/image/" + "a" * 40
+        return state
 
     @dbus.service.method(PROPS, in_signature="ss", out_signature="v")
     def Get(self, interface, key):
@@ -68,6 +75,14 @@ class Player(dbus.service.Object):
     @dbus.service.method(PLAYER)
     def PlayPause(self):
         self.status = "Playing" if self.status == "Paused" else "Paused"
+        if SPOTIFY and self.status == "Playing" and not self.set_position_calls:
+            # Reproduce the native notification before the bar publishes its cover.
+            service = "org.freedesktop.Notifications"
+            proxy = self.connection.get_object(service, "/org/freedesktop/Notifications", introspect=False)
+            dbus.Interface(proxy, service).Notify(
+                "Spotify", dbus.UInt32(0), "", "First Song", "Test Artist · Album",
+                dbus.Array(["opaque-id", "Skip"], signature="s"),
+                dbus.Dictionary({}, signature="sv"), dbus.Int32(-1), timeout=1)
         self.publish("PlaybackStatus")
 
     @dbus.service.method(PLAYER)

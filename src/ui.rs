@@ -97,6 +97,7 @@ impl View<'_> {
     }
 }
 mod bar;
+pub(crate) use bar::{BAR_ICON_FONT, utility_icon};
 mod panels;
 mod playground;
 mod previews;
