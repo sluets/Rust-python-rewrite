@@ -859,7 +859,7 @@ fn filtered_playback_queue_shuffle_and_scrollbar_use_visible_results() {
     let scene = player.scene(
         945.,
         502.,
-        &config.theme,
+        &config.shared_theme,
         crate::widgets::Pointer::default(),
         true,
     );
@@ -896,12 +896,12 @@ fn filtered_playback_queue_shuffle_and_scrollbar_use_visible_results() {
     let repeat_scene = player.scene(
         945.,
         502.,
-        &config.theme,
+        &config.shared_theme,
         crate::widgets::Pointer::default(),
         true,
     );
     assert!(repeat_scene.paint.iter().any(|paint| matches!(paint,
-        crate::widgets::Paint::StyledLabel(_, glyph, _, color, _, _) if glyph == "\u{f0458}" && *color == config.theme.accent
+        crate::widgets::Paint::StyledLabel(_, glyph, _, color, _, _) if glyph == "\u{f0458}" && *color == config.shared_theme.accent
     )));
     // Track changes reuse the bar/notification replacement timing and
     // settle immediately when the window is hidden or animation is disabled.
@@ -964,7 +964,7 @@ fn filtered_playback_queue_shuffle_and_scrollbar_use_visible_results() {
     let scene = player.scene(
         width,
         height,
-        &config.theme,
+        &config.shared_theme,
         crate::widgets::Pointer::default(),
         true,
     );

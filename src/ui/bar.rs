@@ -16,6 +16,394 @@ pub(crate) fn utility_icon(module: Module) -> Option<&'static str> {
     }
 }
 
+#[derive(Clone, Copy)]
+enum State {
+    Normal,
+    Hovered,
+    Selected,
+    Pressed,
+}
+
+impl State {
+    fn for_action(pointer: Pointer, action: Option<Action>, selected: bool) -> Self {
+        if action.is_some() && action == pointer.hover {
+            if action == pointer.pressed {
+                Self::Pressed
+            } else {
+                Self::Hovered
+            }
+        } else if selected {
+            Self::Selected
+        } else {
+            Self::Normal
+        }
+    }
+
+    fn hot(self) -> bool {
+        matches!(self, Self::Hovered | Self::Pressed)
+    }
+}
+
+struct BarStyle<'a> {
+    theme: &'a Theme,
+    bar: &'a Bar,
+    scale: f32,
+    font: &'a str,
+    size: f32,
+    bold: bool,
+    default: Indicator,
+    active: Indicator,
+    hover: Indicator,
+}
+
+#[derive(Clone, Copy)]
+struct Indicator {
+    effect: Effect,
+    marks: Option<(&'static str, &'static str)>,
+    slot: f32,
+}
+
+struct TrayTile<'a> {
+    item: &'a crate::tray::Item,
+    label: BarLabel,
+    icon: f32,
+    width: f32,
+    active: bool,
+}
+
+struct BarLabel {
+    state: State,
+    indicator: Indicator,
+    text: Color,
+    accent: Color,
+    size: f32,
+    strong: bool,
+    icon_font: bool,
+    slot: f32,
+}
+
+impl BarLabel {
+    fn icon_tint(&self, tray: Option<&TrayStyle>) -> Option<Color> {
+        let original = tray.is_none_or(|style| style.icon_color == TrayIconColor::Original);
+        (self.state.hot() && (!original || self.indicator.effect == Effect::TextOnly))
+            .then_some(self.text)
+    }
+
+    fn fit(&self, r: Rect, content: f32) -> (Rect, f32) {
+        let fit = (r.2 / (content + 2. * self.slot).max(1.)).min(1.);
+        let side = self.slot * fit;
+        (Rect(r.0 + side, r.1, (r.2 - 2. * side).max(0.), r.3), fit)
+    }
+
+    fn draw(
+        &self,
+        s: &mut Scene,
+        font: Option<&str>,
+        inner: Rect,
+        text: String,
+        fit: f32,
+        color: Color,
+    ) {
+        if let Some(font) = font {
+            s.paint.push(Paint::StyledLabel(
+                inner,
+                text,
+                self.size * fit,
+                color,
+                font.into(),
+                self.strong,
+            ));
+        } else {
+            s.label(inner, &text, self.size * fit, color);
+        }
+    }
+}
+
+impl<'a> BarStyle<'a> {
+    fn new(
+        theme: &'a Theme,
+        bar: &'a Bar,
+        scale: f32,
+        measure: &mut impl FnMut(&str, f32, &str, bool) -> f32,
+    ) -> Self {
+        let br = &bar.brackets;
+        let font = br.font.as_deref().unwrap_or(&theme.font);
+        let size = br.size.unwrap_or(theme.size + 2) as f32 * scale;
+        let bold = br.bold.unwrap_or(true);
+        let mut indicator = |effect| {
+            let marks = match effect {
+                Effect::Inherit if br.enabled.unwrap_or(true) => Some(("[", "]")),
+                Effect::Square => Some(("[", "]")),
+                Effect::Round => Some(("(", ")")),
+                Effect::Curly => Some(("{", "}")),
+                Effect::Angle => Some(("<", ">")),
+                Effect::Bars => Some(("|", "|")),
+                _ => None,
+            };
+            let slot = marks.map_or(0., |(left, right)| {
+                measure(left, size, font, bold).max(measure(right, size, font, bold))
+            });
+            Indicator {
+                effect,
+                marks,
+                slot,
+            }
+        };
+        let default = indicator(Effect::Inherit);
+        let active = if bar.effects.active == Effect::Inherit {
+            default
+        } else {
+            indicator(bar.effects.active)
+        };
+        let hover = if bar.effects.hover == Effect::Inherit {
+            default
+        } else {
+            indicator(bar.effects.hover)
+        };
+        Self {
+            theme,
+            bar,
+            scale,
+            font,
+            size,
+            bold,
+            default,
+            active,
+            hover,
+        }
+    }
+
+    fn label(&self, module: Module, state: State, live: bool) -> BarLabel {
+        let highlighted = !matches!(state, State::Normal);
+        let workspace = module == Module::Workspaces;
+        let (indicator, text, accent) = if state.hot() {
+            let (text, accent) = self.bar.resolved_colors(self.theme, true);
+            (self.hover, text.value, accent.value)
+        } else if highlighted && workspace {
+            let (text, accent) = self.bar.resolved_colors(self.theme, false);
+            (self.active, text.value, accent.value)
+        } else if highlighted {
+            let text = self.theme.active();
+            (self.default, text, self.bar.brackets.color.unwrap_or(text))
+        } else {
+            (self.default, self.theme.foreground, self.theme.foreground)
+        };
+        let hover = &self.bar.hover;
+        let emphasis = highlighted
+            && matches!(
+                module,
+                Module::Workspaces | Module::Network | Module::Bluetooth | Module::Volume
+            );
+        let size = if emphasis {
+            if module == Module::Workspaces {
+                hover.workspace_size
+            } else {
+                hover.utility_size
+            }
+        } else {
+            None
+        };
+        let slot = if self.bar.brackets.reserve_space.unwrap_or(true) {
+            let selected = if workspace { self.active } else { self.default };
+            selected.slot.max(self.hover.slot)
+        } else if highlighted {
+            indicator.slot
+        } else {
+            0.
+        };
+        BarLabel {
+            state,
+            indicator,
+            text,
+            accent,
+            size: size.unwrap_or(self.theme.size) as f32 * self.scale,
+            strong: emphasis && hover.bold.unwrap_or(false),
+            icon_font: live && utility_icon(module).is_some(),
+            slot,
+        }
+    }
+
+    fn background(&self, s: &mut Scene, bounds: Rect, pressed: bool) {
+        let hover = &self.bar.hover;
+        let bg = self.bar.resolved_background(self.theme).value;
+        // Let the original frame show through, including its opacity and blur.
+        if !pressed && bg[3] == 0. && hover.border.is_none() {
+            return;
+        }
+        let top = if pressed {
+            hover.pressed.unwrap_or(self.theme.secondary)
+        } else {
+            bg
+        };
+        s.paint.push(Paint::Box(
+            bounds,
+            top,
+            bg,
+            self.theme.radius as f32 * self.scale,
+            if hover.border.is_some() {
+                self.scale
+            } else {
+                0.
+            },
+            hover.border.unwrap_or(bg),
+        ));
+    }
+
+    fn decorate(&self, s: &mut Scene, r: Rect, label: &BarLabel) {
+        if matches!(label.state, State::Normal) {
+            return;
+        }
+        let hot = label.state.hot();
+        let pressed = matches!(label.state, State::Pressed);
+        let accent = label.accent;
+        let radius = self.theme.radius as f32 * self.scale;
+        let stroke = 2. * self.scale;
+        match label.indicator.effect {
+            Effect::TextOnly => (),
+            Effect::Fill | Effect::Pill => {
+                let radius = if label.indicator.effect == Effect::Pill {
+                    r.3 / 2.
+                } else {
+                    0.
+                };
+                let top = if pressed {
+                    self.bar.hover.pressed.unwrap_or(self.theme.secondary)
+                } else {
+                    accent
+                };
+                s.shape(r, top, accent, radius);
+            }
+            Effect::Outline => {
+                let bg = if pressed {
+                    self.bar.hover.pressed.unwrap_or(self.theme.secondary)
+                } else if hot {
+                    self.bar.effects.hover_background.unwrap_or([0.; 4])
+                } else {
+                    [0.; 4]
+                };
+                s.paint.push(Paint::Box(r, bg, bg, radius, stroke, accent));
+            }
+            Effect::Underline | Effect::Overline => {
+                if pressed || (hot && self.bar.effects.hover_background.is_some()) {
+                    self.background(s, r, pressed);
+                }
+                let y = if label.indicator.effect == Effect::Underline {
+                    r.1 + r.3 - stroke
+                } else {
+                    r.1
+                };
+                s.shape(Rect(r.0, y, r.2, stroke), accent, accent, 0.);
+            }
+            _ => {
+                if hot {
+                    self.background(s, r, pressed);
+                }
+            }
+        }
+    }
+
+    fn marks(&self, s: &mut Scene, r: Rect, label: &BarLabel, content: f32, fit: f32) {
+        if matches!(label.state, State::Normal) {
+            return;
+        }
+        if let Some((left, right)) = label.indicator.marks {
+            let side = label.indicator.slot * fit;
+            let offset = (r.2 - (content * fit + 2. * side)) * 0.5;
+            for (mark, x) in [(left, r.0 + offset), (right, r.0 + r.2 - offset - side)] {
+                s.paint.push(Paint::StyledLabel(
+                    Rect(x, r.1, side, r.3),
+                    mark.into(),
+                    self.size * fit,
+                    label.accent,
+                    self.font.into(),
+                    self.bold,
+                ));
+            }
+        }
+    }
+
+    fn offset_text(&self, s: &mut Scene) {
+        // Move only text, keeping button geometry and image icons centered.
+        for paint in &mut s.paint {
+            if let Paint::Label(bounds, ..) | Paint::StyledLabel(bounds, ..) = paint {
+                bounds.1 += self.bar.text_y_offset as f32 * self.scale;
+            }
+        }
+    }
+}
+
+pub(crate) fn bar_preview(
+    bounds: Rect,
+    scale: f32,
+    theme: &Theme,
+    bar: &Bar,
+    mut measure: impl FnMut(&str, f32, &str, bool) -> f32,
+) -> Scene {
+    use Module::*;
+    use State::*;
+
+    let mut scene = Scene::default();
+    let style = BarStyle::new(theme, bar, scale, &mut measure);
+    // Each column shows the same state for a workspace and a utility.
+    // Samples have no input targets and use no live service data.
+    for (i, (state, module)) in [
+        (Normal, Network),
+        (Hovered, Bluetooth),
+        (Selected, Volume),
+        (Pressed, Network),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let center = bounds.0 + (50.5 + 101. * i as f32) * scale;
+        for (row, module, text) in [
+            (0., Workspaces, (i + 1).to_string()),
+            (1., module, utility_icon(module).unwrap().to_owned()),
+        ] {
+            let label = style.label(module, state, true);
+            let font = if label.icon_font {
+                BAR_ICON_FONT
+            } else {
+                &theme.font
+            };
+            let content = measure(&text, label.size, font, label.strong);
+            let padding = if module == Workspaces {
+                bar.workspace_padding
+            } else {
+                bar.module_padding
+            };
+            let width = (content + 2. * (label.slot + padding as f32 * scale)).ceil();
+            let width = bar
+                .widths
+                .get(&module)
+                .filter(|&&width| width > 0)
+                .map_or(width, |&width| width as f32 * scale);
+            let width = if let Some(&[min, max]) = bar.limits.get(&module) {
+                width.clamp(min as f32 * scale, max as f32 * scale)
+            } else {
+                width
+            };
+            let width = width.min(92. * scale);
+            let r = Rect(
+                center - width / 2.,
+                bounds.1 + (6. + row * 40.) * scale,
+                width,
+                38. * scale,
+            );
+            scene.begin_clip(r);
+
+            let (inner, fit) = label.fit(r, content);
+            // The editor window may use a different font from the draft.
+            style.decorate(&mut scene, r, &label);
+            label.draw(&mut scene, Some(font), inner, text, fit, label.text);
+            style.marks(&mut scene, r, &label, content, fit);
+            scene.end_clip();
+        }
+    }
+    style.offset_text(&mut scene);
+    scene
+}
+
 enum WorkspaceDisplay<'a> {
     Demo,
     Live(Option<&'a [Label]>),
@@ -120,11 +508,50 @@ impl View<'_> {
         let count = live_tray.map_or(m.tray.len().min(2), |tray| {
             tray.remaining(&b.modules).count()
         });
+        let style = BarStyle::new(t, b, 1., &mut measure);
         let auto = (h - 12.).max(0.);
         let (tile, step, icon) = b
             .tray
             .as_ref()
             .map_or((auto, auto, auto), |v| v.metrics(count, w, h - 8.));
+        let tray_tiles = live_tray.map(|tray| {
+            tray.remaining(&b.modules)
+                .map(|item| {
+                    let active = m.open[6] && m.tray_direct.is_some_and(|(id, _)| id == item.id);
+                    let action = Action::TrayBarItem(item.id);
+                    let state = State::for_action(pointer, Some(action), active);
+                    let label = style.label(Module::Tray, state, true);
+                    let size = if state.hot() {
+                        b.hover
+                            .utility_size
+                            .map_or(icon, |size| (size as f32).min(h - 8.).max(0.))
+                    } else {
+                        icon
+                    };
+                    // Keep the configured padding and gap, expanding only the hovered tile.
+                    let slot = if state.hot() || b.brackets.reserve_space.unwrap_or(true) {
+                        style.hover.slot
+                    } else {
+                        0.
+                    };
+                    let width = tile - icon + size + 2. * slot;
+                    TrayTile {
+                        item,
+                        label,
+                        icon: size,
+                        width,
+                        active,
+                    }
+                })
+                .collect::<Vec<_>>()
+        });
+        let tray_width =
+            tray_tiles
+                .as_ref()
+                .map_or(tile + step * count.saturating_sub(1) as f32, |tiles| {
+                    tiles.iter().map(|tile| tile.width).sum::<f32>()
+                        + (step - tile) * count.saturating_sub(1) as f32
+                });
         let mut items = vec![];
         use Module::*;
         for &module in &b.modules {
@@ -199,15 +626,6 @@ impl View<'_> {
                 Power => item("PWR".into(), Some(Action::Power), m.open[3]),
             }
         }
-        let br = &b.brackets;
-        let font = br.font.as_deref().unwrap_or(&t.font);
-        let size = br.size.unwrap_or(t.size + 2) as f32;
-        let bold = br.bold.unwrap_or(true);
-        let slot = if br.enabled.unwrap_or(true) {
-            measure("[", size, font, bold).max(measure("]", size, font, bold))
-        } else {
-            0.
-        };
         let mut media_slot = 0.;
         let mut row = Line::new();
         let mut last_workspace = false;
@@ -223,31 +641,23 @@ impl View<'_> {
             } else {
                 b.module_padding
             };
-            let highlighted = on || (action.is_some() && action == pointer.hover);
-            let slot = if highlighted || br.reserve_space.unwrap_or(true) {
-                slot
-            } else {
-                0.
-            };
+            let state = State::for_action(pointer, action, on);
+            let mut label = style.label(module, state, live);
+            if module == Tray && tray_tiles.is_some() {
+                // Individual items own the hover slots, not the group.
+                label.slot = 0.;
+            }
+            let slot = label.slot;
             if module == Media {
                 media_slot = slot;
             }
-            let emphasis =
-                highlighted && matches!(module, Workspaces | Network | Bluetooth | Volume);
             let label_size = if module == Media {
-                Some(media_size as u32)
-            } else if emphasis {
-                if workspace {
-                    b.hover.workspace_size
-                } else {
-                    b.hover.utility_size
-                }
+                media_size
             } else {
-                None
-            }
-            .unwrap_or(t.size) as f32;
-            let strong = emphasis && b.hover.bold.unwrap_or(false);
-            let icon_font = live && utility_icon(module).is_some();
+                label.size
+            };
+            let strong = label.strong;
+            let icon_font = label.icon_font;
             let label_font = if icon_font {
                 BAR_ICON_FONT
             } else if module == Media {
@@ -258,7 +668,7 @@ impl View<'_> {
             let mut label_width = |text: &str| measure(text, label_size, label_font, strong);
             let content = match module {
                 Space => 0.,
-                Tray => tile + step * count.saturating_sub(1) as f32,
+                Tray => tray_width,
                 Volume if volume_icon.is_some() => label_size.min(h - 8.),
                 _ if !b.utility_glyphs && matches!(action, Some(Action::TrayDedicated(_))) => {
                     label_size.min(h - 8.)
@@ -289,9 +699,7 @@ impl View<'_> {
                 b.limits
                     .get(&module)
                     .map_or([0., f32::MAX], |v| v.map(|x| x as f32)),
-                (
-                    module, text, action, on, content, slot, label_size, strong, icon_font,
-                ),
+                (module, text, action, on, content, label),
             );
             last_workspace = workspace;
         }
@@ -309,46 +717,23 @@ impl View<'_> {
         if !b.limits.is_empty() {
             s.begin_clip(Rect(edge, 0., (w - 2. * edge).max(0.), h));
         }
-        for (r, (module, text, action, on, content, slot, label_size, strong, icon_font)) in
+        for (r, (module, text, action, on, content, label)) in
             row.layout(Axis::Row, Rect(edge, 4., (w - 2. * edge).max(0.), h - 8.))
         {
             if module != Space {
-                let x = r.0;
-                let button = action.map(|action| s.button(r, action, pointer, on));
-                let hot = button.as_ref().is_some_and(|button| button.hot);
-                let hover = &b.hover;
-                if hot {
-                    let bg = hover.background.unwrap_or(t.panel);
-                    let top = if button.is_some_and(|button| button.pressed) {
-                        hover.pressed.unwrap_or(t.secondary)
-                    } else {
-                        bg
-                    };
-                    s.paint.push(Paint::Box(
-                        r,
-                        top,
-                        bg,
-                        t.radius as f32,
-                        if hover.border.is_some() { 1. } else { 0. },
-                        hover.border.unwrap_or(bg),
-                    ));
+                if let Some(action) = action {
+                    s.button(r, action, pointer, on);
                 }
-                let color = if hot {
-                    hover.text.unwrap_or(t.hot())
-                } else if on {
-                    t.active()
-                } else {
-                    t.foreground
-                };
+                let color = label.text;
+                let slot = label.slot;
                 // Keep the complete label and both brackets inside even a narrow override.
                 let content = if module == Media {
                     content.min((r.2 - 2. * (slot + b.module_padding as f32)).max(0.))
                 } else {
                     content
                 };
-                let fit = (r.2 / (content + 2. * slot).max(1.)).min(1.);
-                let side = slot * fit;
-                let inner = Rect(r.0 + side, r.1, (r.2 - 2. * side).max(0.), r.3);
+                let (inner, fit) = label.fit(r, content);
+                style.decorate(&mut s, r, &label);
                 let dedicated = match action {
                     Some(Action::TrayDedicated(id)) => live_tray
                         .and_then(|tray| tray.dedicated(module))
@@ -366,42 +751,53 @@ impl View<'_> {
                         d,
                     );
                     if let Some(item) = dedicated {
-                        s.live_tray_icon(bounds, item, d * 0.2, t, b.tray.as_ref());
+                        s.live_tray_icon(
+                            bounds,
+                            item,
+                            d * 0.2,
+                            t,
+                            b.tray.as_ref(),
+                            label.icon_tint(b.tray.as_ref()),
+                        );
                     } else if let Some(path) = volume_icon {
                         s.tray_icon(bounds, path.to_owned(), d * 0.2, t, b.tray.as_ref());
                     }
                 } else if module == Tray {
-                    let d = icon * fit;
                     let left = inner.0 + (inner.2 - content * fit) / 2.;
-                    for i in 0..count {
-                        let center = left + (tile / 2. + i as f32 * step) * fit;
-                        let bounds = Rect(center - d / 2., inner.1 + (inner.3 - d) / 2., d, d);
-                        if let Some(tray) = live_tray {
-                            if let Some(item) = tray.remaining(&b.modules).nth(i) {
-                                let target = Rect(center - tile * fit / 2., r.1, tile * fit, r.3);
-                                let active =
-                                    m.open[6] && m.tray_direct.is_some_and(|(id, _)| id == item.id);
-                                let button =
-                                    s.button(target, Action::TrayBarItem(item.id), pointer, active);
-                                if button.hot || active {
-                                    let bg = hover.background.unwrap_or(t.panel);
-                                    let top = if button.pressed {
-                                        hover.pressed.unwrap_or(t.secondary)
-                                    } else {
-                                        bg
-                                    };
-                                    s.paint.push(Paint::Box(
-                                        target,
-                                        top,
-                                        bg,
-                                        t.radius as f32,
-                                        if hover.border.is_some() { 1. } else { 0. },
-                                        hover.border.unwrap_or(bg),
-                                    ));
-                                }
-                                s.live_tray_icon(bounds, item, d * 0.2, t, b.tray.as_ref());
+                    if let Some(tiles) = &tray_tiles {
+                        let mut x = left;
+                        for tile_item in tiles {
+                            let width = tile_item.width * fit;
+                            let target = Rect(x, r.1, width, r.3);
+                            let d = tile_item.icon * fit;
+                            let bounds =
+                                Rect(x + (width - d) / 2., inner.1 + (inner.3 - d) / 2., d, d);
+                            let action = Action::TrayBarItem(tile_item.item.id);
+                            s.button(target, action, pointer, tile_item.active);
+                            let label = &tile_item.label;
+                            if label.state.hot() {
+                                style.decorate(&mut s, target, label);
+                            } else if tile_item.active {
+                                style.background(&mut s, target, false);
                             }
-                        } else {
+                            s.live_tray_icon(
+                                bounds,
+                                tile_item.item,
+                                d * 0.2,
+                                t,
+                                b.tray.as_ref(),
+                                label.icon_tint(b.tray.as_ref()),
+                            );
+                            if label.state.hot() {
+                                style.marks(&mut s, target, label, tile_item.icon, fit);
+                            }
+                            x += width + (step - tile) * fit;
+                        }
+                    } else {
+                        let d = icon * fit;
+                        for i in 0..count {
+                            let center = left + (tile / 2. + i as f32 * step) * fit;
+                            let bounds = Rect(center - d / 2., inner.1 + (inner.3 - d) / 2., d, d);
                             s.tray_icon(
                                 bounds,
                                 format!("assets/icons/{}.svg", m.tray[i].1),
@@ -459,55 +855,21 @@ impl View<'_> {
                     } else {
                         s.label(text_bounds, &shown, media_size, color);
                     }
-                } else if strong || icon_font {
-                    s.paint.push(Paint::StyledLabel(
-                        inner,
-                        text,
-                        label_size * fit,
-                        color,
-                        if icon_font {
-                            BAR_ICON_FONT.into()
-                        } else {
-                            t.font.clone()
-                        },
-                        strong,
-                    ));
                 } else {
-                    s.label(inner, &text, label_size * fit, color);
-                }
-                if (hot || on) && side > 0. {
-                    let tint = if hot {
-                        hover.brackets.unwrap_or(color)
+                    let font = if label.icon_font {
+                        Some(BAR_ICON_FONT)
                     } else {
-                        br.color.unwrap_or(color)
+                        label.strong.then_some(t.font.as_str())
                     };
-                    let offset = (r.2 - (content * fit + 2. * side)) * 0.5;
-                    for (mark, left) in [("[", x + offset), ("]", x + r.2 - offset - side)] {
-                        s.paint.push(Paint::StyledLabel(
-                            Rect(left, r.1, side, r.3),
-                            mark.into(),
-                            size * fit,
-                            tint,
-                            font.into(),
-                            bold,
-                        ));
-                    }
+                    label.draw(&mut s, font, inner, text, fit, color);
                 }
+                style.marks(&mut s, r, &label, content, fit);
             }
         }
         if !b.limits.is_empty() {
             s.end_clip();
         }
-        // The font line box can be optically off-center. Translate only
-        // text paint bounds, keeping button geometry and image icons centered.
-        for paint in &mut s.paint {
-            match paint {
-                Paint::Label(bounds, ..) | Paint::StyledLabel(bounds, ..) => {
-                    bounds.1 += b.text_y_offset as f32;
-                }
-                _ => (),
-            }
-        }
+        style.offset_text(&mut s);
         s
     }
 }
@@ -558,6 +920,180 @@ fn live_workspaces_draw_active_labels_with_distinct_hit_targets() {
             .iter()
             .any(|(_, action)| matches!(action, Action::Workspace(_)))
     );
+}
+
+#[test]
+fn active_and_hover_effects_use_separate_colors_and_shapes() {
+    let mut config = Config::fixture();
+    config.bar.modules = vec![Module::Workspaces];
+    config.bar.effects.active = Effect::Underline;
+    config.bar.effects.hover = Effect::Round;
+    let active = [1., 0., 0., 1.];
+    let hover = [0., 1., 0., 1.];
+    config.bar.effects.active_color = Some(active);
+    config.bar.effects.hover_color = Some(hover);
+    let model = MockProvider::default();
+    let action = Action::Workspace(model.snapshot().workspace);
+    let scene = |hover, config: &Config| {
+        View {
+            config,
+            model: model.snapshot(),
+            hover,
+            pressed: None,
+        }
+        .bar(500., 38., |_, size, _, _| size / 2.)
+    };
+    let selected = scene(None, &config);
+    assert!(selected.paint.iter().any(|paint| matches!(paint,
+        Paint::Box(Rect(_, 32., _, 2.), color, ..) if *color == active)));
+    let hovered = scene(Some(action), &config);
+    assert!(!hovered.paint.iter().any(|paint| matches!(paint,
+        Paint::Box(_, color, ..) if *color == active)));
+    for mark in ["(", ")"] {
+        assert!(hovered.paint.iter().any(|paint| matches!(paint,
+            Paint::StyledLabel(_, text, _, color, ..) if text == mark && *color == hover)));
+    }
+    config.bar.effects.hover = Effect::TextOnly;
+    let text = scene(Some(action), &config);
+    assert!(!text.paint.iter().any(|paint| matches!(
+        paint,
+        Paint::Box(Rect(_, 4., _, _), ..) | Paint::StyledLabel(_, _, _, _, _, false)
+    )));
+    config.bar.effects.hover = Effect::NoBrackets;
+    let plain = scene(Some(action), &config);
+    assert!(
+        plain
+            .paint
+            .iter()
+            .any(|paint| matches!(paint, Paint::Box(Rect(_, 4., _, _), ..)))
+    );
+    assert!(!plain.paint.iter().any(
+        |paint| matches!(paint, Paint::StyledLabel(_, text, ..) if text == "[" || text == "]")
+    ));
+}
+
+#[test]
+fn transparent_hover_keeps_brackets_in_preview_and_live_bar() {
+    let mut config = Config::fixture();
+    config.bar.modules = vec![Module::Bluetooth];
+    config.bar.effects.hover_background = Some([0.; 4]);
+    config.bar.effects.hover_color = Some([1., 0., 0., 1.]);
+    let model = MockProvider::default();
+    let measure = |_: &str, size: f32, _: &str, _: bool| size / 2.;
+    let live = View {
+        config: &config,
+        model: model.snapshot(),
+        hover: Some(Action::Bluetooth),
+        pressed: None,
+    }
+    .live_bar(400., 38., Some(&[]), measure);
+    let preview = bar_preview(
+        Rect(0., 0., 404., 111.),
+        1.,
+        &config.theme,
+        &config.bar,
+        measure,
+    );
+    for scene in [&live, &preview] {
+        let bounds = scene
+            .paint
+            .iter()
+            .find_map(|p| match p {
+                Paint::StyledLabel(r, text, ..)
+                    if text == utility_icon(Module::Bluetooth).unwrap() =>
+                {
+                    Some(*r)
+                }
+                _ => None,
+            })
+            .unwrap();
+        assert!(!scene.paint.iter().any(|p| matches!(p, Paint::Box(r, ..) if r.contains(bounds.0 + bounds.2 / 2., bounds.1 + bounds.3 / 2.))));
+        assert!(
+            scene
+                .paint
+                .iter()
+                .any(|p| matches!(p, Paint::StyledLabel(r, text, _, color, ..)
+            if text == "[" && r.1 == bounds.1 && r.0 < bounds.0 && *color == [1., 0., 0., 1.]))
+        );
+    }
+}
+
+#[test]
+fn preview_matches_live_utility_paint_in_all_four_states() {
+    let mut config = Config::fixture();
+    config.bar.modules = vec![Module::Network, Module::Bluetooth, Module::Volume];
+    config.bar.hover.utility_size = Some(23);
+    config.bar.hover.bold = Some(true);
+    config.bar.hover.pressed = Some([1., 0., 0., 1.]);
+    config.bar.hover.border = Some([0., 1., 0., 1.]);
+    let measure =
+        |text: &str, size: f32, _: &str, _: bool| text.chars().count() as f32 * size * 0.5;
+    let preview = bar_preview(
+        Rect(0., 0., 404., 111.),
+        1.,
+        &config.theme,
+        &config.bar,
+        measure,
+    );
+    assert!(preview.hits.is_empty());
+    let mut model = crate::mock::MockProvider::default();
+    model.activate(Action::Toggle(6), 0);
+    model.open_sound();
+    for (i, action) in [
+        Action::Network,
+        Action::Bluetooth,
+        Action::Volume,
+        Action::Network,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let live = View {
+            config: &config,
+            model: model.snapshot(),
+            hover: matches!(i, 1 | 3).then_some(action),
+            pressed: (i == 3).then_some(action),
+        }
+        .live_bar(404., 46., Some(&[]), measure);
+        let target = live.hits.iter().find(|(_, a)| *a == action).unwrap().0;
+        let sample = preview
+            .paint
+            .iter()
+            .filter_map(|paint| match paint {
+                Paint::PushClip(r) if r.1 == 46. => Some(*r),
+                _ => None,
+            })
+            .nth(i)
+            .unwrap();
+        assert_eq!((target.2, target.3), (sample.2, sample.3));
+        let commands = |scene: &Scene, bounds: Rect| {
+            scene
+                .paint
+                .iter()
+                .filter_map(|p| match p {
+                    Paint::StyledLabel(r, text, size, color, font, bold)
+                        if r.0 >= bounds.0
+                            && r.0 < bounds.0 + bounds.2
+                            && r.1 < bounds.1 + bounds.3
+                            && r.1 > bounds.1 - 5. =>
+                    {
+                        Some((text.clone(), *size, *color, font.clone(), *bold))
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(commands(&preview, sample), commands(&live, target));
+        let fill = |scene: &Scene, bounds: Rect| {
+            scene.paint.iter().find_map(|p| match p {
+                Paint::Box(r, top, bottom, radius, stroke, border) if *r == bounds => {
+                    Some((*top, *bottom, *radius, *stroke, *border))
+                }
+                _ => None,
+            })
+        };
+        assert_eq!(fill(&preview, sample), fill(&live, target));
+    }
 }
 
 #[test]

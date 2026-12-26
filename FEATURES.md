@@ -1,5 +1,69 @@
 # Verification ledger
 
+## Theme draft validation · 26 December 2026
+
+**Build** — Rust 1.90.0 formatting, locked all-target checks, strict Clippy, release build and configuration validation passed. All 200 ordinary tests and four surfaceless GLES tests passed.
+
+**Editor fixture** — Selecting 32 px with a 38 px bar showed the 40 px height requirement before Apply and kept the previous preview. The warning survived switching color assignments. Saving rejected the same draft and preserved the working file. Selecting 30 px cleared the warning and saved successfully. An 18 px local bar size allowed a 32 px shared theme. These are fixture and offscreen results.
+
+## Shared music theme and bar color sources · 26 December 2026
+
+**Build and fixtures** — Pinned Rust 1.90.0, locked all-target checks, formatting, strict Clippy, release build and configuration validation passed. All 199 ordinary tests and four surfaceless GLES tests passed. Fixtures checked shared music values against bar-only font, size, background, accent, border and animation overrides. Bar colors retained their priority and the source labels followed local style values, explicit overrides and inherited text.
+
+**Live AMD Hyprland** — Used an empty library, a private D-Bus session and an isolated configuration. The initial bus setup needed a listen address and GUID-aware address comparison. One window disappeared during a capture. Full-window hashes varied on retry, including with an opaque background. The final run compared a 160×100 interior frame sample. It stayed identical after the bar-only edit, changed after a shared background edit and matched the original after restoration. Full-window differences on the final run were confined to a small footer region for the bar edit and restoration. The isolated player quit through MPRIS. The resident bar restarted with one surface per output.
+
+## Configuration audit · 26 December 2026
+
+**Source and validation** — Reviewed 13 main TOML files and 37 presets against the current Rev 0.2-dev16 source. The existing release binary passed configuration checks for the active copy and each preset. All 13 missing-file cases failed as expected. The [configuration audit](docs/CONFIGURATION_AUDIT.md) records defaults, priority, write paths, accepted but unused settings and remaining checks. This pass used the existing build.
+
+**Live AMD Hyprland** — Two isolated simulated bars and a simulated notification changed on a valid background edit. An invalid clock offset and a missing clock file each triggered rejection and retained the previous sampled pixels. Restoring the original files restored the initial pixels on both monitors and the notification. The running services used their original configuration.
+
+## Compact tray hover sizing · 26 December 2026
+
+**Build and fixtures** — Rust 1.90.0 formatting, locked all-target checks, strict Clippy, release build, configuration validation, 197 ordinary tests, four offscreen GLES tests and both private tray protocol runs passed. The right-aligned tray fixture verified 20 to 24 logical pixel growth, movement of the preceding items, pointer containment, pressed geometry and menu anchoring.
+
+**Live AMD Hyprland** — The private tray tooltip opened, refreshed and dismissed. Restarted the resident bar and verified one surface per monitor. DP-2 captures showed compact Discord and Steam icons at rest. Hovering Steam enlarged its artwork, drew blue brackets and shifted Discord left. The pointer was restored. No application menu was opened during the capture. The user approved the tray hover behavior on 26 December 2026.
+
+## Live tray hover effects · 26 December 2026
+
+**Build and fixtures** — Pinned Rust 1.90.0, locked release build, formatting, all-target checks, strict Clippy, configuration validation, 197 ordinary tests and four surfaceless GLES tests passed. Both private StatusNotifier watcher modes passed registration and menu action checks. The live-bar scene fixtures checked individual bracket placement, transparent fill, underline, text-only tint, pressed feedback, unchanged hit rectangles and stable menu anchors.
+
+**Live AMD Hyprland** — The first private tooltip run timed out after the pointer left the item before its 600 ms deadline. The retry verified tooltip display, refresh and dismissal. A separate capture without diagnostic outlines showed the current blue brackets and transparent hover fill around the test icon. The resident bar restarted with one surface per output. Discord and Steam were visible on DP-2. Menu interaction checks used synthetic items.
+
+## Hover background and preset restoration · 26 December 2026
+
+**Build** — Pinned Rust 1.90.0, locked release build, formatting, all-target check, strict Clippy and configuration validation passed. All 197 ordinary tests and four surfaceless GLES tests passed.
+
+**Fixtures** — Applied a red shared hover assignment and verified the saved value and the bar's explicit text override. Copied the background into the bar hover fill, selected No fill, saved and reopened the working copy. Both the preview and the live-bar scene retained the brackets with no hover box. Reload saved recovered applied red edits. Reset to preset restored the original Nord draft, and Apply reproduced the bundled file byte for byte in the fixture.
+
+**Live AMD Hyprland** — Captured the isolated editor with red hover brackets and a transparent background. The pressed sample retained its gradient. Verified the two reset controls visually. Restarted the resident bar and verified one surface per output. The working theme matched bundled Nord at the final check. Hover interaction and preset restoration were exercised in fixtures.
+
+## Theme editor color copy and paste · 26 December 2026
+
+**Build** — Pinned Rust 1.90.0, locked release build, formatting, all-target checks, strict Clippy and configuration validation passed. All 194 ordinary tests and four selected surfaceless GLES tests passed.
+
+**Fixture** — Checked disabled Paste before copying, Background to Hover, Restore, alpha preservation after restoring the source, and paste into a bar color and a palette swatch. Copy left the draft clean. The working theme on disk matched the original throughout the test.
+
+**Live AMD Hyprland** — Captured the row containing the hex field, Copy, disabled Paste and Restore in the isolated editor at 1259×1363. Interaction checks used the fixture.
+
+## Bar effects · 26 December 2026
+
+**Build** — Pinned Rust 1.90.0, locked release build, formatting, all-target check, strict Clippy and configuration validation passed. The first release run caught a change in label and bracket draw order in hover_width_and_colors. Restored the original order. The rerun passed 193 ordinary tests and four selected surfaceless GLES tests.
+
+**Fixtures** — Checked independent active and hover styles, hover precedence, text-only and no-brackets behavior, named and RGBA colors, invalid theme values, Escape, Save As, Apply, reopening and default restoration. The editor fixture compared bar.toml before and after the changes. The GLES run drew the effects menu.
+
+**Live AMD Hyprland** — On isolated demo bars, reloaded a red active underline, red pill and text-only style. Both DP-1 and DP-2 showed 24, 530 and zero red pixels respectively in the first 150 pixels of each bar. Restoring the original copy reproduced the original workspace pixels on both outputs. Captured the editor's Bar effects button. Live changes used atomic file replacement. Menu selection and saving used fixtures. Restarted the resident bar and verified one surface per output.
+
+
+## Theme editor bar preview · 26 December 2026
+
+**Build** — Rev 0.2-dev16, pinned Rust 1.90.0. Formatting, locked all-target checks, strict Clippy, release build and configuration validation passed. The sandbox run had six failures in socket and worker fixtures. The same suite with local socket access passed all 190 ordinary tests. Fifteen tests were ignored by the ordinary run.
+
+**Simulated checks** — Compared utility label fonts, sizes, colors, brackets, button widths and fills against live-bar scenes for normal, hovered, selected and pressed states. The preview has no hit targets. Editor fixtures covered linked palette changes, bar overrides, preset browsing, Escape cancellation, Apply, Save As, Revert and file conflict protection. All four selected surfaceless GLES tests passed on the Radeon RX 9070 XT.
+
+**Live AMD Hyprland** — Opened the editor and isolated non-reserving demo bars on DP-1 and DP-2 at 2560×1440, scale 1. The captured editor preview showed all four states. Atomically replaced the isolated working theme with Gruvbox, then restored Nord. Both bars submitted fresh frames after each reload. On each output the captured bar pixels changed and returned to their original SHA-256 hash. The resident bar restarted with one surface per output. Live reload used file replacement. Editor input and save actions were exercised in fixtures.
+
+
 ## Launcher startup improvements · 26 December 2026
 
 **Build and fixtures** — Locked Rust 1.90.0 release build, formatting, all-target checks, strict Clippy, configuration validation and 188 ordinary tests passed. The cache test exercised positive and missing results, new higher-priority icons, unchanged publication and malformed data recovery.

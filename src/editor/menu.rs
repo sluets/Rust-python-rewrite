@@ -16,6 +16,7 @@ impl ThemeEditor {
         self.field = Some(id);
         self.input = Editor::default();
         self.options = match id {
+            BarEffect(_) => EFFECTS.iter().map(|(_, label)| label.to_string()).collect(),
             Font => self.fonts.clone(),
             Presets => self.names.clone(),
             Size => (10..=32).map(|v| v.to_string()).collect(),
@@ -80,7 +81,10 @@ impl ThemeEditor {
         }
     }
     pub fn in_menu(&self) -> bool {
-        matches!(self.field, Some(Font | Size | Opacity | Presets))
+        matches!(
+            self.field,
+            Some(Font | Size | Opacity | Presets | BarEffect(_))
+        )
     }
     pub(super) fn menu_click(&mut self, id: Control) -> bool {
         match id {

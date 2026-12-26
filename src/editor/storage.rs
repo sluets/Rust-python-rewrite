@@ -124,6 +124,8 @@ impl ThemeEditor {
         }
         let original = global.to_string();
         validate(root, &original)?;
+        let bar_source = read(&root.join("bar.toml"))?;
+        let preview = crate::config::draft_bar(&original, &bar_source)?;
         let table = global
             .get("colors")
             .and_then(Item::as_table_like)
@@ -143,6 +145,9 @@ impl ThemeEditor {
             root: root.to_owned(),
             base,
             global,
+            bar_source,
+            preview,
+            preview_error: None,
             active,
             names,
             custom,
@@ -152,6 +157,8 @@ impl ThemeEditor {
             keys,
             selected,
             target: None,
+            copied_color: None,
+            bar_panel: false,
             fonts: vec![],
             options: vec![],
             cursor: 0,
@@ -165,10 +172,12 @@ impl ThemeEditor {
     pub(super) fn load_preset(&mut self, name: &str) -> Result<(), String> {
         let mut next = Self::open(&self.root, Some(name))?;
         if next.base != self.base {
-            return Err("Active file changed on disk. Revert to reload.".into());
+            return Err("Active file changed on disk. Choose Reload saved.".into());
         }
         next.message = "Preset preview · Apply to use this theme".into();
         next.fonts = std::mem::take(&mut self.fonts);
+        next.bar_panel = self.bar_panel;
+        next.copied_color = self.copied_color;
         *self = next;
         Ok(())
     }

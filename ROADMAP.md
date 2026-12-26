@@ -2,11 +2,13 @@
 
 ## Next shell session · 26 December 2026
 
-**Start with the theme editor preview.** Wi-Fi, Bluetooth and volume already use the live bar’s glyphs and font. Extend the preview to show normal, hovered, selected and pressed states using shared bar styling. Check preset switching, Escape cancellation, save and live reload on both monitors. Preserve the current appearance and local theme. Complete the configuration audit before moving bracket or hover settings between files. See the [refinement plan](shell_refinement_and_hardening.md#preview-corrections).
+**Configuration audit recorded.** The [audit](docs/CONFIGURATION_AUDIT.md) covers the main files and presets, override priority, editor writes and isolated reload checks. Music now uses the shared theme. The editor displays each bar color source and checks the resolved bar height before Apply. The [verification ledger](FEATURES.md) records 200 ordinary tests and four offscreen tests. Next, check standalone utility reloads and concurrent writes before any migration.
+
+**Completed — theme editor and tray hover.** The user approved compact tray spacing and hover expansion on 26 December. The editor now supports independent active and hover styles, transparent hover backgrounds, color copying and preset restoration. See the [verification ledger](FEATURES.md).
 
 **Launcher follow-up on the work laptop.** Capture a slow start after inactivity with `./run.sh --app applications --profile-startup`. Compare presentation with catalog readiness and the [desktop results](launcher_improvements.md#parallel-startup-and-icon-cache--26-december-2026). The AMD median fell from 99.52 to 59.60 ms. The reported laptop delay remains open.
 
-The current 0.2-dev16 working tree also includes Spotify artwork, timeline and notification fixes, and single-instance reopening across regular workspaces. See the [verification ledger](FEATURES.md) for the 188-test checkpoint and live results. Keep music independent. File-manager work and process consolidation are deferred.
+The current 0.2-dev16 working tree also includes Spotify artwork, timeline and notification fixes, and single-instance reopening across regular workspaces. Keep music independent. File-manager work and process consolidation are deferred.
 
 ## Earlier checkpoints
 
@@ -61,6 +63,7 @@ The current 0.2-dev16 working tree also includes Spotify artwork, timeline and n
 - [x] Display every visible general tray icon on the bar with its own direct native menu. The user approved the resulting layout on Intel.
 - [x] User confirmed the live Discord tray menu works as expected, alongside NetworkManager and Blueman.
 - [x] Render StatusNotifier overlay artwork and cached native tooltips. Private watcher/host tests and isolated Intel hover, live update and dismissal passed.
+- [x] Rev 0.2-dev16 — Apply the bar hover effects and utility hover size to individual tray icons. With bracket reservation disabled, the hovered item expands and shifts its neighbors. The user approved the result on 26 December 2026.
 - [ ] Complete broader installed-client and multi-output tray coverage. Consider menu item artwork and legacy XEmbed support if an installed app needs them.
 - [x] Wire Wi-Fi, Bluetooth and volume utility shortcuts to Kitty/nmtui, Blueman and pavucontrol.
 - [x] Direct native network and Bluetooth menus, continuous height with scroll overflow, and event-driven native volume/mute/output dropdown. Live audio discovery verified; interactive retest pending.

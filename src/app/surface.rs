@@ -570,12 +570,17 @@ impl App {
                 s.ui_scale.base(s.width as f32),
                 s.ui_scale.base(s.height as f32),
             );
+            let theme = if self.music_player.is_some() {
+                &self.config.shared_theme
+            } else {
+                surface.theme(&self.config)
+            };
             let mut build = |v: View<'_>| {
                 if let Some(player) = &self.music_player {
                     return player.scene(
                         size.0,
                         size.1,
-                        &self.config.theme,
+                        theme,
                         crate::widgets::Pointer {
                             hover: v.hover,
                             pressed: v.pressed,
@@ -589,10 +594,16 @@ impl App {
                         .display
                         .as_ref()
                         .expect("tooltip display")
-                        .scene(size, surface.theme(&self.config));
+                        .scene(size, theme);
                 }
                 if let Some(editor) = &self.editor {
-                    return editor.scene(size, v.hover, v.pressed, surface.theme(&self.config));
+                    return editor.scene(
+                        size,
+                        v.hover,
+                        v.pressed,
+                        theme,
+                        |text, size, font, bold| renderer.measure(text, size, font, bold),
+                    );
                 }
                 if surface == SurfaceKind::Bar
                     && let Some(snapshot) = &self.live_workspaces
@@ -631,11 +642,6 @@ impl App {
                 };
                 s.scene = build(updated);
             }
-            let theme = if self.music_player.is_some() {
-                &self.config.theme
-            } else {
-                surface.theme(&self.config)
-            };
             if self.keyboard_focus == Some(id)
                 && let Some(target) = s.nav
                 && !s.scene.focus_ring(target, theme.foreground)
@@ -776,6 +782,9 @@ impl App {
         if self.editor.is_some() || self.music_player.is_some() {
             // Refresh the window frame and controls, but never replace the in-memory draft.
             if let Ok(c) = Config::read() {
+                if let Some(editor) = &mut self.editor {
+                    editor.reload_bar();
+                }
                 let old_scale = self.surface_scale(&self.config, 0);
                 let new_scale = self.surface_scale(&c, 0);
                 let mut resize = Vec::new();

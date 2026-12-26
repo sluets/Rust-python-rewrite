@@ -63,7 +63,7 @@ impl Palette {
         Ok(palette)
     }
 
-    fn fields(&self, table: &mut Table, keys: &[&str]) -> Result<(), String> {
+    pub(super) fn fields(&self, table: &mut Table, keys: &[&str]) -> Result<(), String> {
         for &key in keys {
             if let Some(Value::String(value)) = table.get_mut(key)
                 && let Some(name) = value.strip_prefix('$')

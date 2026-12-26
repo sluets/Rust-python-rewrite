@@ -53,6 +53,53 @@ fn inherits_global_and_scopes_overrides() {
     assert_eq!(isolated.theme.size, 17);
 }
 #[test]
+fn bar_overrides_leave_the_shared_music_style_intact() {
+    let baseline = Config::fixture();
+    let local = edited(
+        "bar",
+        "[style]",
+        "[style]\nsize = 21\nfont = 'Noto Sans Mono'\nbackground = '#10203080'\naccent = '#ff0000'\nanimation_ms = 0\nborder = 0",
+    ).unwrap();
+    assert_eq!(local.theme.size, 21);
+    assert_eq!(local.theme.animation_ms, 0);
+    assert_eq!(local.theme.accent, [1., 0., 0., 1.]);
+    let music = &local.shared_theme;
+    assert_eq!(music.size, baseline.shared_theme.size);
+    assert_eq!(music.font, baseline.shared_theme.font);
+    assert_eq!(music.background, baseline.shared_theme.background);
+    assert_eq!(music.accent, baseline.shared_theme.accent);
+    assert_eq!(music.border, baseline.shared_theme.border);
+    assert_eq!(music.animation_ms, baseline.shared_theme.animation_ms);
+    let changed = edited("theme", "animation_ms = 180", "animation_ms = 0").unwrap();
+    assert_eq!(changed.shared_theme.animation_ms, 0);
+}
+#[test]
+fn bar_color_sources_follow_the_effective_values() {
+    let c = edited(
+        "bar",
+        "[style]",
+        "[style]\naccent = '#123456'\nhover = '#efefef'",
+    )
+    .unwrap();
+    let (text, accent) = c.bar.resolved_colors(&c.theme, false);
+    assert_eq!(text.source, "bar.toml · style.accent");
+    assert_eq!(accent.source, text.source);
+    let (text, accent) = c.bar.resolved_colors(&c.theme, true);
+    assert_eq!(text.source, "bar.toml · hover.text");
+    assert_eq!(accent.source, "bar.toml · hover.brackets");
+    let mut c = c;
+    c.bar.hover.text = None;
+    c.bar.hover.brackets = None;
+    let (text, accent) = c.bar.resolved_colors(&c.theme, true);
+    assert_eq!(text.source, "bar.toml · style.hover");
+    assert_eq!(accent.source, text.source);
+    c.bar.effects.hover_text = Some([1., 0., 0., 1.]);
+    let (text, accent) = c.bar.resolved_colors(&c.theme, true);
+    assert_eq!(text.source, "bar_effects · hover_text");
+    assert_eq!(accent.value, text.value);
+    assert_eq!(accent.source, text.source);
+}
+#[test]
 fn gradient_is_optional() {
     let mut c = Config::fixture();
     let model = MockProvider::default();
