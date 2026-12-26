@@ -835,7 +835,9 @@ fn live_tray_uses_registered_ids_and_native_menu_rows() {
         tray::{Item, Menu, MenuRow, Snapshot as TraySnapshot},
     };
     let mut config = Config::fixture();
-    config.bar.modules = vec![Module::Tray];
+    config.bar.modules = vec![Module::Space, Module::Tray];
+    config.bar.brackets.reserve_space = Some(false);
+    config.bar.hover.utility_size = Some(24);
     config.bar.tray = Some(toml::from_str("icon_size = 20\nicon_color = 'accent'").unwrap());
     let mut model = MockProvider::default();
     let item = |id, passive| Item {
@@ -898,7 +900,112 @@ fn live_tray_uses_registered_ids_and_native_menu_rows() {
             .iter()
             .any(|(_, action)| *action == Action::Toggle(6))
     );
-    assert_eq!(bar.paint.iter().filter(|paint| matches!(paint, Paint::TraySource(_, _, _, _, Some((color, _))) if *color == config.theme.accent)).count(), 4);
+    let idle = View {
+        hover: None,
+        ..view
+    }
+    .live_bar(500., 38., None, measure);
+    let hovered = visible[0].0;
+    let idle_bounds = idle.hits[0].0;
+    assert_eq!(idle_bounds.2, 20.);
+    assert!(hovered.2 > idle_bounds.2);
+    assert_eq!(
+        bar.hit(idle_bounds.0 + 10., idle_bounds.1 + 15.),
+        view.hover
+    );
+    assert_eq!(bar.hits[1..], idle.hits[1..]);
+    for (scene, size) in [(&idle, 20.), (&bar, 24.)] {
+        assert!(scene.paint.iter().any(|paint| matches!(paint,
+            Paint::TraySource(r, key, ..) if key == "tray:31:1" && r.2 == size && r.3 == size)));
+    }
+    let colors = |scene: &Scene| {
+        scene
+            .paint
+            .iter()
+            .filter_map(|paint| match paint {
+                Paint::TraySource(_, _, _, _, Some((color, _))) => Some(*color),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(colors(&idle), vec![config.theme.accent; 4]);
+    let (text, accent) = config.bar.resolved_colors(&config.theme, true);
+    let (text, accent) = (text.value, accent.value);
+    assert_eq!(
+        colors(&bar),
+        vec![
+            text,
+            config.theme.accent,
+            config.theme.accent,
+            config.theme.accent
+        ]
+    );
+    for mark in ["[", "]"] {
+        assert!(bar.paint.iter().any(|paint| matches!(paint,
+            Paint::StyledLabel(r, glyph, _, color, ..)
+                if glyph == mark && *color == accent && r.0 >= hovered.0 && r.0 + r.2 <= hovered.0 + hovered.2)));
+    }
+    let pressed = View {
+        pressed: view.hover,
+        ..view
+    }
+    .live_bar(500., 38., None, measure);
+    assert_eq!(pressed.hits, bar.hits);
+    assert_ne!(pressed.paint, bar.paint);
+    for (bounds, id) in &visible {
+        let anchor =
+            |scene| crate::bar_menu::Anchor::read_tray_item(1, *id, scene, 500, 38).unwrap();
+        assert_eq!(anchor(&bar), anchor(&pressed));
+        assert_eq!(
+            anchor(&pressed).tray_item,
+            Some((*id, bounds.0 + bounds.2 / 2.))
+        );
+    }
+    // Hovering the last item pushes the earlier ones left in a right-aligned tray.
+    let last = View {
+        hover: Some(Action::TrayBarItem(35)),
+        ..view
+    }
+    .live_bar(500., 38., None, measure);
+    assert!(last.hits[0].0.0 < idle_bounds.0);
+    assert_eq!(last.hits[0].0.2, idle_bounds.2);
+    assert_eq!(
+        last.hit(idle.hits[3].0.0 + 10., idle_bounds.1 + 15.),
+        Some(Action::TrayBarItem(35))
+    );
+    let mut no_fill = Config::fixture();
+    no_fill.bar.modules = vec![Module::Tray];
+    no_fill.bar.effects.hover_background = Some([0.; 4]);
+    no_fill.bar.effects.hover = Effect::Round;
+    let draw = |config: &Config| View { config, ..view }.live_bar(500., 38., None, measure);
+    let round = draw(&no_fill);
+    assert!(
+        !round
+            .paint
+            .iter()
+            .any(|p| matches!(p, Paint::Box(Rect(_, 4., _, _), ..)))
+    );
+    assert!(
+        round
+            .paint
+            .iter()
+            .any(|p| matches!(p, Paint::StyledLabel(_, mark, ..) if mark == "("))
+    );
+    no_fill.bar.effects.hover = Effect::Underline;
+    let underlined = draw(&no_fill);
+    assert!(
+        underlined
+            .paint
+            .iter()
+            .any(|p| matches!(p, Paint::Box(Rect(_, 32., _, 2.), color, ..) if *color == accent))
+    );
+    no_fill.bar.effects.hover = Effect::TextOnly;
+    let text_only = draw(&no_fill);
+    assert_eq!(colors(&text_only)[0], text);
+    assert!(!text_only.paint.iter().any(|p| matches!(
+        p,
+        Paint::StyledLabel(..) | Paint::Box(Rect(_, 4., _, _), ..)
+    )));
     let panel = view.preview(6, 396., 296.);
     assert!(
         panel

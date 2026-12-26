@@ -222,6 +222,7 @@ impl Panel<'_> {
                     8. * self.canvas.scale,
                     t,
                     style,
+                    None,
                 );
                 self.label(
                     self.rect(center - cw / 2., y + side + 2., cw, 24.),

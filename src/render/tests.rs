@@ -368,12 +368,42 @@ fn pixels() {
     let mut editor =
         crate::editor::ThemeEditor::open(std::path::Path::new("tests/theme"), None).unwrap();
     renderer.load_editor_fonts(&mut editor);
+    editor.click(crate::editor::Control::BarPanel);
+    editor.click(crate::editor::Control::BarEffect(false));
+    editor.key(crate::input::Key::End);
+    let effects_scene = editor.scene(
+        (880., 668.),
+        None,
+        None,
+        &cfg.theme,
+        |text, size, font, bold| renderer.measure(text, size, font, bold),
+    );
+    editor.key(crate::input::Key::Escape);
+    editor.click(crate::editor::Control::BarPanel);
     editor.click(crate::editor::Control::Role(3));
-    let selected_scene = editor.scene((880., 668.), None, None, &cfg.theme);
+    let selected_scene = editor.scene(
+        (880., 668.),
+        None,
+        None,
+        &cfg.theme,
+        |text, size, font, bold| renderer.measure(text, size, font, bold),
+    );
     editor.click(crate::editor::Control::Font);
-    let fonts_scene = editor.scene((880., 668.), None, None, &cfg.theme);
+    let fonts_scene = editor.scene(
+        (880., 668.),
+        None,
+        None,
+        &cfg.theme,
+        |text, size, font, bold| renderer.measure(text, size, font, bold),
+    );
     editor.click(crate::editor::Control::Presets);
-    let presets_scene = editor.scene((880., 668.), None, None, &cfg.theme);
+    let presets_scene = editor.scene(
+        (880., 668.),
+        None,
+        None,
+        &cfg.theme,
+        |text, size, font, bold| renderer.measure(text, size, font, bold),
+    );
     let mut overflow = MockProvider::default();
     overflow.scenario("long-text").unwrap();
     let long = View {
@@ -388,9 +418,16 @@ fn pixels() {
             668,
             crate::editor::ThemeEditor::open(std::path::Path::new("tests/theme"), None)
                 .unwrap()
-                .scene((880., 668.), None, None, &cfg.theme),
+                .scene(
+                    (880., 668.),
+                    None,
+                    None,
+                    &cfg.theme,
+                    |text, size, font, bold| renderer.measure(text, size, font, bold),
+                ),
         ),
         ("theme-presets", 880, 668, presets_scene),
+        ("theme-bar-effects", 880, 668, effects_scene),
         ("theme-selected", 880, 668, selected_scene),
         ("theme-fonts", 880, 668, fonts_scene),
         ("lab", 780, 700, view.lab(780., 700.)),

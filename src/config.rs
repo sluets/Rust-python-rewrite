@@ -39,6 +39,8 @@ impl<'de> Deserialize<'de> for Scale {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Theme {
+    #[serde(skip)]
+    local_colors: LocalColors,
     pub border_gradient: Option<BorderGradient>,
     #[serde(deserialize_with = "color")]
     pub background: Color,
@@ -67,6 +69,83 @@ pub struct Theme {
 fn optional_color<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Color>, D::Error> {
     color(d).map(Some)
 }
+#[derive(Default)]
+struct LocalColors {
+    accent: bool,
+    secondary: bool,
+    hover: bool,
+    selected: bool,
+    panel: bool,
+}
+
+#[derive(Clone, Copy)]
+pub struct ResolvedColor {
+    pub value: Color,
+    pub source: &'static str,
+}
+
+impl ResolvedColor {
+    fn or(self, override_color: Option<Color>, source: &'static str) -> Self {
+        override_color.map_or(self, |value| Self { value, source })
+    }
+}
+
+impl Bar {
+    pub fn resolved_background(&self, theme: &Theme) -> ResolvedColor {
+        ResolvedColor {
+            value: theme.panel,
+            source: if theme.local_colors.panel {
+                "bar.toml · style.panel"
+            } else {
+                "theme.toml · panel"
+            },
+        }
+        .or(self.hover.background, "bar.toml · hover.background")
+        .or(
+            self.effects.hover_background,
+            "bar_effects · hover_background",
+        )
+    }
+
+    pub fn resolved_colors(&self, theme: &Theme, hover: bool) -> (ResolvedColor, ResolvedColor) {
+        let local = &theme.local_colors;
+        if hover {
+            let source = match (theme.hover.is_some(), local.hover, local.secondary) {
+                (true, true, _) => "bar.toml · style.hover",
+                (true, false, _) => "theme.toml · hover",
+                (false, _, true) => "bar.toml · style.secondary",
+                (false, _, false) => "theme.toml · secondary",
+            };
+            let text = ResolvedColor {
+                value: theme.hot(),
+                source,
+            }
+            .or(self.hover.text, "bar.toml · hover.text")
+            .or(self.effects.hover_text, "bar_effects · hover_text");
+            let accent = text
+                .or(self.hover.brackets, "bar.toml · hover.brackets")
+                .or(self.effects.hover_color, "bar_effects · hover_color");
+            (text, accent)
+        } else {
+            let source = match (theme.selected.is_some(), local.selected, local.accent) {
+                (true, true, _) => "bar.toml · style.selected",
+                (true, false, _) => "theme.toml · selected",
+                (false, _, true) => "bar.toml · style.accent",
+                (false, _, false) => "theme.toml · accent",
+            };
+            let text = ResolvedColor {
+                value: theme.active(),
+                source,
+            }
+            .or(self.effects.active_text, "bar_effects · active_text");
+            let accent = text
+                .or(self.brackets.color, "bar.toml · brackets.color")
+                .or(self.effects.active_color, "bar_effects · active_color");
+            (text, accent)
+        }
+    }
+}
+
 impl Theme {
     pub fn corners(&self) -> [Option<u32>; 4] {
         [
@@ -109,9 +188,49 @@ pub enum Module {
     Clock,
     Power,
 }
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Effect {
+    #[default]
+    Inherit,
+    Square,
+    Round,
+    Curly,
+    Angle,
+    Bars,
+    NoBrackets,
+    Underline,
+    Overline,
+    Outline,
+    Fill,
+    Pill,
+    TextOnly,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BarEffects {
+    #[serde(default)]
+    pub active: Effect,
+    #[serde(default)]
+    pub hover: Effect,
+    #[serde(default, deserialize_with = "optional_color")]
+    pub active_text: Option<Color>,
+    #[serde(default, deserialize_with = "optional_color")]
+    pub active_color: Option<Color>,
+    #[serde(default, deserialize_with = "optional_color")]
+    pub hover_text: Option<Color>,
+    #[serde(default, deserialize_with = "optional_color")]
+    pub hover_color: Option<Color>,
+    #[serde(default, deserialize_with = "optional_color")]
+    pub hover_background: Option<Color>,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Bar {
+    #[serde(skip)]
+    pub effects: BarEffects,
     #[serde(default)]
     pub scale: Scale,
     pub namespace: Option<String>,
@@ -408,6 +527,7 @@ impl Layout {
     }
 }
 pub struct Config {
+    pub shared_theme: Theme,
     pub theme: Theme, // resolved bar style
     pub bar: Bar,
     pub views: Vec<(Layout, Theme)>,
@@ -481,8 +601,152 @@ fn split(
     {
         shared.remove("background_opacity");
     }
-    Ok((data, resolve(shared, overrides)?))
+    let local_colors = LocalColors {
+        accent: overrides.contains_key("accent"),
+        secondary: overrides.contains_key("secondary"),
+        hover: overrides.contains_key("hover"),
+        selected: overrides.contains_key("selected"),
+        panel: overrides.contains_key("panel"),
+    };
+    let mut theme = resolve(shared, overrides)?;
+    theme.local_colors = local_colors;
+    Ok((data, theme))
 }
+struct SharedStyle {
+    base: toml::Table,
+    palette: Palette,
+    effects: BarEffects,
+    theme: Theme,
+}
+
+fn shared_style(read: &impl Fn(&str) -> Result<String, String>) -> Result<SharedStyle, String> {
+    let mut base = table(&read("theme")?).map_err(|e| format!("theme.toml {e}"))?;
+    let palette = Palette::load(&mut base, read)?;
+    // Only the bar consumes these theme overrides. Keep them out of per-view styles.
+    let effects = match base.remove("bar_effects") {
+        None => BarEffects::default(),
+        Some(toml::Value::Table(mut data)) => {
+            palette.fields(
+                &mut data,
+                &[
+                    "active_text",
+                    "active_color",
+                    "hover_text",
+                    "hover_color",
+                    "hover_background",
+                ],
+            )?;
+            data.try_into()
+                .map_err(|e| format!("theme.toml [bar_effects] {e}"))?
+        }
+        Some(_) => return Err("theme.toml expected [bar_effects]".into()),
+    };
+    if let Some(style) = base.remove("style") {
+        let toml::Value::Table(style) = style else {
+            return Err("theme.toml expected [style]".into());
+        };
+        for (key, value) in style {
+            if base.insert(key.clone(), value).is_some() {
+                return Err(format!("theme.toml duplicate {key} in [style]"));
+            }
+        }
+    }
+    palette
+        .style(&mut base)
+        .map_err(|e| format!("theme.toml {e}"))?;
+    let theme = resolve(base.clone(), toml::Table::new()).map_err(|e| format!("theme.toml {e}"))?;
+    Ok(SharedStyle {
+        base,
+        palette,
+        effects,
+        theme,
+    })
+}
+
+fn validate_bar(bar: &Bar, theme: &Theme) -> Result<(), String> {
+    if !(-100..=100).contains(&bar.text_y_offset) {
+        return Err("bar.toml text_y_offset must be -100 to 100 logical pixels".into());
+    }
+    if bar.height < theme.size + 8 {
+        return Err(format!(
+            "bar.toml: {} px text needs at least {} px of bar height. Current height is {} px.",
+            theme.size,
+            theme.size + 8,
+            bar.height
+        ));
+    }
+    if bar.max_title_chars > 4096
+        || bar
+            .media_font
+            .as_ref()
+            .is_some_and(|font| font.trim().is_empty())
+        || bar
+            .media_font_size
+            .is_some_and(|size| !(10..=32).contains(&size) || bar.height < size + 8)
+        || bar.tray.as_ref().is_some_and(TrayStyle::invalid)
+        || !identifier(&bar.namespace)
+        || bar.height > 100
+        || !(0..=100).contains(&bar.margin)
+        || [
+            bar.gap,
+            bar.workspace_gap,
+            bar.workspace_padding,
+            bar.module_padding,
+            bar.edge_padding,
+        ]
+        .iter()
+        .any(|v| *v > 60)
+        || bar
+            .limits
+            .iter()
+            .any(|(m, [lo, hi])| *m == Module::Space || lo > hi || *hi > 3840 || *hi == 0)
+        || bar
+            .widths
+            .iter()
+            .any(|(m, w)| *m == Module::Space || *w > 3840)
+        || bar
+            .brackets
+            .font
+            .as_ref()
+            .is_some_and(|f| f.trim().is_empty())
+        || bar.brackets.size.is_some_and(|s| !(6..=96).contains(&s))
+        || [bar.hover.workspace_size, bar.hover.utility_size]
+            .into_iter()
+            .flatten()
+            .any(|size| !(6..=96).contains(&size))
+        || bar.modules.is_empty()
+        || bar
+            .modules
+            .iter()
+            .enumerate()
+            .any(|(i, m)| bar.modules[..i].contains(m))
+    {
+        return Err(
+            "bar.toml invalid dimensions, font, widths, brackets or module list (see README)"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+fn bar_style(
+    source: &str,
+    base: &toml::Table,
+    palette: &Palette,
+    effects: BarEffects,
+) -> Result<(Theme, Bar), String> {
+    let (data, theme) = split(source, base, palette).map_err(|e| format!("bar.toml {e}"))?;
+    let mut bar: Bar = data.try_into().map_err(|e| format!("bar.toml {e}"))?;
+    bar.effects = effects;
+    validate_bar(&bar, &theme)?;
+    Ok((theme, bar))
+}
+
+pub(crate) fn draft_bar(draft: &str, source: &str) -> Result<(Theme, Bar), String> {
+    let shared = shared_style(&|_| Ok(draft.to_owned()))?;
+    bar_style(source, &shared.base, &shared.palette, shared.effects)
+}
+
 impl Config {
     #[cfg(test)]
     pub fn fixture() -> Self {
@@ -499,89 +763,44 @@ impl Config {
     }
     // Build all views before replacing any live state.
     pub(crate) fn load(read: impl Fn(&str) -> Result<String, String>) -> Result<Self, String> {
-        let mut base = table(&read("theme")?).map_err(|e| format!("theme.toml {e}"))?;
-        let palette = Palette::load(&mut base, &read)?;
-        if let Some(style) = base.remove("style") {
-            let toml::Value::Table(style) = style else {
-                return Err("theme.toml expected [style]".into());
-            };
-            for (key, value) in style {
-                if base.insert(key.clone(), value).is_some() {
-                    return Err(format!("theme.toml duplicate {key} in [style]"));
-                }
-            }
-        }
-        palette
-            .style(&mut base)
-            .map_err(|e| format!("theme.toml {e}"))?;
-        resolve(base.clone(), toml::Table::new()).map_err(|e| format!("theme.toml {e}"))?;
-        let (data, theme) =
-            split(&read("bar")?, &base, &palette).map_err(|e| format!("bar.toml {e}"))?;
-        let bar: Bar = data.try_into().map_err(|e| format!("bar.toml {e}"))?;
+        let shared = shared_style(&read)?;
+        let (theme, bar) = bar_style(&read("bar")?, &shared.base, &shared.palette, shared.effects)?;
         let mut views = Vec::new();
         for (i, name) in FILES.iter().enumerate() {
             let error = |e: String| format!("{name}.toml {e}");
-            let (data, style) = split(&read(name)?, &base, &palette).map_err(error)?;
+            let (data, style) =
+                split(&read(name)?, &shared.base, &shared.palette).map_err(error)?;
             let layout: Layout = data.try_into().map_err(|e| error(format!("{e}")))?;
             layout.validate(i).map_err(error)?;
             views.push((layout, style));
         }
-        if !(-100..=100).contains(&bar.text_y_offset) {
-            return Err("bar.toml text_y_offset must be -100 to 100 logical pixels".into());
-        }
-        if bar.max_title_chars > 4096
-            || bar
-                .media_font
-                .as_ref()
-                .is_some_and(|font| font.trim().is_empty())
-            || bar
-                .media_font_size
-                .is_some_and(|size| !(10..=32).contains(&size) || bar.height < size + 8)
-            || bar.tray.as_ref().is_some_and(TrayStyle::invalid)
-            || !identifier(&bar.namespace)
-            || !(theme.size + 8..=100).contains(&bar.height)
-            || !(0..=100).contains(&bar.margin)
-            || [
-                bar.gap,
-                bar.workspace_gap,
-                bar.workspace_padding,
-                bar.module_padding,
-                bar.edge_padding,
-            ]
-            .iter()
-            .any(|v| *v > 60)
-            || bar
-                .limits
-                .iter()
-                .any(|(m, [lo, hi])| *m == Module::Space || lo > hi || *hi > 3840 || *hi == 0)
-            || bar
-                .widths
-                .iter()
-                .any(|(m, w)| *m == Module::Space || *w > 3840)
-            || bar
-                .brackets
-                .font
-                .as_ref()
-                .is_some_and(|f| f.trim().is_empty())
-            || bar.brackets.size.is_some_and(|s| !(6..=96).contains(&s))
-            || [bar.hover.workspace_size, bar.hover.utility_size]
-                .into_iter()
-                .flatten()
-                .any(|size| !(6..=96).contains(&size))
-            || bar.modules.is_empty()
-            || bar
-                .modules
-                .iter()
-                .enumerate()
-                .any(|(i, m)| bar.modules[..i].contains(m))
-        {
-            return Err(
-                "bar.toml invalid dimensions, font, widths, brackets or module list (see README)"
-                    .into(),
-            );
-        }
-        Ok(Self { theme, bar, views })
+        Ok(Self {
+            shared_theme: shared.theme,
+            theme,
+            bar,
+            views,
+        })
     }
+}
+
+#[test]
+fn theme_effects_validate_names_and_palette_references() {
+    let base = include_str!("../tests/theme/theme.toml");
+    let bar = include_str!("../tests/theme/bar.toml");
+    for value in [
+        "active = \"unknown\"",
+        "hover_color = \"$missing\"",
+        "hover_text = \"#abcd\"",
+    ] {
+        assert!(draft_bar(&format!("{base}\n[bar_effects]\n{value}"), bar).is_err());
+    }
+    let (theme, bar) = draft_bar(
+        &format!("{base}\n[bar_effects]\nactive = \"pill\"\nhover = \"no_brackets\"\nhover_color = \"$yellow\""),
+        bar,
+    ).unwrap();
+    assert_eq!(bar.effects.active, Effect::Pill);
+    assert_eq!(bar.effects.hover, Effect::NoBrackets);
+    assert_eq!(bar.resolved_colors(&theme, true).1.value, theme.accent);
 }
 
 #[test]

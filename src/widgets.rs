@@ -175,11 +175,16 @@ impl Scene {
         radius: f32,
         theme: &Theme,
         style: Option<&TrayStyle>,
+        hover_tint: Option<Color>,
     ) {
-        let tint = match style.map_or(TrayIconColor::Original, |style| style.icon_color) {
-            TrayIconColor::Original => None,
-            TrayIconColor::Monochrome => Some((theme.foreground, theme.background)),
-            TrayIconColor::Accent => Some((theme.accent, theme.background)),
+        let tint = if let Some(color) = hover_tint {
+            Some((color, theme.background))
+        } else {
+            match style.map_or(TrayIconColor::Original, |style| style.icon_color) {
+                TrayIconColor::Original => None,
+                TrayIconColor::Monochrome => Some((theme.foreground, theme.background)),
+                TrayIconColor::Accent => Some((theme.accent, theme.background)),
+            }
         };
         if let Some(source) = &item.icon {
             self.paint.push(Paint::TraySource(
@@ -191,7 +196,12 @@ impl Scene {
             ));
         } else {
             let initial = item.title.chars().next().unwrap_or('?').to_string();
-            self.label(bounds, &initial, bounds.3 * 0.75, theme.foreground);
+            self.label(
+                bounds,
+                &initial,
+                bounds.3 * 0.75,
+                hover_tint.unwrap_or(theme.foreground),
+            );
         }
         if let Some(overlay) = &item.overlay {
             let size = bounds.2.min(bounds.3) * 0.55;
@@ -222,13 +232,19 @@ impl Scene {
 }
 impl Scene {
     pub fn frame(w: f32, h: f32, t: &Theme) -> Scene {
+        Self::frame_at(Rect(0., 0., w, h), t, 1.)
+    }
+
+    pub fn frame_at(bounds: Rect, t: &Theme, scale: f32) -> Scene {
         let mut scene = Scene::default();
-        let bounds = Rect(0., 0., w, h);
         if t.corners().iter().any(Option::is_some) {
-            scene.paint.push(Paint::Corners(t.corners()));
+            scene.paint.push(Paint::Corners(
+                t.corners()
+                    .map(|v| v.map(|r| (r as f32 * scale).round() as u32)),
+            ));
         }
-        let radius = t.radius as f32;
-        let border = t.border as f32;
+        let radius = t.radius as f32 * scale;
+        let border = t.border as f32 * scale;
         scene.paint.push(
             match t.border_gradient.filter(|g| g.enabled && border > 0.) {
                 Some(g) => Paint::GradientFrame(bounds, t.background, radius, border, g),

@@ -12,13 +12,20 @@ use toml_edit::{DocumentMut, Item, Value};
 pub enum Control {
     Browse(i32),
     Reset,
+    ResetPreset,
     Swatch(usize),
     Channel(usize, u8),
     Hex,
+    CopyColor,
+    PasteColor,
     Font,
     Size,
     Opacity,
     Role(usize),
+    BarPanel,
+    BarEffect(bool),
+    ClearEffects,
+    NoHoverFill,
     Palette,
     PalettePage(usize),
     Dismiss,
@@ -30,7 +37,7 @@ pub enum Control {
     Restore,
     Close,
 }
-const ROLES: [&str; 9] = [
+const ROLES: [&str; 14] = [
     "background",
     "panel",
     "foreground",
@@ -40,11 +47,39 @@ const ROLES: [&str; 9] = [
     "end",
     "hover",
     "selected",
+    "active_text",
+    "active_color",
+    "hover_text",
+    "hover_color",
+    "hover_background",
 ];
+const EFFECTS: [(&str, &str); 13] = [
+    ("inherit", "Bar default"),
+    ("square", "Square [ 2 ]"),
+    ("round", "Round ( 2 )"),
+    ("curly", "Curly { 2 }"),
+    ("angle", "Angle < 2 >"),
+    ("bars", "Vertical bars | 2 |"),
+    ("no_brackets", "No brackets"),
+    ("underline", "Underline"),
+    ("overline", "Overline"),
+    ("outline", "Outline"),
+    ("fill", "Filled background"),
+    ("pill", "Pill"),
+    ("text_only", "Text only"),
+];
+
+fn effect_key(hover: bool) -> &'static str {
+    if hover { "hover" } else { "active" }
+}
+
 pub struct ThemeEditor {
     root: PathBuf,
     base: String,
     global: DocumentMut,
+    bar_source: String,
+    preview: (crate::config::Theme, crate::config::Bar),
+    preview_error: Option<String>,
     active: String,
     names: Vec<String>,
     name: String,
@@ -54,6 +89,8 @@ pub struct ThemeEditor {
     keys: Vec<String>,
     selected: usize,
     target: Option<usize>,
+    copied_color: Option<[u8; 4]>,
+    bar_panel: bool,
     fonts: Vec<String>,
     options: Vec<String>,
     cursor: usize,
@@ -81,6 +118,21 @@ fn encode([r, g, b, a]: [u8; 4]) -> String {
     s
 }
 impl ThemeEditor {
+    pub fn reload_bar(&mut self) {
+        if let Ok(source) = storage::read(&self.root.join("bar.toml")) {
+            self.bar_source = source;
+            self.refresh_preview();
+        }
+    }
+    fn refresh_preview(&mut self) {
+        match crate::config::draft_bar(&self.global.to_string(), &self.bar_source) {
+            Ok(preview) => {
+                self.preview = preview;
+                self.preview_error = None;
+            }
+            Err(error) => self.preview_error = Some(error),
+        }
+    }
     fn dirty(&self) -> bool {
         self.global.to_string() != self.original
     }
@@ -94,13 +146,28 @@ impl ThemeEditor {
             .and_then(rgba)
             .unwrap_or([0, 0, 0, 255])
     }
-    fn current_color(&self) -> [u8; 4] {
-        if let Some(i) = self.target {
-            let v = self.role(i);
-            rgba(v).unwrap_or_else(|| self.color(v.trim_start_matches('$')))
-        } else {
-            self.color(self.token())
+    fn bar_color(&self, i: usize) -> crate::config::ResolvedColor {
+        let (theme, bar) = &self.preview;
+        let (text, accent) = bar.resolved_colors(theme, i >= 11);
+        match i {
+            9 | 11 => text,
+            13 => bar.resolved_background(theme),
+            _ => accent,
         }
+    }
+    fn role_color(&self, i: usize) -> [u8; 4] {
+        if i >= 9 {
+            return self
+                .bar_color(i)
+                .value
+                .map(|channel| (channel * 255.).round() as u8);
+        }
+        let v = self.role(i);
+        rgba(v).unwrap_or_else(|| self.color(v.trim_start_matches('$')))
+    }
+    fn current_color(&self) -> [u8; 4] {
+        self.target
+            .map_or_else(|| self.color(self.token()), |i| self.role_color(i))
     }
     fn assign(&mut self, i: usize, value: String) {
         if self.role(i) == value {
@@ -128,7 +195,12 @@ impl ThemeEditor {
         replace(&mut self.global["colors"][&k], Value::from(encode(c)))
     }
     fn group(&self, key: &str) -> &'static str {
-        if matches!(key, "start" | "end") {
+        if matches!(
+            key,
+            "active_text" | "active_color" | "hover_text" | "hover_color" | "hover_background"
+        ) {
+            "bar_effects"
+        } else if matches!(key, "start" | "end") {
             "border_gradient"
         } else if self.global.get(key).is_some() {
             ""
@@ -155,12 +227,20 @@ impl ThemeEditor {
             replace(&mut self.global[group][key], value)
         }
     }
+    fn effect(&self, hover: bool) -> &str {
+        self.global
+            .get("bar_effects")
+            .and_then(|table| table.get(effect_key(hover)))
+            .and_then(Item::as_str)
+            .unwrap_or("inherit")
+    }
     fn role(&self, i: usize) -> &str {
         self.get(ROLES[i])
             .and_then(Item::as_str)
             .unwrap_or_else(|| match i {
                 5 | 8 => self.role(3),
                 6 | 7 => self.role(4),
+                9.. => "Auto",
                 _ => "#000000",
             })
     }
@@ -172,6 +252,11 @@ impl ThemeEditor {
     fn field_text(&self, id: Control) -> String {
         match id {
             Hex => encode(self.current_color()),
+            BarEffect(hover) => EFFECTS
+                .iter()
+                .find(|(key, _)| *key == self.effect(hover))
+                .map_or("Bar default", |(_, label)| label)
+                .into(),
             Font => self
                 .get("font")
                 .and_then(Item::as_str)
@@ -193,6 +278,22 @@ impl ThemeEditor {
     fn commit(&mut self) -> Result<(), String> {
         let text = self.input.text.trim().to_owned();
         match self.field {
+            Some(BarEffect(hover)) => {
+                let key = EFFECTS
+                    .iter()
+                    .find(|(_, label)| *label == text)
+                    .ok_or("Choose a bar effect")?
+                    .0;
+                if self.effect(hover) != key {
+                    if self.global.get("bar_effects").is_none() {
+                        self.global["bar_effects"] = Item::Table(toml_edit::Table::new());
+                    }
+                    replace(
+                        &mut self.global["bar_effects"][effect_key(hover)],
+                        Value::from(key),
+                    );
+                }
+            }
             Some(Hex) => self.set_color(rgba(&text).ok_or("Enter RRGGBB or RRGGBBAA")?),
             Some(Font) if !text.is_empty() => self.put("font", Value::from(text)),
             Some(Size) => self.put(
@@ -219,6 +320,7 @@ impl ThemeEditor {
             _ => return Err("Enter a value".into()),
         }
         self.field = None;
+        self.refresh_preview();
         Ok(())
     }
     pub fn typing(&self) -> bool {
@@ -259,9 +361,19 @@ impl ThemeEditor {
         if self.menu_click(id) {
             return false;
         }
-        if matches!(id, Reset | Browse(_) | Close) && self.dirty() && self.confirm != Some(id) {
+        if matches!(id, Reset | ResetPreset | Browse(_) | Close)
+            && self.dirty()
+            && self.confirm != Some(id)
+        {
             self.confirm = Some(id);
-            self.message = "Discard draft? Repeat the action to confirm".into();
+            self.message = match id {
+                Reset => "Discard edits? Click Reload saved again to confirm".into(),
+                ResetPreset => format!(
+                    "Discard edits? Click Reset to preset again to load {}",
+                    self.name
+                ),
+                _ => "Discard draft? Repeat the action to confirm".into(),
+            };
             return false;
         }
         self.confirm = None;
@@ -272,13 +384,31 @@ impl ThemeEditor {
         if let Err(e) = self.act(id) {
             eprintln!("Theme editor: {e}");
             self.message = e;
+        } else if matches!(
+            id,
+            Swatch(_) | Channel(..) | PasteColor | Restore | ClearEffects | NoHoverFill
+        ) {
+            self.refresh_preview();
         }
         false
     }
     fn act(&mut self, id: Control) -> Result<(), String> {
         match id {
-            Reset => *self = Self::open(&self.root, None)?,
-            Presets => self.open_menu(Presets),
+            Reset => {
+                let mut next = Self::open(&self.root, None)?;
+                next.fonts = std::mem::take(&mut self.fonts);
+                next.copied_color = self.copied_color;
+                next.message = "Reloaded the last applied theme".into();
+                *self = next;
+            }
+            ResetPreset => {
+                self.load_preset(&self.name.clone())?;
+                self.message = format!(
+                    "Restored {} preset in the preview · Apply to update the shell",
+                    self.name
+                );
+            }
+            Presets | BarEffect(_) => self.open_menu(id),
             Browse(step) => {
                 if self.names.is_empty() {
                     return Err("No presets found".into());
@@ -290,6 +420,26 @@ impl ThemeEditor {
                     .map_or(if step > 0 { -1 } else { 0 }, |i| i as i32);
                 let next = (ix + step).rem_euclid(self.names.len() as i32) as usize;
                 self.load_preset(&self.names[next].clone())?;
+            }
+            BarPanel => {
+                self.bar_panel = !self.bar_panel;
+                self.target = None;
+                self.message = if self.bar_panel {
+                    "Choose a style or select a color to edit"
+                } else {
+                    "Editing palette · linked colors follow changes"
+                }
+                .into();
+            }
+            ClearEffects => {
+                self.global.remove("bar_effects");
+                self.target = None;
+                self.message = "Using bar defaults".into();
+            }
+            NoHoverFill => {
+                self.target = Some(13);
+                self.assign(13, "#00000000".into());
+                self.message = "Hover background is transparent · Restore undoes this edit".into();
             }
             Palette => {
                 self.target = None;
@@ -303,6 +453,21 @@ impl ThemeEditor {
                 }
             }
             Dismiss | Page(_) | Pick(_) => self.message = "".into(),
+            CopyColor => {
+                let color = self.current_color();
+                self.copied_color = Some(color);
+                self.message = format!(
+                    "Copied {} · Select a destination and choose Paste",
+                    encode(color)
+                );
+            }
+            PasteColor => {
+                if let Some(color) = self.copied_color {
+                    self.set_color(color);
+                    self.message =
+                        format!("Pasted {} · Restore undoes this color edit", encode(color));
+                }
+            }
             Channel(i, v) => {
                 let mut c = self.current_color();
                 c[i] = v;
@@ -340,6 +505,9 @@ impl ThemeEditor {
                     self.global.get_mut(group).and_then(Item::as_table_like_mut)
                 {
                     table.remove(key);
+                    if group == "bar_effects" && table.is_empty() {
+                        self.global.remove(group);
+                    }
                 }
             }
             Restore => {
@@ -364,7 +532,13 @@ impl ThemeEditor {
                     return Err("No border gradient in theme.toml".into());
                 }
                 self.target = Some(i);
-                self.message = format!("Editing {} · choose a swatch or adjust RGBA", ROLES[i]);
+                let bar = &self.preview.1;
+                self.message =
+                    if i == 7 && (bar.effects.hover_text.is_some() || bar.hover.text.is_some()) {
+                        "Shell hover text · The bar uses Bar effects → Hover text".into()
+                    } else {
+                        format!("Editing {} · choose a swatch or adjust RGBA", ROLES[i])
+                    };
             }
             Apply => self.save(id, "")?,
             Close => {}
@@ -393,6 +567,212 @@ mod tests {
         }
         run(&mut ThemeEditor::open(&root, None).unwrap());
         fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn draft_size_checks_resolved_bar_height_before_apply() {
+        fixture("draft-height", |e| {
+            let saved = e.base.clone();
+            e.click(Size);
+            e.key(Key::End);
+            e.key(Key::Enter);
+            assert_eq!(e.field_text(Size), "32");
+            assert_eq!(e.preview.0.size, 17);
+            let error = e.preview_error.clone().unwrap();
+            assert!(error.contains("40 px") && error.contains("38 px"));
+            e.click(Role(0));
+            let scene = e.scene((880., 668.), None, None, &e.preview.0, |_, size, _, _| size);
+            assert!(scene.paint.iter().any(
+                |p| matches!(p, crate::widgets::Paint::Label(_, text, ..) if text.contains(&error))
+            ));
+            assert_eq!(e.save(Apply, "").unwrap_err(), error);
+            assert_eq!(
+                fs::read_to_string(e.root.join("theme.toml")).unwrap(),
+                saved
+            );
+            e.click(Size);
+            e.click(Pick(20));
+            assert_eq!(e.preview.0.size, 30);
+            assert!(e.preview_error.is_none());
+            e.click(Apply);
+            assert_eq!(ThemeEditor::open(&e.root, None).unwrap().preview.0.size, 30);
+
+            let bar_path = e.root.join("bar.toml");
+            let bar = fs::read_to_string(&bar_path).unwrap();
+            fs::write(&bar_path, bar.replace("[style]", "[style]\nsize = 18")).unwrap();
+            e.reload_bar();
+            e.click(Size);
+            e.key(Key::End);
+            e.key(Key::Enter);
+            assert_eq!(e.preview.0.size, 18);
+            assert!(e.preview_error.is_none());
+            e.click(Apply);
+            assert_eq!(
+                ThemeEditor::open(&e.root, None).unwrap().field_text(Size),
+                "32"
+            );
+        });
+    }
+    #[test]
+    fn hover_background_round_trips_and_keeps_shell_hover_separate() {
+        fixture("hover-fill", |e| {
+            let bar = fs::read_to_string(e.root.join("bar.toml")).unwrap();
+            e.click(Role(7));
+            e.click(Hex);
+            for ch in "#f43440".chars() {
+                e.key(Key::Text(ch));
+            }
+            e.key(Key::Enter);
+            e.click(Apply);
+            let saved = fs::read_to_string(e.root.join("theme.toml")).unwrap();
+            assert!(saved.contains("hover = \"#f43440\""));
+            assert_eq!(e.preview.0.hot(), view::normalized([244, 52, 64, 255]));
+            assert_eq!(
+                e.preview.1.resolved_colors(&e.preview.0, true).0.value,
+                e.preview.1.hover.text.unwrap()
+            );
+            e.click(Role(0));
+            e.click(CopyColor);
+            e.click(BarPanel);
+            e.click(Role(13));
+            e.click(PasteColor);
+            assert_eq!(e.role_color(13), e.role_color(0));
+            e.click(NoHoverFill);
+            assert_eq!(e.role_color(13)[3], 0);
+            e.click(Apply);
+            let saved = fs::read_to_string(e.root.join("theme.toml")).unwrap();
+            assert!(saved.contains("hover_background = \"#00000000\""));
+            let mut fresh = ThemeEditor::open(&e.root, None).unwrap();
+            assert_eq!(
+                fresh.preview.1.resolved_background(&fresh.preview.0).value[3],
+                0.
+            );
+            fresh.click(ClearEffects);
+            assert_eq!(
+                fresh.preview.1.resolved_background(&fresh.preview.0).value,
+                fresh.preview.1.hover.background.unwrap()
+            );
+            assert_eq!(fs::read_to_string(e.root.join("bar.toml")).unwrap(), bar);
+        });
+    }
+    #[test]
+    fn copy_color_pastes_a_snapshot_into_roles_and_palette() {
+        fixture("copy-color", |e| {
+            use crate::state::Action;
+            let scene = |e: &ThemeEditor| {
+                e.scene((880., 668.), None, None, &e.preview.0, |_, size, _, _| size)
+            };
+            assert_eq!(scene(e).hit(340., 393.), None);
+            e.click(Role(0));
+            let background = e.current_color();
+            assert_eq!(scene(e).hit(290., 393.), Some(Action::Theme(CopyColor)));
+            e.click(CopyColor);
+            assert!(!e.dirty());
+            assert_eq!(scene(e).hit(340., 393.), Some(Action::Theme(PasteColor)));
+            e.click(Role(7));
+            e.click(PasteColor);
+            assert_eq!(e.role(7), encode(background));
+            assert_eq!(e.preview.0.hot(), view::normalized(background));
+            e.click(Restore);
+            assert!(!e.dirty());
+            e.click(Role(0));
+            e.click(Channel(3, 42));
+            e.click(CopyColor);
+            e.click(Restore);
+            e.click(BarPanel);
+            e.click(Role(11));
+            e.click(PasteColor);
+            assert_eq!(e.role_color(11)[3], 42);
+            e.click(Palette);
+            e.click(PasteColor);
+            assert_eq!(e.current_color()[3], 42);
+            assert_eq!(
+                fs::read_to_string(e.root.join("theme.toml")).unwrap(),
+                e.base
+            );
+        });
+    }
+    #[test]
+    fn bar_effects_round_trip_independently_and_cancel_without_writing() {
+        fixture("effects", |e| {
+            let bar_path = e.root.join("bar.toml");
+            let bar = fs::read_to_string(&bar_path).unwrap();
+            e.click(BarPanel);
+            e.click(BarEffect(false));
+            e.key(Key::Down);
+            e.key(Key::Escape);
+            assert!(!e.dirty());
+            for (hover, key) in [(false, "underline"), (true, "round")] {
+                e.click(BarEffect(hover));
+                e.click(Pick(
+                    EFFECTS.iter().position(|(name, _)| *name == key).unwrap(),
+                ));
+                assert_eq!(e.effect(hover), key);
+            }
+            e.click(Role(10));
+            e.click(Swatch(e.selected));
+            e.click(Role(11));
+            e.click(Hex);
+            for ch in "#aabbcc80".chars() {
+                e.key(Key::Text(ch));
+            }
+            e.key(Key::Enter);
+            assert_eq!(e.role(10), "$yellow");
+            assert_eq!(e.role_color(11), [170, 187, 204, 128]);
+            assert_eq!(
+                fs::read_to_string(e.root.join("theme.toml")).unwrap(),
+                e.base
+            );
+            e.save(SaveAs, "effects").unwrap();
+            e.click(Apply);
+            let mut fresh = ThemeEditor::open(&e.root, None).unwrap();
+            assert_eq!(
+                fresh.preview.1.effects.active,
+                crate::config::Effect::Underline
+            );
+            assert_eq!(fresh.preview.1.effects.hover, crate::config::Effect::Round);
+            assert_eq!(fresh.role_color(11), [170, 187, 204, 128]);
+            assert_eq!(fresh.role_color(10), fresh.color("yellow"));
+            fresh.click(ClearEffects);
+            assert_eq!(
+                fresh.preview.1.effects.active,
+                crate::config::Effect::Inherit
+            );
+            assert_eq!(
+                fresh.preview.1.effects.hover,
+                crate::config::Effect::Inherit
+            );
+            assert_eq!(fs::read_to_string(bar_path).unwrap(), bar);
+        });
+    }
+    #[test]
+    fn preview_tracks_draft_palette_and_bar_overrides_without_writing() {
+        fixture("preview", |e| {
+            let path = e.root.join("bar.toml");
+            let source = fs::read_to_string(&path)
+                .unwrap()
+                .replace("text = \"#8ec07c\"", "text = \"$yellow\"");
+            fs::write(&path, &source).unwrap();
+            e.reload_bar();
+            assert_eq!(e.preview.1.hover.text, Some(e.preview.0.accent));
+            e.click(Hex);
+            e.key(Key::Text('0'));
+            e.key(Key::Escape);
+            assert_eq!(e.preview.1.hover.text, Some(e.preview.0.accent));
+            e.click(Channel(0, 17));
+            assert_eq!(e.preview.1.hover.text.unwrap()[0], 17. / 255.);
+            e.click(Restore);
+            e.click(Browse(1));
+            assert_eq!(e.name, "nord");
+            assert_eq!(
+                e.preview.1.hover.text.unwrap(),
+                super::view::normalized(e.color("yellow"))
+            );
+            assert_eq!(
+                fs::read_to_string(e.root.join("theme.toml")).unwrap(),
+                e.base
+            );
+            assert_eq!(fs::read_to_string(path).unwrap(), source);
+        })
     }
     #[test]
     fn copy_and_switch_preserve_comments() {
@@ -614,6 +994,42 @@ mod tests {
         });
     }
 
+    #[test]
+    fn reset_to_preset_recovers_applied_nord_edits_and_preserves_saved_copy_until_apply() {
+        fixture("reset-preset", |e| {
+            let preset = e.root.join("themes/nord.toml");
+            let nord = fs::read_to_string(&preset).unwrap();
+            e.click(Browse(1));
+            e.click(Role(3));
+            e.click(Hex);
+            for ch in "#f43440".chars() {
+                e.key(Key::Text(ch));
+            }
+            e.key(Key::Enter);
+            e.click(BarPanel);
+            e.click(NoHoverFill);
+            e.click(Apply);
+            let saved = e.base.clone();
+            assert_ne!(saved, nord);
+            e.click(Reset);
+            assert_eq!(e.role(3), "#f43440");
+            e.click(Role(0));
+            e.click(Channel(0, 33));
+            e.click(ResetPreset);
+            assert!(e.dirty());
+            e.click(ResetPreset);
+            assert_eq!(e.global.to_string(), nord);
+            assert_eq!(e.role(3), "$aqua");
+            assert!(e.preview.1.effects.hover_background.is_none());
+            assert_eq!(
+                fs::read_to_string(e.root.join("theme.toml")).unwrap(),
+                saved
+            );
+            e.click(Apply);
+            assert_eq!(fs::read_to_string(e.root.join("theme.toml")).unwrap(), nord);
+            assert_eq!(fs::read_to_string(preset).unwrap(), nord);
+        });
+    }
     #[test]
     fn preset_search_apply_and_revert() {
         fixture("search", |e| {

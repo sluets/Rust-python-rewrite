@@ -53,6 +53,9 @@ Update WiFi, Bluetooth and volume previews to use the actual current bar glyphs.
 
 ### Additional active and hover effects
 
+The editor now stores optional style and color overrides in [bar_effects]. The current bar settings remain the defaults. The editor offers five bracket pairs, no brackets, lines, outline, fill, pill and text only. Custom characters and additional geometry controls remain proposals.
+
+
 Offer independently configurable active and hover styles: brackets, underline, overline, outline, filled background, pill, side accents and text-only. Allow custom left/right bracket characters and relevant font, size, color, thickness, offset and radius controls. Preserve existing workspace and utility button behavior and avoid layout jitter when effects change. Define precedence for simultaneous active/hover/pressed states. Use existing rendering primitives; avoid continuous animations or idle redraws. Exact TOML schema is intentionally deferred until the configuration audit.
 
 ## 4. Reliability requirements

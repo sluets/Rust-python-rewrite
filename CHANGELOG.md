@@ -1,5 +1,41 @@
 # Changelog
 
+## Theme draft validation · 26 December 2026
+
+The preview uses the same bar validation as Apply. A size that exceeds the available bar height now shows the required height and retains the last valid preview.
+
+## Shared music theme and bar color sources · 26 December 2026
+
+The music window now uses the shared theme for the scene, font and title animation. The Bar effects panel identifies which setting supplies each text, accent and background color.
+
+## Configuration audit · 26 December 2026
+
+Documented configuration ownership, defaults, override precedence, editor publication and reload behavior. Verified all current presets and last-good reload behavior on isolated demo surfaces. Corrected the README's bar text offset and added the missing view entries. See the [audit](docs/CONFIGURATION_AUDIT.md).
+
+## Compact tray hover sizing · 26 December 2026
+
+Live tray items now use the utility hover size and bracket reservation setting. With reservation disabled, the hovered icon expands and shifts its neighbors to make room. The user approved this behavior and the roadmap now marks it complete.
+
+## Live tray hover effects · 26 December 2026
+
+Each live tray icon now uses the theme editor's bar hover and pressed effects. Bracket styles reserve space per icon so hovering keeps neighboring targets and menu anchors steady. Tinted icons use the hover text color while highlighted.
+
+## Hover background and preset restoration · 26 December 2026
+
+Added Background and No fill under Bar effects → Hover. The editor now distinguishes shared hover text from bar overrides. Renamed Revert to Reload saved and added Reset to preset for restoring the named preset in the preview before applying.
+
+## Theme editor color copy and paste · 26 December 2026
+
+Added Copy and Paste beside the hex field. Copy captures the selected RGBA value for reuse across assignments, palette swatches and bar effects during the editor session.
+
+## Bar effects · 26 December 2026
+
+Added independent style, text and accent controls for active workspaces and hover in the theme editor. The optional theme overrides support five bracket pairs, no brackets, underline, overline, outline, filled background, pill and text only. Use bar defaults clears the draft overrides. See the [verification ledger](FEATURES.md).
+
+## Theme editor bar preview · 26 December 2026
+
+The editor now shows workspace and utility samples in normal, hovered, selected and pressed states. The samples share the bar's styling and resolve local overrides against the draft palette. Verified both displays with isolated theme reloads and restoration. See the [verification ledger](FEATURES.md).
+
 ## Session handoff · 26 December 2026
 
 Recorded the [next theme preview work and laptop timing follow-up](ROADMAP.md#next-shell-session--26-december-2026). Updated the original release audit with the decision to keep music independent and defer file-manager work. Documentation only.
