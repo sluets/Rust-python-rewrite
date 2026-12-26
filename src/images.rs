@@ -159,6 +159,10 @@ fn decode(path: &str) -> Option<Pixels> {
         );
         return Some(Pixels::new(width, height, pix.take()));
     }
+    decode_raster(bytes)
+}
+
+pub(crate) fn decode_raster(bytes: Vec<u8>) -> Option<Pixels> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;

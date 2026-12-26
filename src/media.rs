@@ -1,6 +1,7 @@
 //! Opt-in MPRIS client. All D-Bus round trips run off the GUI thread.
 pub(crate) mod gio;
 mod position;
+mod spotify;
 mod title;
 pub(crate) use position::artwork_path;
 pub use position::{Position, format_time};
@@ -14,7 +15,7 @@ use std::{
     },
 };
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reading {
     pub connection_generation: u64,
     pub owner: String,
@@ -28,6 +29,8 @@ pub struct Reading {
     pub track_id: Option<String>,
     pub length_us: Option<u64>,
     pub artwork: Option<String>,
+    pub spotify: bool,
+    pub cover: Option<Arc<crate::images::Pixels>>,
     pub position: Option<Position>,
     pub rate_milli: u32,
     pub can_seek: bool,
@@ -52,7 +55,16 @@ pub struct Feed {
 }
 
 impl Feed {
+    #[cfg(test)]
     pub fn start() -> std::io::Result<Self> {
+        Self::start_with_notices(false)
+    }
+
+    pub fn start_bar() -> std::io::Result<Self> {
+        Self::start_with_notices(true)
+    }
+
+    fn start_with_notices(notify: bool) -> std::io::Result<Self> {
         let (receiver, mut wake) = UnixStream::pair()?;
         receiver.set_nonblocking(true)?;
         wake.set_nonblocking(true)?;
@@ -76,6 +88,7 @@ impl Feed {
                             if let Some(mut players) = gio::Players::connect() {
                                 generation = generation.wrapping_add(1).max(1);
                                 let mut current = Reading::default();
+                                let mut spotify = spotify::Spotify::default();
                                 let mut refresh_position = false;
                                 while !stop.load(Ordering::Acquire) && !players.closed() {
                                     players.refresh_names();
@@ -84,6 +97,9 @@ impl Feed {
                                         reading.connection_generation = generation;
                                     }
                                     refresh_position = false;
+                                    if spotify.update(&mut reading, &context) && notify {
+                                        players.notify_spotify(&reading);
+                                    }
                                     if current != reading {
                                         current = reading.clone();
                                         *crate::events::lock_exchange(&pending) = Some(reading);
@@ -425,6 +441,69 @@ fn private_player_lifecycle() {
         restored.position.map(|p| p.micros),
         reading.position.map(|p| p.micros)
     );
+}
+
+#[test]
+#[ignore = "requires the private Spotify fixture"]
+fn private_spotify_timeline_and_notice() {
+    require_private_fixture();
+    assert_eq!(
+        std::env::var("SHELL_LAB_FIXTURE_SPOTIFY").as_deref(),
+        Ok("1")
+    );
+    use crate::{notifications, state::Action};
+    let mut notices = notifications::Feed::start().unwrap();
+    let mut feed = Feed::start_bar().unwrap();
+    let mut reading = next_reading(&mut feed);
+    assert!(reading.spotify && reading.seekable());
+    assert_eq!(reading.length_us, Some(180_000_000));
+    assert_eq!(reading.position.unwrap().micros, 12_000_000);
+    if reading.cover.is_none() {
+        reading = next_reading(&mut feed);
+    }
+    let cover = reading.cover.clone().unwrap();
+    assert!(notices.take().unwrap().is_none());
+    feed.request(&reading, Action::Media);
+    reading = next_reading(&mut feed);
+    assert!(reading.playing);
+    let mut event = libc::pollfd {
+        fd: notices.fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: the notification feed owns this descriptor throughout the wait.
+    assert_eq!(unsafe { libc::poll(&mut event, 1, 1000) }, 1);
+    let notice = match notices.take().unwrap().flatten() {
+        Some(notice) => notice,
+        None => {
+            // The deferred native notice clears the previous card first.
+            assert_eq!(unsafe { libc::poll(&mut event, 1, 1000) }, 1);
+            notices.take().unwrap().flatten().unwrap()
+        }
+    };
+    assert_eq!(notice.app_name, "Shell Lab Spotify");
+    assert!(notice.actions.is_empty());
+    assert_eq!(notice.body, reading.title);
+    assert_eq!(notice.summary, reading.artist);
+    assert_eq!(notice.icon, Some(notifications::Icon::Pixels(cover)));
+    feed.request(&reading, Action::Seek(128));
+    let seek = next_reading(&mut feed);
+    assert_eq!(
+        seek.position.unwrap().micros,
+        reading.seek_position(128).unwrap()
+    );
+    feed.request(&seek, Action::Media);
+    // SetPosition and Seeked can each publish a position before Pause.
+    let mut paused = next_reading(&mut feed);
+    if paused.playing {
+        paused = next_reading(&mut feed);
+    }
+    assert!(!paused.playing);
+    feed.request(&paused, Action::Media);
+    assert!(next_reading(&mut feed).playing);
+    assert_eq!(unsafe { libc::poll(&mut event, 1, 150) }, 0);
+    feed.request(&reading, Action::Media);
+    assert!(!next_reading(&mut feed).playing);
 }
 
 #[test]

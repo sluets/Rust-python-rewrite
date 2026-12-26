@@ -2,6 +2,7 @@
 mod actions;
 mod dismiss;
 mod input;
+mod instance;
 mod runtime;
 mod surface;
 mod timer;
@@ -38,6 +39,7 @@ use wayland_protocols::{
         fractional_scale::v1::client::{
             wp_fractional_scale_manager_v1 as fraction_manager, wp_fractional_scale_v1 as fraction,
         },
+        presentation_time::client::{wp_presentation, wp_presentation_feedback},
         viewporter::client::{wp_viewport, wp_viewporter},
     },
     xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base},
@@ -151,6 +153,9 @@ fn geometry(b: &layer::ZwlrLayerSurfaceV1, c: &Bar) {
 }
 #[derive(Default)]
 struct Globals {
+    presentation: Option<wp_presentation::WpPresentation>,
+    presentation_clock: Option<u32>,
+    presentation_start: Option<std::time::Instant>,
     compositor: Option<wl_compositor::WlCompositor>,
     shm: Option<wl_shm::WlShm>,
     wm: Option<xdg_wm_base::XdgWmBase>,
@@ -167,10 +172,12 @@ struct Globals {
     seat: Option<(u32, wl_seat::WlSeat)>,
 }
 struct App {
+    profile_startup: bool,
     surfaces: HashMap<Id, Surface>,
     globals: Globals,
     display: Option<Rc<egl::Display>>,
     renderer: Option<render::Renderer>,
+    startup_fonts: Option<std::thread::JoinHandle<cosmic_text::FontSystem>>,
     last_graphics_reset: Option<std::time::Instant>,
     config: Config,
     model: MockProvider,
@@ -179,6 +186,7 @@ struct App {
     notification_feed: Option<crate::notifications::Feed>,
     audio_feed: Option<crate::audio::Feed>,
     timer_control: Option<timer::Control>,
+    instance: instance::Instance,
     tray_feed: Option<crate::tray::Feed>,
     tooltip: tooltip::Hover,
     notification_suspended: bool,
@@ -187,6 +195,7 @@ struct App {
     wallpaper_picker: Option<crate::wallpaper::Picker>,
     power_feed: Option<crate::power::Feed>,
     desktop_launcher: Option<crate::desktop::Catalog>,
+    catalog_startup: Option<crate::desktop::CatalogStartup>,
     menu_anchors: [Option<bar_menu::Anchor>; 10],
     dismiss: dismiss::Layers,
     pointer_xy: (f32, f32),
@@ -195,7 +204,7 @@ struct App {
     keyboard: keyboard::Keyboard,
     editor: Option<editor::ThemeEditor>,
     music_player: Option<crate::music::Player>,
-    resize_requests: crate::hyprland::windows::ResizeQueue,
+    window_requests: crate::hyprland::windows::WindowRequests,
     standalone: Option<usize>,
     suppress_hover: [bool; 2],
     wheel: f64,

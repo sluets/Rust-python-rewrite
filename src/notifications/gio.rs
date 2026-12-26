@@ -75,6 +75,8 @@ api! {
     new_string: "g_variant_new_string" => unsafe extern "C" fn(Str) -> Handle,
     new_uint: "g_variant_new_uint32" => unsafe extern "C" fn(u32) -> Handle,
     new_int: "g_variant_new_int32" => unsafe extern "C" fn(i32) -> Handle,
+    new_bool: "g_variant_new_boolean" => unsafe extern "C" fn(c_int) -> Handle,
+    new_fixed_array: "g_variant_new_fixed_array" => unsafe extern "C" fn(Str, *const c_void, usize, usize) -> Handle,
     new_array: "g_variant_new_array" => unsafe extern "C" fn(Str, *const Handle, usize) -> Handle,
     new_variant: "g_variant_new_variant" => unsafe extern "C" fn(Handle) -> Handle,
     new_entry: "g_variant_new_dict_entry" => unsafe extern "C" fn(Handle, Handle) -> Handle,
@@ -150,6 +152,11 @@ impl Drop for Variant {
     }
 }
 
+enum Artwork<'a> {
+    File(&'a str),
+    Pixels(&'a crate::images::Pixels),
+}
+
 /// Build the standard Notify message for our own applications.
 fn notice_parameters(
     app: &CStr,
@@ -157,19 +164,40 @@ fn notice_parameters(
     summary: &str,
     body: &str,
     timeout: i32,
-    artwork: Option<&str>,
+    artwork: Option<Artwork<'_>>,
 ) -> io::Result<Handle> {
     let summary = CString::new(summary)?;
     let body = CString::new(body)?;
-    let artwork = artwork.map(CString::new).transpose()?;
     // GVariant copies each string and the tuple consumes the floating children.
     unsafe {
         let a = api();
         let hints = if let Some(artwork) = artwork {
-            let entry = (a.new_entry)(
-                (a.new_string)(c"image-path".as_ptr()),
-                (a.new_variant)((a.new_string)(artwork.as_ptr())),
-            );
+            let (key, value) = match artwork {
+                Artwork::File(path) => {
+                    let path = CString::new(path)?;
+                    (c"image-path", (a.new_string)(path.as_ptr()))
+                }
+                Artwork::Pixels(pixels) => {
+                    // The renderer holds premultiplied RGBA. Send opaque RGB
+                    // to avoid applying alpha twice in the receiving daemon.
+                    let rgb: Vec<u8> = pixels
+                        .bytes
+                        .chunks_exact(4)
+                        .flat_map(|px| [px[0], px[1], px[2]])
+                        .collect();
+                    let fields = [
+                        (a.new_int)(pixels.width as i32),
+                        (a.new_int)(pixels.height as i32),
+                        (a.new_int)(pixels.width as i32 * 3),
+                        (a.new_bool)(0),
+                        (a.new_int)(8),
+                        (a.new_int)(3),
+                        (a.new_fixed_array)(c"y".as_ptr(), rgb.as_ptr().cast(), rgb.len(), 1),
+                    ];
+                    (c"image-data", (a.new_tuple)(fields.as_ptr(), fields.len()))
+                }
+            };
+            let entry = (a.new_entry)((a.new_string)(key.as_ptr()), (a.new_variant)(value));
             (a.new_array)(c"{sv}".as_ptr(), &entry, 1)
         } else {
             (a.new_array)(c"{sv}".as_ptr(), ptr::null(), 0)
@@ -246,14 +274,43 @@ pub(super) fn send_music_notice(
     title: &str,
     artwork: Option<&str>,
 ) -> io::Result<()> {
-    let parameters = notice_parameters(
+    send_track_notice(
+        session,
         c"Shell Lab Music",
-        c"audio-x-generic",
         artist,
         title,
-        -1,
+        artwork.map(Artwork::File),
+    )
+}
+
+pub(super) fn send_spotify_notice(
+    session: &SessionConnection,
+    reading: &crate::media::Reading,
+) -> io::Result<()> {
+    let artwork = reading.cover.as_deref().map(Artwork::Pixels).or_else(|| {
+        reading
+            .artwork
+            .as_deref()
+            .filter(|path| path.starts_with('/'))
+            .map(Artwork::File)
+    });
+    send_track_notice(
+        session,
+        c"Shell Lab Spotify",
+        &reading.artist,
+        &reading.title,
         artwork,
-    )?;
+    )
+}
+
+fn send_track_notice(
+    session: &SessionConnection,
+    app: &CStr,
+    artist: &str,
+    title: &str,
+    artwork: Option<Artwork<'_>>,
+) -> io::Result<()> {
+    let parameters = notice_parameters(app, c"audio-x-generic", artist, title, -1, artwork)?;
     // SAFETY: GIO retains the connection for the asynchronous call and
     // consumes the floating parameters. No callback data is borrowed.
     unsafe {
@@ -284,7 +341,11 @@ struct Server<'a> {
 }
 impl Server<'_> {
     fn snapshot(&mut self) {
-        publish(self.shared, self.wake, &self.current.notice);
+        if self.current.show_at.is_some() {
+            publish(self.shared, self.wake, &None);
+        } else {
+            publish(self.shared, self.wake, &self.current.notice);
+        }
     }
     fn signal_closed(&self, id: u32, reason: u32) {
         // Floating tuples and their children are consumed by GIO.
@@ -317,13 +378,16 @@ impl Server<'_> {
         }
     }
     fn expire(&mut self) {
+        let now = Instant::now();
         if self
             .current
             .deadline
-            .is_some_and(|deadline| deadline <= Instant::now())
+            .is_some_and(|deadline| deadline <= now)
             && let Some(notice) = &self.current.notice
         {
             self.close(notice.id, 1);
+        } else if self.current.show_if_due(now) {
+            self.snapshot();
         }
     }
     fn intent(&mut self, intent: Intent) {
@@ -465,7 +529,9 @@ unsafe extern "C" fn method(
             if let Some(old) = superseded {
                 server.signal_closed(old, 4);
             }
-            server.snapshot();
+            if superseded != Some(id) {
+                server.snapshot();
+            }
             unsafe { (api().new_tuple)([(api().new_uint)(id)].as_ptr(), 1) }
         }
         _ => {
@@ -570,6 +636,7 @@ pub(super) fn serve(
         }
         if current.notice.take().is_some() {
             current.deadline = None;
+            current.show_at = None;
             publish(shared, &mut wake, &None);
         }
         if !unavailable || result.is_ok() {
@@ -634,7 +701,7 @@ fn serve_connection(
             for intent in intents.try_iter() {
                 server.intent(intent);
             }
-            wait(context, server.current.deadline);
+            wait(context, server.current.next_deadline());
         }
         if !session.closed() {
             bus_name(connection, false);

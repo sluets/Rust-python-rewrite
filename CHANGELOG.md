@@ -1,5 +1,31 @@
 # Changelog
 
+## Session handoff · 26 December 2026
+
+Recorded the [next theme preview work and laptop timing follow-up](ROADMAP.md#next-shell-session--26-december-2026). Updated the original release audit with the decision to keep music independent and defer file-manager work. Documentation only.
+
+## Launcher startup improvements · 26 December 2026
+
+Overlapped font and catalog discovery with graphics setup. Added a versioned icon lookup cache with automatic directory validation, manual rebuild and private atomic publication. The launcher can display its search field while the catalog loads. Verified a 59.60 ms median warm presentation on AMD and a responsive first frame during a locked SQLite read. See [desktop results and laptop follow-up](launcher_improvements.md#parallel-startup-and-icon-cache--26-december-2026).
+
+## Launcher startup profiling · 26 December 2026
+
+Added `--profile-startup` to the installed launcher, simulated launcher and window switcher. Records setup, catalog, probe counts, SQLite, graphics, font, glyph and first-swap costs. Optional Wayland feedback identifies the first presented frame even when the first submission is discarded. Added a repeatable live runner and [desktop measurements](launcher_improvements.md#desktop-baseline--26-december-2026). All 187 ordinary tests passed.
+
+## Single-instance shell utilities · 26 December 2026
+
+Added session-scoped single-instance launches. Opening a running shell utility moves its existing window to the active regular workspace and focuses it. Both Timer commands and the live power menu reuse the resident bar when available. Verified nine utility windows across workspaces and repeated service starts. See [verification details](FEATURES.md).
+
+## Spotify notification follow-up · 26 December 2026
+
+Removed the native Spotify Skip action and coordinated its song notice with the bar's artwork notification. The daemon displays a text fallback after one second if the bar has yet to supply a card. Verified the live artwork and standard-height card on DP-2. See [verification details](FEATURES.md).
+
+## Spotify and theme preview · 26 December 2026
+
+Read Spotify's unsigned track duration and validate string track IDs for seeking. The live bar fetches selected Spotify covers from i.scdn.co through bounded HTTPS requests using optional system curl. The media dropdown and track notification share decoded artwork. Set `SHELL_LAB_NO_SPOTIFY_ART=1` to disable remote covers. The theme editor preview now uses the bar's Wi-Fi, Bluetooth and volume glyphs and font.
+
+The locked release build, 184 ordinary tests, four private MPRIS checks, private notification protocol and four offscreen checks passed. A separate live Spotify render verified the cover texture and seek control on AMD. See the [verification ledger](FEATURES.md) for the corrective reruns and remaining live checks.
+
 ## File manager validation checkpoint 14 · 23 December 2026
 
 Integrated private bind-mounted file aliases for the pinned single-file rsync worker, with exclusive destination reservation, read-only source alias and capability-dropped in-place transfer. W06/W07 corrective bound-write and ENOSPC tests passed, both original and foreign files preserved. 71/71 quick and 71/71 history audit, 71 checker controls, 13 confirmed I/O schedules and 130 repeat recoveries passed. Strict Clippy and locked offline build passed. Weekly session paused with G0/G1, isolation review, AR16 rerun and physical/large-file qualification open. Evidence and resume instructions in `file-manager/TEST-LEDGER.md`.

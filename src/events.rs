@@ -7,6 +7,33 @@ use std::{
 };
 use wayland_client::Connection;
 
+/// The launcher catalog can outlive its window while blocked in SQLite.
+/// Ask the timeout supervisor to terminate its child if the owner exits.
+pub fn terminate_supervisor_with_parent(command: &mut std::process::Command) {
+    use std::os::unix::process::CommandExt;
+    let parent = std::process::id() as libc::pid_t;
+    // SAFETY: the post-fork hook captures only the PID. It uses Linux syscalls
+    // and allocation-free errors, with no locks or access to shared state.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::prctl(
+                libc::PR_SET_PDEATHSIG,
+                libc::SIGTERM as libc::c_ulong,
+                0,
+                0,
+                0,
+            ) != 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            if libc::getppid() != parent {
+                return Err(io::Error::from_raw_os_error(libc::ESRCH));
+            }
+            Ok(())
+        });
+    }
+}
+
 /// Wait for compositor events, a GUI request, or a snapshot deadline.
 /// Return false when the GUI end disconnects.
 pub fn wait_ipc_event(
@@ -54,7 +81,7 @@ pub struct SourceFds {
     pub timer: i32,
     pub music: i32,
     pub music_playback: i32,
-    pub music_control: i32,
+    pub instance: i32,
 }
 
 pub struct Watch {
@@ -215,7 +242,7 @@ impl Watch {
                 revents: 0,
             },
             libc::pollfd {
-                fd: sources.music_control,
+                fd: sources.instance,
                 events: libc::POLLIN,
                 revents: 0,
             },

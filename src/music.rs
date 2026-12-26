@@ -10,14 +10,8 @@ use crate::input::{Editor, Key};
 use catalog::Track;
 use std::{
     collections::HashMap,
-    hash::{DefaultHasher, Hash, Hasher},
     io,
-    os::{
-        fd::AsRawFd,
-        linux::net::SocketAddrExt,
-        unix::ffi::OsStrExt,
-        unix::net::{SocketAddr, UnixDatagram},
-    },
+    os::unix::ffi::OsStrExt,
     path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
@@ -68,7 +62,6 @@ struct ContextMenu {
 pub struct Player {
     root: PathBuf,
     database: PathBuf,
-    instance: UnixDatagram,
     playback: Option<playback::Feed>,
     playback_state: playback::Snapshot,
     title: crate::motion::TextReplacement,
@@ -91,28 +84,6 @@ pub struct Player {
     feed: import::Feed,
 }
 
-fn instance_address() -> io::Result<SocketAddr> {
-    let mut hash = DefaultHasher::new();
-    std::env::current_dir()?.hash(&mut hash);
-    std::env::var_os("XDG_RUNTIME_DIR").hash(&mut hash);
-    SocketAddr::from_abstract_name(format!("hyprshell-music-{:016x}", hash.finish()))
-}
-
-pub fn request_existing() -> io::Result<bool> {
-    let socket = UnixDatagram::unbound()?;
-    socket.set_nonblocking(true)?;
-    match socket.send_to_addr(b"open", &instance_address()?) {
-        Ok(_) => Ok(true),
-        Err(error)
-            if error.kind() == io::ErrorKind::ConnectionRefused
-                || error.kind() == io::ErrorKind::NotFound =>
-        {
-            Ok(false)
-        }
-        Err(error) => Err(error),
-    }
-}
-
 impl Player {
     pub fn open(root: Option<PathBuf>) -> io::Result<Self> {
         let default_root = PathBuf::from(
@@ -122,7 +93,6 @@ impl Player {
         let root = root
             .unwrap_or_else(|| default_root.clone())
             .canonicalize()?;
-        let instance = UnixDatagram::bind_addr(&instance_address()?)?;
         let database = if default_root.canonicalize().ok().as_ref() == Some(&root) {
             PathBuf::from(".local-archive/music/library.sqlite3")
         } else {
@@ -137,7 +107,7 @@ impl Player {
                 });
             PathBuf::from(format!(".local-archive/music/library-{key:016x}.sqlite3"))
         };
-        let mut player = Self::load(root, database, instance)?;
+        let mut player = Self::load(root, database)?;
         let cache = std::env::current_dir()?.join("target/music-artwork");
         match playback::Feed::start(cache) {
             Ok(feed) => {
@@ -154,8 +124,7 @@ impl Player {
         }
         Ok(player)
     }
-    fn load(root: PathBuf, database: PathBuf, instance: UnixDatagram) -> io::Result<Self> {
-        instance.set_nonblocking(true)?;
+    fn load(root: PathBuf, database: PathBuf) -> io::Result<Self> {
         let mut saved = storage::load(&database)?;
         let index_path = database.with_extension("index.sqlite3");
         let cached = match import::load(&index_path) {
@@ -203,7 +172,6 @@ impl Player {
         let mut player = Self {
             root,
             database,
-            instance,
             playback: None,
             playback_state: playback::Snapshot {
                 volume: initial_volume,
@@ -241,17 +209,6 @@ impl Player {
     }
     pub fn playback_fd(&self) -> i32 {
         self.playback.as_ref().map_or(-1, playback::Feed::fd)
-    }
-    pub fn control_fd(&self) -> i32 {
-        self.instance.as_raw_fd()
-    }
-    pub fn take_open(&self) -> bool {
-        let mut bytes = [0; 16];
-        let mut open = false;
-        while let Ok(n) = self.instance.recv(&mut bytes) {
-            open |= &bytes[..n] == b"open";
-        }
-        open
     }
     pub fn resident(&self) -> bool {
         self.playback_pending || self.playback_state.status != playback::Status::Stopped
@@ -848,8 +805,7 @@ fn filtered_playback_queue_shuffle_and_scrollbar_use_visible_results() {
     }
     fs::write(root.join("Other Band/Album/Another.mp3"), []).unwrap();
     let database = directory.join("library.sqlite3");
-    let mut player =
-        Player::load(root, database.clone(), UnixDatagram::unbound().unwrap()).unwrap();
+    let mut player = Player::load(root, database.clone()).unwrap();
     let height = HEIGHT as f32;
     let deadline = Instant::now() + Duration::from_secs(10);
     while player.importing {
@@ -1037,7 +993,7 @@ fn filtered_playback_queue_shuffle_and_scrollbar_use_visible_results() {
     legacy.shuffle_order = None;
     storage::save(&database, &legacy).unwrap();
     drop(player);
-    let migrated = Player::load(root, database.clone(), UnixDatagram::unbound().unwrap()).unwrap();
+    let migrated = Player::load(root, database.clone()).unwrap();
     assert_eq!(migrated.saved.queue, expected);
     assert_eq!(migrated.saved.queue_cursor, Some(2));
     assert_eq!(migrated.saved.position_us, 42_000_000);

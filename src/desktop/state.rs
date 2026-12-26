@@ -226,10 +226,17 @@ pub(super) fn sqlite_command() -> Command {
     // process too, including startup, filesystem I/O and stdin transfers.
     let mut command = Command::new("timeout");
     command.args(["--kill-after=2s", "30s", "sqlite3"]);
+    if std::thread::current().name() == Some("launcher-catalog") {
+        crate::events::terminate_supervisor_with_parent(&mut command);
+    }
     command
 }
 
 pub(super) fn sqlite_output(command: &mut Command, sql: &str) -> io::Result<Vec<u8>> {
+    crate::startup::sqlite(|| run_sqlite(command, sql))
+}
+
+fn run_sqlite(command: &mut Command, sql: &str) -> io::Result<Vec<u8>> {
     let launch_error = |error: io::Error| {
         io::Error::new(
             error.kind(),

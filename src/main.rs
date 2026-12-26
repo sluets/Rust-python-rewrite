@@ -21,6 +21,7 @@ mod notifications;
 mod pacing;
 mod power;
 mod render;
+mod startup;
 mod state;
 mod tools;
 mod tray;

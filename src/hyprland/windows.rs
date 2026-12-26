@@ -9,7 +9,7 @@ use super::{
 };
 use serde::Deserialize;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io,
     path::{Path, PathBuf},
 };
@@ -61,22 +61,29 @@ fn client_snapshot(
     picker_pid: i64,
     picker_class: &str,
 ) -> serde_json::Result<ClientSnapshot> {
-    let clients: Vec<Client> = serde_json::from_str(payload)?;
-    let destination = clients
+    let mut snapshot = all_clients(payload)?;
+    snapshot.destination = snapshot
+        .windows
         .iter()
-        .find(|client| client.mapped && client.pid == picker_pid && client.class == picker_class)
-        .and_then(|client| client.workspace.as_ref())
+        .find(|window| window.identity.pid == picker_pid && window.class == picker_class)
+        .and_then(|window| window.workspace.as_ref())
         .and_then(Destination::for_workspace);
+    snapshot.windows.retain(|window| {
+        window.identity.pid != picker_pid
+            && window.class != APP_ID
+            && window.class != crate::desktop::APP_ID
+    });
+    Ok(snapshot)
+}
+
+// Reopening needs the calling process's own window, including the two
+// pickers deliberately omitted from the ordinary window list.
+fn all_clients(payload: &str) -> serde_json::Result<ClientSnapshot> {
+    let clients: Vec<Client> = serde_json::from_str(payload)?;
     let mut windows: Vec<_> = clients
         .into_iter()
         .filter_map(|client| {
-            if !client.mapped
-                || client.hidden
-                || client.accepts_input == Some(false)
-                || client.class == APP_ID
-                || client.class == crate::desktop::APP_ID
-                || client.pid == picker_pid
-            {
+            if !client.mapped || client.hidden || client.accepts_input == Some(false) {
                 return None;
             }
             let address = client.address.strip_prefix("0x")?;
@@ -114,7 +121,7 @@ fn client_snapshot(
     windows.sort_by_key(|window| window.recent.unwrap_or(i32::MAX));
     Ok(ClientSnapshot {
         windows,
-        destination,
+        destination: None,
     })
 }
 
@@ -315,7 +322,7 @@ fn move_windows<'a>(
 
     // Resolve the result from the compositor, including partial success.
     // Focus once, after all moves, so the group does not change focus while moving.
-    let updated = snapshot(socket)?.windows;
+    let updated = all_clients(&snapshot_at(socket, Query::Clients)?)?.windows;
     let mut moved = 0;
     let mut already_here = 0;
     let mut last = None;
@@ -417,49 +424,70 @@ pub fn focus_application(desktop_id: &str, startup_class: Option<&str>) -> io::R
     Ok(true)
 }
 
-/// Config reloads request size changes asynchronously. Coalesce repeated
-/// edits by window class and keep compositor requests in order.
+/// Keep compositor requests off the GUI thread and coalesce repeated
+/// requests while the worker is waiting on Hyprland.
 #[derive(Default)]
-pub(crate) struct ResizeQueue {
-    shared: std::sync::Arc<std::sync::Mutex<ResizeState>>,
+pub(crate) struct WindowRequests {
+    shared: std::sync::Arc<std::sync::Mutex<RequestState>>,
 }
 #[derive(Default)]
-struct ResizeState {
+struct RequestState {
     running: bool,
     pending: HashMap<String, (i32, i32)>,
+    reopen: HashSet<String>,
 }
-impl ResizeQueue {
+impl WindowRequests {
     pub fn request(&self, windows: Vec<(String, (i32, i32))>) {
         if windows.is_empty() {
             return;
         }
         let mut state = crate::events::lock_exchange(&self.shared);
         state.pending.extend(windows);
+        self.start(&mut state);
+    }
+
+    pub fn reopen(&self, app_id: String) {
+        let mut state = crate::events::lock_exchange(&self.shared);
+        state.reopen.insert(app_id);
+        self.start(&mut state);
+    }
+
+    fn start(&self, state: &mut RequestState) {
         if state.running {
             return;
         }
         state.running = true;
         let shared = self.shared.clone();
         if let Err(error) = std::thread::Builder::new()
-            .name("window-scale".into())
+            .name("window-requests".into())
             .spawn(move || {
                 loop {
-                    let requests = {
+                    let (requests, reopen) = {
                         let mut state = crate::events::lock_exchange(&shared);
-                        if state.pending.is_empty() {
+                        if state.pending.is_empty() && state.reopen.is_empty() {
                             state.running = false;
                             break;
                         }
-                        std::mem::take(&mut state.pending)
+                        (
+                            std::mem::take(&mut state.pending),
+                            std::mem::take(&mut state.reopen),
+                        )
                     };
-                    if let Err(error) = resize_own_windows(requests) {
+                    for app_id in reopen {
+                        if let Err(error) = bring_own_window(&app_id) {
+                            eprintln!("Reopening {app_id}: {error}");
+                        }
+                    }
+                    if !requests.is_empty()
+                        && let Err(error) = resize_own_windows(requests)
+                    {
                         eprintln!("Window scale resize: {error}");
                     }
                 }
             })
         {
             state.running = false;
-            eprintln!("Window scale worker unavailable: {error}");
+            eprintln!("Window worker unavailable: {error}");
         }
     }
 }
@@ -512,39 +540,22 @@ fn resize_own_windows(requests: HashMap<String, (i32, i32)>) -> io::Result<()> {
     Ok(())
 }
 
-/// Focus the resident shell's own window without matching another process
-/// that happens to use the same application ID.
-pub fn focus_own_window(app_id: &str) -> io::Result<()> {
-    let socket = command_socket()?;
-    let payload = snapshot_at(&socket, Query::Clients)?;
-    let snapshot = client_snapshot(&payload, -1, app_id).map_err(io::Error::other)?;
-    let pid = i64::from(std::process::id());
-    if let Some(window) = snapshot
-        .windows
-        .iter()
-        .find(|window| window.identity.pid == pid && window.class == app_id)
-    {
-        dispatch(&socket, &focus_request(&window.identity))?;
-    }
-    Ok(())
-}
-
-/// Reopening the live wallpaper picker brings its existing window to the
-/// focused regular workspace, preserving its current gallery position.
-pub fn reuse_wallpaper_picker() -> io::Result<bool> {
+/// Reopen the owner's window on the focused regular workspace.
+fn bring_own_window(app_id: &str) -> io::Result<()> {
     let Ok(socket) = command_socket() else {
-        return Ok(false);
-    };
-    let windows = snapshot(&socket)?.windows;
-    let Some(window) = match_application(
-        &windows,
-        crate::wallpaper::APP_ID,
-        Some(crate::wallpaper::APP_ID),
-    ) else {
-        return Ok(false);
+        return Ok(());
     };
     let monitors = snapshot_at(&socket, Query::Monitors)?;
-    if let Some(destination) = Destination::focused(&monitors).map_err(io::Error::other)? {
+    let windows = all_clients(&snapshot_at(&socket, Query::Clients)?)?.windows;
+    let Some(window) = windows.iter().find(|window| {
+        window.identity.pid == i64::from(std::process::id()) && window.class == app_id
+    }) else {
+        // During startup the original window may still be mapping.
+        return Ok(());
+    };
+    if let Some(destination) = Destination::focused(&monitors).map_err(io::Error::other)?
+        && !on_workspace(window, &destination)
+    {
         move_windows(
             &socket,
             &destination,
@@ -554,7 +565,7 @@ pub fn reuse_wallpaper_picker() -> io::Result<bool> {
     } else {
         dispatch(&socket, &focus_request(&window.identity))?;
     }
-    Ok(true)
+    Ok(())
 }
 
 pub struct ApplicationMove {

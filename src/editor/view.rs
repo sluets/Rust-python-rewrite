@@ -204,8 +204,6 @@ impl Canvas<'_> {
             (466., 109., 45., "1", 2, false),
             (515., 109., 78., "[ 2 ]", 8, true),
             (596., 109., 52., "3", 2, false),
-            (650., 109., 120., "[ WiFi ]", 7, true),
-            (772., 109., 68., "BT", 4, false),
             (466., 157., 90., "II", 3, true),
             (555., 157., 280., "Sample artist", 2, false),
         ] {
@@ -218,6 +216,24 @@ impl Canvas<'_> {
                 role(index),
                 font.clone(),
                 bold,
+            ));
+            self.s.end_clip();
+        }
+        use crate::config::Module;
+        for (x, module, color) in [
+            (650., Module::Network, 7),
+            (714., Module::Bluetooth, 4),
+            (778., Module::Volume, 2),
+        ] {
+            let cell = self.rect(x, 109., 62., 40.);
+            self.s.begin_clip(cell);
+            self.s.paint.push(Paint::StyledLabel(
+                cell,
+                crate::ui::utility_icon(module).unwrap().into(),
+                size * self.scale,
+                role(color),
+                crate::ui::BAR_ICON_FONT.into(),
+                false,
             ));
             self.s.end_clip();
         }

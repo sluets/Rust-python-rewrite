@@ -87,6 +87,34 @@ impl App {
         }
     }
 
+    pub(super) fn bring_to_front(&mut self, id: Id) {
+        let Some(surface) = self.surfaces.get(&id) else {
+            return;
+        };
+        if matches!(surface.role, Role::Overlay(_)) {
+            // Layer surfaces belong to an output. Let the next draw recreate
+            // the role on the compositor's current output with the same model.
+            self.surfaces.remove(&id);
+            return;
+        }
+        let app_id = if self.music_player.is_some() {
+            crate::music::APP_ID.into()
+        } else if self.editor.is_some() {
+            "hyprshell.theme".into()
+        } else {
+            let index = if id == 0 { 10 } else { (id - PREVIEW) as usize };
+            window_identity(
+                &self.config.views[index].0,
+                index,
+                "",
+                self.model.snapshot().launcher_source,
+                self.wallpaper_picker.is_some(),
+            )
+            .0
+        };
+        self.window_requests.reopen(app_id);
+    }
+
     pub(super) fn create(&mut self, id: Id, q: &Q) {
         let tray_height = (id == PREVIEW + 6).then(|| self.tray_popup_height(&self.config));
         let ui_scale = self.surface_scale(&self.config, id);
@@ -263,6 +291,9 @@ impl App {
             _ => (None, None),
         };
         wl.commit();
+        if self.profile_startup {
+            crate::startup::stage("surface_request");
+        }
         self.surfaces.insert(
             id,
             Surface {
@@ -498,10 +529,22 @@ impl App {
                     continue;
                 }
             };
+            if self.profile_startup {
+                crate::startup::stage("egl_surface");
+            }
             let renderer = if let Some(renderer) = self.renderer.as_mut() {
                 renderer
             } else {
-                let mut renderer = render::Renderer::new(self.software)?;
+                let mut renderer =
+                    render::Renderer::with_fonts(self.software, self.startup_fonts.take())?;
+                // Use a catalog completed during renderer initialization
+                // without waiting on a slow discovery or database read.
+                runtime::finish_catalog(
+                    &mut self.catalog_startup,
+                    &mut self.desktop_launcher,
+                    &mut self.model,
+                    self.config.views[0].0.rows.unwrap_or(1) as usize,
+                );
                 if self.wallpaper_picker.is_some() {
                     renderer.preload_wallpapers(&self.model.snapshot().wallpapers);
                 }
@@ -623,7 +666,13 @@ impl App {
                     }
                 }
             }
+            if self.profile_startup {
+                crate::startup::stage("scene");
+            }
             renderer.draw(&s.scene.paint, w, h, s.scale, &theme.font);
+            if self.profile_startup {
+                crate::startup::stage("first_draw");
+            }
             s.waiting_images = renderer.waiting;
             s.wl.damage_buffer(0, 0, w, h);
             if id == 0 && self.trace && self.music_player.is_none() {
@@ -636,6 +685,9 @@ impl App {
             // eglSwapBuffers performs the commit. Request the callback first.
             self.frame_token = self.frame_token.wrapping_add(1);
             s.wl.frame(q, (id, self.frame_token));
+            if let Some(presentation) = &self.globals.presentation {
+                presentation.feedback(&s.wl, q, self.frame_token);
+            }
             let swap_start = std::time::Instant::now();
             if let Err(error) = window.swap() {
                 let shared_failure = error.recovery() != egl::Recovery::Surface;
@@ -644,6 +696,15 @@ impl App {
                     break;
                 }
                 continue;
+            }
+            if self.profile_startup {
+                self.profile_startup = false;
+                if self.globals.presentation.is_some() {
+                    self.globals.presentation_start = Some(crate::startup::finish());
+                } else {
+                    crate::startup::finish();
+                    eprintln!("startup presentation=unavailable");
+                }
             }
             s.frames.submitted(self.frame_token);
             if s.graphics_retry.take().is_some() {
@@ -742,7 +803,7 @@ impl App {
                     s.frames.dirty = true;
                 }
                 self.config = c;
-                self.resize_requests.request(resize);
+                self.window_requests.request(resize);
             }
             return;
         }
@@ -883,7 +944,7 @@ impl App {
                     s.frames.dirty = true;
                 }
                 self.config = c;
-                self.resize_requests.request(resize);
+                self.window_requests.request(resize);
                 self.model.fit_search(self.rows());
                 let (cols, rows) = self.grid();
                 self.model.fit_grid(cols, rows);

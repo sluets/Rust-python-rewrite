@@ -1,5 +1,45 @@
 # Verification ledger
 
+## Launcher startup improvements · 26 December 2026
+
+**Build and fixtures** — Locked Rust 1.90.0 release build, formatting, all-target checks, strict Clippy, configuration validation and 188 ordinary tests passed. The cache test exercised positive and missing results, new higher-priority icons, unchanged publication and malformed data recovery.
+
+**Live AMD desktop** — Ten warm starts with parallel discovery and cached icon lookups reached first swap in 48.75 ms median and first presentation in 59.60 ms median, down from 99.52 ms. The cache reduced icon probes to 711 and retained its inode and timestamp on repeat launch. The [comparison](launcher_improvements.md#parallel-startup-and-icon-cache--26-december-2026) records the intermediate build and forced rebuild. During an isolated exclusive SQLite lock, the window appeared in 57.28 ms and the catalog arrived in 669.40 ms. Closing a second blocked launch stopped both SQLite helpers. The bar and notification daemon resumed with one bar per monitor.
+
+The reported delay occurs primarily on the work laptop. First login and post-inactivity measurements there remain open. Full catalog caching and font selection changes are deferred pending those results.
+
+## Launcher startup profiling · 26 December 2026
+
+**Build** — Rust 1.90.0 formatting, locked all-target checks, strict Clippy, release build, configuration validation and 187 ordinary tests passed. The first timing implementation rejected a compositor timestamp slightly ahead of callback receipt. After correcting the monotonic clock conversion, ten first submissions were discarded. Following subsequent feedback captured the first presented buffer in all final runs.
+
+**Live desktop** — On AMD Hyprland, the installed launcher reached its first swap in 88.12 ms median and first presentation in 99.52 ms median across ten warm starts. Worst presentation was 105.19 ms. Font initialization was the largest measured stage at 38.93 ms. The [baseline](launcher_improvements.md#desktop-baseline--26-december-2026) includes both controls and first samples. First login, extended idle and Intel measurements remain open.
+
+**Privacy and opt-in** — A synthetic Firefox database produced a separate bookmark timing and four SQLite invocations. The output omitted the fixture URL and database path. An ordinary launch emitted zero startup lines. The bar and notification daemon restarted successfully and one bar remained on each output.
+
+## Single-instance shell utilities · 26 December 2026
+
+**Build and fixtures** — Rust 1.90.0 formatting, locked all-target checks, strict Clippy, release build, configuration validation, 186 ordinary tests, four private MPRIS checks and the private notification protocol passed. The instance test covers concurrent opens during startup and rebinding after exit.
+
+**Live Hyprland** — On AMD, five simultaneous launches per utility produced one owner for Calculator, Theme Editor, Applications, Windows, Wallpapers and Playground. Moved each test window from workspace 2 to workspace 3 without following it. Reopening returned the same PID and window address to workspace 2 with focus. The same move passed for Music using an isolated library. Five requests each for Timer and the live power menu reused the bar-owned windows, including reopening Timer through its other command. No power action was invoked. Repeated service starts left one notification owner and one bar on each monitor.
+
+**Playback** — The private music fixture and isolated live window check passed. Playback continued after window closure, paused through MPRIS and reopened in the same process. The live window fixture reported unavailable notification delivery on its private bus after the protocol test's service exited. The separate protocol run verified track notices. Special workspaces and non-Hyprland focus remain unverified.
+
+## Spotify notification follow-up · 26 December 2026
+
+**Live diagnosis** — With permission to advance tracks, observed Spotify sending the song title with an opaque Skip action and no image. Shell Lab sent the same title with artist and RGB artwork and no actions. The Rust daemon now removes the native Skip action and waits up to one second for the cover card. A late native duplicate with the same title leaves the current artwork card visible.
+
+**Checks** — Formatting, locked checks, strict Clippy, release build, configuration validation, 185 ordinary tests, four private MPRIS cases and the private notification protocol passed. The private Spotify case now sends both notifications. Unit coverage includes fallback timing, late duplicate handling and another application's Skip action.
+
+**Live verification** — Restarted the notification daemon and confirmed its D-Bus ownership. A new Spotify track produced a 330 × 90 card on DP-2 with no extra action row. Compared the artwork interior in a transient compositor capture against the transmitted cover. Mean absolute RGB difference was 14.25 on the 0–255 scale after resizing. The capture stayed in memory.
+
+## Spotify dropdown, track notices and editor preview · 26 December 2026
+
+**Live discovery** — Spotify reported a string track ID with a valid D-Bus object path, an unsigned 64-bit duration, signed microsecond position, a rate of 1 and seeking support. Position advanced from 54.951 to 55.951 seconds. The artwork URI matched the HTTPS i.scdn.co image format. The former metadata reader discarded the duration, track ID and remote cover.
+
+**Build and simulated checks** — Rust 1.90.0 formatting, locked offline all-target checks, strict Clippy, release build and configuration validation passed. 184 ordinary tests passed with 15 ignored. Four private MPRIS checks and the private notification protocol passed. The Spotify fixture used a local JPEG in place of the network response and verified the decoded notification pixels, artist, title, SetPosition and suppression of duplicate notices on pause/resume. The first attempt received a second seek update before pause. The corrected test waited for the playback status and passed. Four offscreen GLES checks passed on AMD Radeon RX 9070 XT.
+
+**Live desktop** — The read-only media panel test used the real Spotify session and verified a cover texture, duration, elapsed time and seek control with surfaceless GLES. The original test expected a single slider and failed with Spotify's additional volume slider. Checking for the seek action specifically passed. During the rebuild Dunst acquired the notification name. Stopped that instance and used the repository restart helper. Confirmed the Rust daemon owned the name, a notification layer appeared on DP-2 and each of DP-1 and DP-2 had one bar. Live notification pixels, interactive seeking, elapsed animation and editor appearance remain unverified.
+
 ## File manager validation checkpoint 14 · 23 December 2026
 
 Integrated private bind-mounted file aliases for the pinned single-file rsync worker, with exclusive destination reservation, read-only source alias and capability-dropped in-place transfer. W06/W07 corrective bound-write and ENOSPC tests passed, both original and foreign files preserved. 71/71 quick and 71/71 history audit, 71 checker controls, 13 confirmed I/O schedules and 130 repeat recoveries passed. Strict Clippy and locked offline build passed. Weekly session paused with G0/G1, isolation review, AR16 rerun and physical/large-file qualification open. Evidence and resume instructions in `file-manager/TEST-LEDGER.md`.

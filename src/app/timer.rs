@@ -1,11 +1,9 @@
 //! Session-local commands for the resident bar and time tools.
 use super::*;
 use std::{
-    hash::{DefaultHasher, Hash, Hasher},
     io,
     os::{
         fd::AsRawFd,
-        linux::net::SocketAddrExt,
         unix::net::{SocketAddr, UnixDatagram},
     },
     sync::mpsc,
@@ -14,21 +12,11 @@ use std::{
 type Notice = (&'static str, String);
 
 fn address() -> io::Result<SocketAddr> {
-    let mut hash = DefaultHasher::new();
-    std::env::current_dir()?.hash(&mut hash);
-    for key in [
-        "XDG_RUNTIME_DIR",
-        "WAYLAND_DISPLAY",
-        "HYPRLAND_INSTANCE_SIGNATURE",
-    ] {
-        std::env::var_os(key).hash(&mut hash);
-    }
-    // Linux abstract sockets are released by the kernel when the bar exits.
-    SocketAddr::from_abstract_name(format!("hyprshell-timer-{:016x}", hash.finish()))
+    instance::address("bar-control")
 }
 
-pub(super) fn request_open() -> io::Result<()> {
-    send_command(b"open")
+pub(super) fn request_open(index: usize) -> io::Result<()> {
+    send_command(if index == 3 { b"open-power" } else { b"open" })
 }
 
 pub(super) fn request_bar_toggle() -> io::Result<()> {
@@ -71,8 +59,9 @@ impl Control {
         self.socket.as_raw_fd()
     }
 
-    pub fn take_commands(&self) -> (bool, Vec<String>) {
+    pub fn take_commands(&self) -> (bool, bool, Vec<String>) {
         let mut open = false;
+        let mut power = false;
         let mut toggles = Vec::new();
         let mut bytes = [0; 268];
         loop {
@@ -80,6 +69,7 @@ impl Control {
                 Ok(count) => {
                     let command = &bytes[..count];
                     open |= command == b"open";
+                    power |= command == b"open-power";
                     if let Some(output) = command
                         .strip_prefix(b"toggle-bar:")
                         .and_then(|name| std::str::from_utf8(name).ok())
@@ -100,7 +90,7 @@ impl Control {
                 }
             }
         }
-        (open, toggles)
+        (open, power, toggles)
     }
 
     pub fn failed_notice(&self, revision: u64) -> Option<Notice> {
@@ -130,40 +120,30 @@ impl Control {
 }
 
 impl App {
-    pub(super) fn open_timer(&mut self) {
-        if !self.model.snapshot().open[9] {
-            self.dispatch(Action::Toggle(9));
-        } else if self.surfaces.contains_key(&(PREVIEW + 9)) {
-            let class = self.config.views[9]
-                .0
-                .app_id
-                .clone()
-                .unwrap_or_else(|| "hyprshell.timer".into());
-            // Focus an already mapped resident window without blocking rendering.
-            if let Err(error) = std::thread::Builder::new()
-                .name("timer-focus".into())
-                .spawn(move || {
-                    if let Err(error) = crate::hyprland::windows::focus_own_window(&class) {
-                        eprintln!("Timer focus: {error}");
-                    }
-                })
-            {
-                eprintln!("Timer focus worker: {error}");
-            }
+    pub(super) fn open_bar_utility(&mut self, index: usize) {
+        if self.model.snapshot().open[index] {
+            self.bring_to_front(PREVIEW + index as u32);
+            return;
+        }
+        // A standalone fallback may predate the bar.
+        let mode = if index == 3 { "power-menu" } else { "timer" };
+        match instance::Instance::request_existing(mode) {
+            Ok(false) => self.dispatch(Action::Toggle(index)),
+            Ok(true) => (),
+            Err(error) => eprintln!("Could not reopen {mode}: {error}"),
         }
     }
 }
 
 #[test]
 fn resident_timer_requests_are_one_shot_and_socket_can_rebind() {
-    let address =
-        SocketAddr::from_abstract_name(format!("hyprshell-timer-test-{}", std::process::id()))
-            .unwrap();
+    let address = instance::address(&format!("timer-test-{}", std::process::id())).unwrap();
     let control = Control::bind(address.clone()).unwrap();
     let sender = UnixDatagram::unbound().unwrap();
-    assert_eq!(control.take_commands(), (false, vec![]));
+    assert_eq!(control.take_commands(), (false, false, vec![]));
     sender.send_to_addr(b"invalid", &address).unwrap();
-    assert_eq!(control.take_commands(), (false, vec![]));
+    assert_eq!(control.take_commands(), (false, false, vec![]));
+    sender.send_to_addr(b"open-power", &address).unwrap();
     sender.send_to_addr(b"open", &address).unwrap();
     sender.send_to_addr(b"open", &address).unwrap();
     sender.send_to_addr(b"toggle-bar:DP-1", &address).unwrap();
@@ -174,9 +154,13 @@ fn resident_timer_requests_are_one_shot_and_socket_can_rebind() {
     sender.send_to_addr(b"toggle-bar:", &address).unwrap();
     assert_eq!(
         control.take_commands(),
-        (true, vec!["DP-1".into(), "HDMI-A-1".into(), "DP-1".into()])
+        (
+            true,
+            true,
+            vec!["DP-1".into(), "HDMI-A-1".into(), "DP-1".into()]
+        )
     );
-    assert_eq!(control.take_commands(), (false, vec![]));
+    assert_eq!(control.take_commands(), (false, false, vec![]));
     drop(control);
     assert!(Control::bind(address).is_ok());
 }

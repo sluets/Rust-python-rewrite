@@ -146,7 +146,7 @@ impl View<'_> {
                 let first = search_state.cursor.first;
                 let selected =
                     |id| search_state.app(search_state.cursor.index, apps.len()) == Some(id);
-                if count == 0 {
+                if count == 0 && !launcher_status {
                     s.label(
                         r(0., search + g, a, b),
                         if windows {
@@ -566,7 +566,11 @@ impl View<'_> {
         let show_secondary = !notice.body.is_empty() || !secondary.is_empty();
         // Equal treatment of artist and title is specific to music
         // notifications; other applications retain their message hierarchy.
-        if notice.app_name == "Shell Lab Music" && show_secondary {
+        if matches!(
+            notice.app_name.as_str(),
+            "Shell Lab Music" | "Shell Lab Spotify"
+        ) && show_secondary
+        {
             let line_height = card_height * 0.5;
             for (index, text) in [primary, secondary].into_iter().enumerate() {
                 scene.paint.push(Paint::Flow(

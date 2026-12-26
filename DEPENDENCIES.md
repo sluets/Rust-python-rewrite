@@ -28,6 +28,7 @@ The Rust archive contains the authoritative Cargo.lock and rust-toolchain.toml. 
 | Installed application launcher | Optional runtime libgio-2.0.so.0. Uses libloading 0.8.9, which was already in Cargo.lock. |
 | Launcher preferences, website history and Firefox bookmarks | Existing system sqlite3 and GNU timeout commands required for persistent state and explicit read-only bookmark import. The basic launcher can operate without SQLite. No new crate. |
 | Terminal desktop entries | Optional existing Kitty executable. Required only to open a terminal entry. |
+| Spotify artwork | Optional existing /usr/bin/curl for HTTPS requests to i.scdn.co. Uses the locked image decoder and in-memory pixels. No new crate or installation. |
 | Live MPRIS playback | Existing system libgio-2.0.so.0 with locked libloading. Persistent proxies, cached properties and D-Bus notifications. No new Cargo dependency. |
 | Live bar typography and utility icons | Existing Noto Sans Mono (live media label) and JetBrainsMono Nerd Font Propo (dedicated utility glyphs). Optional installed AdwaitaLegacy or Adwaita status artwork for the volume icon. The glyphs were verified on the AMD desktop. |
 | Live utility shortcuts | Optional installed `kitty` and `nmtui`, `blueman-manager`, and `pavucontrol`. Standard Rust process launch and wait on an on-demand worker. No new Cargo dependencies. |

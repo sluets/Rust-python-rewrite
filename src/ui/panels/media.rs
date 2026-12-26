@@ -21,7 +21,19 @@ impl Panel<'_> {
         let volume_row = reading.volume_percent.is_some();
         let d = h.min(w * 0.42) * if volume_row { 0.40 } else { 0.50 };
         let art_bounds = self.rect(0., 0., d, d);
-        if let Some(path) = &reading.artwork {
+        if let (Some(uri), Some(cover)) = (&reading.artwork, &reading.cover) {
+            self.scene.paint.push(Paint::TraySource(
+                art_bounds,
+                format!("spotify:{uri}"),
+                crate::images::Source::Pixels(cover.clone()),
+                8. * self.canvas.scale,
+                None,
+            ));
+        } else if let Some(path) = reading
+            .artwork
+            .as_ref()
+            .filter(|path| !path.starts_with("https://"))
+        {
             self.scene.paint.push(Paint::Artwork {
                 bounds: art_bounds,
                 path: path.clone(),

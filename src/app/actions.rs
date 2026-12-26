@@ -23,6 +23,10 @@ impl App {
         let Some(action) = bar_menu::click(button, right, self.config.bar.left_click_menus) else {
             return;
         };
+        if self.timer_control.is_some() && matches!(action, Action::Power | Action::Toggle(9)) {
+            self.open_bar_utility(if action == Action::Power { 3 } else { 9 });
+            return;
+        }
         if let Action::LiveWorkspace(id) = action {
             if let Some(output) = self.focus.and_then(|id| self.globals.output_names.get(&id))
                 && let Some(feed) = &mut self.workspace_feed
