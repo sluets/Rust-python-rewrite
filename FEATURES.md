@@ -1,5 +1,9 @@
 # Verification ledger
 
+## File manager checkout verification · 27 December 2026
+
+The standalone file manager now uses its own Cargo cache. Its local commit `2f57781` records the script updates, offline builds, 71 copy cases, 71 journal audits, five tree cases and four moved tree read-backs. These checks ran in the file-manager checkout. See the [home handoff](switch-home.txt).
+
 ## Repository documentation · 27 December 2026
 
 Updated the [home handoff](switch-home.txt), [release audit](docs/RELEASE_1.0_AUDIT.md) and [release plan](RELEASE_1.0_PLAN.md) for the two public repositories. Checked the Git references and linked the historical soak script at its original path. Documentation review only. No builds or live tests ran.

@@ -11,7 +11,7 @@ The project is a collection of native Rust desktop utilities primarily for Hyprl
 
 This is not a distribution, desktop environment, Hyprland configuration manager, general widget framework or attempt at feature parity with existing alternatives. Public availability does not create an obligation to implement feature requests. Development remains directed by the author's needs, with stability, efficiency and visual consistency taking precedence over feature count.
 
-The [file manager](https://github.com/sluets/file-manager) has an independent repository. Its first public revision after the split is `f44a3ba`. Standalone build and validation checks remain open. The file manager is a separate product with independent safety requirements and release criteria. Existing file-operation audit and trash-handling plans remain applicable to that project.
+The [file manager](https://github.com/sluets/file-manager) has an independent repository. Its first public revision after the split is `f44a3ba`. Standalone offline builds and local fixture checks passed. Physical-drive checks and release qualification remain open. The file manager is a separate product with independent safety requirements and release criteria. Existing file-operation audit and trash-handling plans remain applicable to that project.
 
 ### Non-negotiable boundaries
 

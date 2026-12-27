@@ -21,11 +21,12 @@ File manager · ~/Rust-file-manager/
 - The original validation evidence and builds remain under target/. The
   pinned rsync runtime is in file-manager/.upstream/ and the 18 research
   checkouts are in file-manager/upstream-defects/raw/. Git ignores all
-  three locations. The shared Cargo cache remains in the shell checkout.
-- Before testing, follow file-manager/HOME-TEST-RUNBOOK.md from the
-  standalone checkout and provision its local Cargo inputs under the PC rules. Follow the
-  project's validation ledger and release gates. The split involved no
-  builds, backend tests or desktop checks.
+  three locations. The file manager now has its own local Cargo cache.
+- Local commit 2f57781 updates the scripts for the standalone checkout.
+  The copy and tree builds, local qualification and four moved tree
+  read-backs passed. See file-manager/TEST-LEDGER.md for the run IDs.
+  Follow file-manager/HOME-TEST-RUNBOOK.md and the release gates before
+  further testing. Physical-drive checks remain open.
 
 The file manager is published at https://github.com/sluets/file-manager.
 The rewritten shell history was published at 7764660. The laptop checkout
