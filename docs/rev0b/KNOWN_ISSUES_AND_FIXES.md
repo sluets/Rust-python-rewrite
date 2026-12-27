@@ -1,6 +1,6 @@
 # Hyprland shell | Known issues, fixes and regression tests
 
-Historical Rev 0 evidence · 15 December 2026 (retained in Rev 0b) · [Project plan](Hyprland-Shell-Plan.md) · [Test program](shell-soak.py)
+Historical Rev 0 evidence · 15 December 2026 (retained in Rev 0b) · [Project plan](Hyprland-Shell-Plan.md) · [Historical test program](https://github.com/sluets/Rust-python-rewrite/blob/545a48eda4af915dd2baaf5a5402e23ec51622b2/Hyprland-Shell-Rev0b/shell-soak.py)
 
 GTK/GDK references below describe the original Python baseline; implement equivalent tests using native Wayland output lifecycle. P1 GTK renderer settings are historical baseline comparisons only, not Rust settings. Real-service tests are deferred until GUI approval.
 

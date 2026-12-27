@@ -1,5 +1,9 @@
 # Changelog
 
+## Repository documentation · 27 December 2026
+
+Updated the [home handoff](switch-home.txt), [release audit](docs/RELEASE_1.0_AUDIT.md) and [release plan](RELEASE_1.0_PLAN.md) for the two public repositories. Checked the Git references and linked the historical soak script at its original path. Documentation review only. No builds or live tests ran.
+
 ## History privacy review · 27 December 2026
 
 Replaced personal commit email addresses, absolute home paths and drive identifiers in shell history. Compared the rewritten revisions against the original history. Git and documentation review only. No builds or live tests ran.

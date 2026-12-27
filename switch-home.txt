@@ -1,7 +1,7 @@
 CURRENT HANDOFF · 27 December 2026 (home PC)
 
-The local Git split is complete. Both projects use main. Read the AGENTS.md
-in the checkout you intend to work on.
+Both projects are published on main. Read the AGENTS.md in the checkout
+you intend to work on.
 
 Shell · ~/Rust-python-rewrite/
 
@@ -22,14 +22,15 @@ File manager · ~/Rust-file-manager/
   pinned rsync runtime is in file-manager/.upstream/ and the 18 research
   checkouts are in file-manager/upstream-defects/raw/. Git ignores all
   three locations. The shared Cargo cache remains in the shell checkout.
-- Before testing, review the old path in file-manager/HOME-TEST-RUNBOOK.md
-  and provision the local Cargo inputs under the PC rules. Follow the
+- Before testing, follow file-manager/HOME-TEST-RUNBOOK.md from the
+  standalone checkout and provision its local Cargo inputs under the PC rules. Follow the
   project's validation ledger and release gates. The split involved no
   builds, backend tests or desktop checks.
 
 The file manager is published at https://github.com/sluets/file-manager.
-The shell history was prepared for publication with private paths and disk
-identifiers removed. Check Git status before resuming.
+The rewritten shell history was published at 7764660. The laptop checkout
+needs to resync with the rewritten main before its next push. Preserve local
+changes and avoid merging the old history back into the public branch.
 
 HISTORICAL HANDOFF · 26 December 2026 (home PC)
 
