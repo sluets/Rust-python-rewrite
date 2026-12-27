@@ -368,6 +368,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         focus: None,
         keyboard_focus: None,
         keyboard: Default::default(),
+        clipboard: Default::default(),
         standalone,
         suppress_hover: [false; 2],
         wheel: 0.,
@@ -424,6 +425,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut music_checkpoint_deadline: Option<std::time::Instant> = None;
     let application_move = loop {
         queue.dispatch_pending(&mut app)?;
+        app.finish_paste();
         if finish_catalog(
             &mut app.catalog_startup,
             &mut app.desktop_launcher,
@@ -472,12 +474,13 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         let animate_music =
             app.config.shared_theme.animation_ms != 0 && app.surfaces.contains_key(&0);
         if let Some(player) = app.music_player.as_mut() {
-            let changed = player.take_playback(music_height, animate_music);
-            let changed = player.advance_title(std::time::Instant::now(), animate_music) || changed;
+            let now = std::time::Instant::now();
+            let mut changed = player.take_playback(music_height, animate_music);
+            changed |= player.advance_title(now, animate_music);
+            changed |= player.expire_seek(now);
             let quitting = player.quit_requested();
             let resident = player.resident();
             let playing = player.playing();
-            let now = std::time::Instant::now();
             if playing {
                 if music_checkpoint_deadline.is_some_and(|at| at <= now) {
                     player.checkpoint_position();
@@ -496,7 +499,6 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             if let Some(surface) = app.surfaces.get_mut(&0) {
                 surface.frames.dirty |= changed;
-                let now = std::time::Instant::now();
                 if playing {
                     if music_progress_deadline.is_some_and(|at| at <= now) {
                         surface.frames.dirty = true;
@@ -856,7 +858,8 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         // second while a playing track's media panel is visible.
         let now = std::time::Instant::now();
         let panel_open = app.model.snapshot().open[5];
-        if media_progress_deadline.is_some_and(|deadline| now >= deadline) {
+        let seek_expired = app.model.expire_seek(now);
+        if seek_expired || media_progress_deadline.is_some_and(|deadline| now >= deadline) {
             media_progress_deadline = None;
             if panel_open && let Some(surface) = app.surfaces.get_mut(&(PREVIEW + 5)) {
                 surface.frames.dirty = true;
@@ -896,8 +899,14 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .deadline()
                 .into_iter()
                 .chain(app.model.snapshot().deadline())
+                .chain(app.clipboard.deadline())
                 .chain(media_progress_deadline)
                 .chain(music_progress_deadline)
+                .chain(
+                    app.music_player
+                        .as_ref()
+                        .and_then(crate::music::Player::seek_deadline),
+                )
                 .chain(
                     app.music_player
                         .as_ref()
@@ -935,6 +944,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .as_ref()
                     .map_or(-1, crate::music::Player::playback_fd),
                 instance: app.instance.fd(),
+                clipboard: app.clipboard.fd(),
                 power: app.power_feed.as_ref().map_or(-1, crate::power::Feed::fd),
                 wallpaper: app
                     .wallpaper_picker

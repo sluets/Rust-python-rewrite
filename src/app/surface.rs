@@ -778,10 +778,11 @@ impl App {
         Ok(false)
     }
     pub(super) fn reload(&mut self) {
+        let candidate = Config::read();
         // Keep the draft and its original file snapshots intact for conflict detection.
         if self.editor.is_some() || self.music_player.is_some() {
             // Refresh the window frame and controls, but never replace the in-memory draft.
-            if let Ok(c) = Config::read() {
+            if let Ok(c) = candidate {
                 if let Some(editor) = &mut self.editor {
                     editor.reload_bar();
                 }
@@ -813,10 +814,13 @@ impl App {
                 }
                 self.config = c;
                 self.window_requests.request(resize);
+                eprintln!("Configuration reloaded");
+            } else if let Err(e) = candidate {
+                eprintln!("Reload rejected, keeping last configuration. {e}");
             }
             return;
         }
-        match Config::read() {
+        match candidate {
             Err(e) => eprintln!("Reload rejected, keeping last configuration. {e}"),
             Ok(c) => {
                 self.clear_tooltip();

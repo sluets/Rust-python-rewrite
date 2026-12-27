@@ -24,6 +24,41 @@ fn filtered_row_uses_original_id_and_reopens_clean() {
     assert!(!m.snapshot().search.focused);
 }
 #[test]
+fn paste_replaces_selection_and_filters_without_launching() {
+    let mut m = open();
+    m.paste_search("Fie");
+    m.search_key(Left, 6);
+    m.paste_search("r\r\n");
+    assert_eq!(m.snapshot().search.editor.text, "Fire");
+    assert_eq!(m.snapshot().search.count(51), 2);
+    m.search_key(SelectAll, 6);
+    for bad in ["", "a\nb", "a\0b", &"é".repeat(257)] {
+        m.paste_search(bad);
+        assert_eq!(m.snapshot().search.editor.text, "Fire");
+        assert!(m.snapshot().search.editor.all);
+    }
+    m.focus_search(false);
+    m.paste_search("ignored");
+    assert_eq!(m.snapshot().search.editor.text, "Fire");
+    m.focus_search(true);
+    m.paste_search("猫");
+    assert_eq!(m.snapshot().search.editor.caret, 3);
+    m.set_installed_apps(
+        vec![("App".into(), String::new()), ("Web".into(), String::new())],
+        vec![None; 2],
+        Some(1),
+        6,
+    );
+    m.focus_search(true);
+    m.paste_search("https://example.org/猫?q=1\n");
+    assert!(m.snapshot().open[0]);
+    assert_eq!(
+        m.snapshot().search.editor.text,
+        "https://example.org/猫?q=1"
+    );
+    assert_eq!(m.search_key(Enter, 6), Some(Action::Choose(0, 1)));
+}
+#[test]
 fn no_results_and_focus_loss() {
     let mut m = open();
     for ch in "qqq".chars() {

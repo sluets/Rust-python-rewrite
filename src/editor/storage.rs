@@ -23,11 +23,69 @@ pub(super) fn replace(slot: &mut Item, mut value: Value) {
     *slot = Item::Value(value);
 }
 fn check(path: &Path, expected: &str) -> Result<(), String> {
-    if path.is_symlink() || read(path)? != expected {
+    if !path.symlink_metadata().is_ok_and(|meta| meta.is_file()) || read(path)? != expected {
         return Err("File changed on disk. Reload before saving.".into());
     }
     Ok(())
 }
+
+// After an exchange the staging path holds the actual previous file. Keep it
+// for recovery if a second writer interferes with restoring a conflict.
+fn verify_replacement(
+    path: &Path,
+    staged: &Path,
+    expected: &str,
+    draft: &str,
+) -> Result<(), String> {
+    if check(staged, expected).is_ok() {
+        fs::remove_file(staged)
+            .map_err(|e| format!("Saved, but could not remove {}. {e}", staged.display()))?;
+        return check(path, draft);
+    }
+    let recovery = || {
+        format!(
+            "File changed during save. Check {} before retrying.",
+            staged.display()
+        )
+    };
+    if check(path, draft).is_err() || crate::events::exchange_files(staged, path).is_err() {
+        return Err(recovery());
+    }
+    if check(staged, draft).is_err() {
+        return Err(recovery());
+    }
+    fs::remove_file(staged).map_err(|_| recovery())?;
+    Err("File changed on disk. Reload before saving.".into())
+}
+
+#[test]
+fn external_replacement_after_final_check_is_preserved() {
+    let root = std::env::temp_dir().join(format!("theme-exchange-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let path = root.join("theme.toml");
+    let staged = root.join("draft");
+    fs::write(&path, "original").unwrap();
+    fs::write(&staged, "draft").unwrap();
+    check(&path, "original").unwrap();
+    fs::write(root.join("outside"), "external").unwrap();
+    fs::rename(root.join("outside"), &path).unwrap();
+    crate::events::exchange_files(&staged, &path).unwrap();
+    let error = verify_replacement(&path, &staged, "original", "draft").unwrap_err();
+    assert!(error.contains("Reload before saving"));
+    assert_eq!(read(&path).unwrap(), "external");
+    assert!(!staged.exists());
+
+    // A second writer can replace the draft before conflict recovery.
+    fs::write(&staged, "draft").unwrap();
+    crate::events::exchange_files(&staged, &path).unwrap();
+    fs::write(&path, "second edit").unwrap();
+    let error = verify_replacement(&path, &staged, "original", "draft").unwrap_err();
+    assert!(error.contains(staged.to_str().unwrap()));
+    assert_eq!(read(&staged).unwrap(), "external");
+    assert_eq!(read(&path).unwrap(), "second edit");
+    fs::remove_dir_all(root).unwrap();
+}
+
 fn publish(path: &Path, expected: Option<&str>, text: &str) -> Result<(), String> {
     if let Some(previous) = expected {
         if previous == text {
@@ -43,7 +101,7 @@ fn publish(path: &Path, expected: Option<&str>, text: &str) -> Result<(), String
     }
     let temp = path.with_extension(format!("tmp-{}", std::process::id()));
     let mut file = fs::File::create_new(&temp).map_err(|e| e.to_string())?;
-    let result = (|| {
+    let prepare = (|| {
         if expected.is_some() {
             file.set_permissions(fs::metadata(path).map_err(|e| e.to_string())?.permissions())
                 .map_err(|e| e.to_string())?;
@@ -53,14 +111,19 @@ fn publish(path: &Path, expected: Option<&str>, text: &str) -> Result<(), String
             .map_err(|e| e.to_string())?;
         if let Some(previous) = expected {
             check(path, previous)?;
-            fs::rename(&temp, path).map_err(|e| e.to_string())
+            crate::events::exchange_files(&temp, path).map_err(|e| e.to_string())
         } else {
             // A name created between validation and publication must never be replaced.
             fs::hard_link(&temp, path).map_err(|e| format!("Cannot create preset: {e}"))
         }
     })();
+    if prepare.is_ok()
+        && let Some(previous) = expected
+    {
+        return verify_replacement(path, &temp, previous, text);
+    }
     let _ = fs::remove_file(temp);
-    result
+    prepare
 }
 fn validate(root: &Path, text: &str) -> Result<(), String> {
     crate::config::Config::load(|n| {
@@ -182,6 +245,11 @@ impl ThemeEditor {
         Ok(())
     }
     pub(super) fn save(&mut self, kind: Control, new_name: &str) -> Result<(), String> {
+        // Coordinate editor instances even when they have different Wayland sessions.
+        let directory = fs::File::open(&self.root).map_err(|e| e.to_string())?;
+        directory
+            .try_lock()
+            .map_err(|e| format!("Cannot lock configuration for saving. {e}"))?;
         let mut draft = self.global.clone();
         let name = if kind == SaveAs { new_name } else { &self.name };
         if !valid(name) {

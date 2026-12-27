@@ -13,6 +13,7 @@ from gi.repository import GLib
 NAME = "org.freedesktop.Notifications"
 PATH = "/org/freedesktop/Notifications"
 PID = int(sys.argv[1])
+NAMESPACE = sys.argv[2] if len(sys.argv) > 2 else "hyprshell-notifications"
 DBusGMainLoop(set_as_default=True)
 bus = dbus.SessionBus()
 owner = bus.get_name_owner(NAME)
@@ -76,7 +77,7 @@ def idle_sample(label, seconds=2):
 def layers():
     entries = subprocess.check_output(["hyprctl", "layers"], text=True)
     return [line.strip() for line in entries.splitlines()
-            if "namespace: hyprshell-notifications," in line and f"pid: {PID}" in line]
+            if f"namespace: {NAMESPACE}," in line and f"pid: {PID}" in line]
 
 
 def pixel_hint(index, alpha=True):

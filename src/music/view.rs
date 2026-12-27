@@ -438,7 +438,10 @@ impl Player {
                 theme.foreground,
             );
         }
-        let mut position = self.playback_state.position_at(Instant::now());
+        let mut position = self
+            .seek_preview
+            .map(|preview| preview.target)
+            .unwrap_or_else(|| self.playback_state.position_at(Instant::now()));
         d.scene
             .shape(progress, theme.background, theme.background, 2.);
         if let Some(length) = self

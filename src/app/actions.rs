@@ -386,9 +386,16 @@ impl App {
             )
         {
             if let Some(reading) = &self.model.snapshot().live_media {
-                feed.request(reading, action);
+                let queued = feed.request(reading, action);
                 if action == Action::MediaQuit && reading.can_quit {
                     self.close_preview(PREVIEW + 5);
+                } else if let Action::Seek(value) = action
+                    && queued
+                {
+                    self.model.preview_seek(value);
+                    if let Some(surface) = self.surfaces.get_mut(&(PREVIEW + 5)) {
+                        surface.frames.dirty = true;
+                    }
                 }
             }
             return;

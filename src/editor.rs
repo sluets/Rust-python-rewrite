@@ -194,38 +194,43 @@ impl ThemeEditor {
         let k = self.token().to_owned();
         replace(&mut self.global["colors"][&k], Value::from(encode(c)))
     }
-    fn group(&self, key: &str) -> &'static str {
+    fn group(&self, key: &str) -> &'static [&'static str] {
         if matches!(
             key,
             "active_text" | "active_color" | "hover_text" | "hover_color" | "hover_background"
         ) {
-            "bar_effects"
+            &["bar_effects"]
         } else if matches!(key, "start" | "end") {
-            "border_gradient"
+            if self.global.get("border_gradient").is_some() {
+                &["border_gradient"]
+            } else {
+                &["style", "border_gradient"]
+            }
         } else if self.global.get(key).is_some() {
-            ""
+            &[]
         } else {
-            "style"
+            &["style"]
         }
     }
+    fn has_gradient(&self) -> bool {
+        self.get("start").is_some()
+    }
     fn get(&self, key: &str) -> Option<&Item> {
-        let group = self.group(key);
-        if group.is_empty() {
-            self.global.get(key)
-        } else {
-            self.global.get(group)?.get(key)
-        }
+        self.group(key)
+            .iter()
+            .try_fold(self.global.as_item(), |item, name| item.get(*name))?
+            .get(key)
     }
     fn put(&mut self, key: &str, value: Value) {
         let group = self.group(key);
-        if group.is_empty() {
-            replace(&mut self.global[key], value)
-        } else {
-            if self.global.get(group).is_none() {
-                self.global[group] = Item::Table(toml_edit::Table::new());
+        let mut table = self.global.as_item_mut();
+        for &name in group {
+            if table.get(name).is_none() {
+                table[name] = Item::Table(toml_edit::Table::new());
             }
-            replace(&mut self.global[group][key], value)
+            table = &mut table[name];
         }
+        replace(&mut table[key], value)
     }
     fn effect(&self, hover: bool) -> &str {
         self.global
@@ -238,8 +243,8 @@ impl ThemeEditor {
         self.get(ROLES[i])
             .and_then(Item::as_str)
             .unwrap_or_else(|| match i {
-                5 | 8 => self.role(3),
-                6 | 7 => self.role(4),
+                8 => self.role(3),
+                7 => self.role(4),
                 9.. => "Auto",
                 _ => "#000000",
             })
@@ -497,16 +502,22 @@ impl ThemeEditor {
                     table.remove(child);
                 }
                 let group = self.group(key);
-                if group.is_empty() {
-                    self.global[key] = doc[key].clone();
-                } else if let Some(item) = doc.get(group).and_then(|table| table.get(key)) {
-                    self.global[group][key] = item.clone();
-                } else if let Some(table) =
-                    self.global.get_mut(group).and_then(Item::as_table_like_mut)
-                {
+                let original = group
+                    .iter()
+                    .try_fold(doc.as_item(), |item, name| item.get(*name))
+                    .and_then(|table| table.get(key));
+                let Some(current) = group
+                    .iter()
+                    .try_fold(self.global.as_item_mut(), |item, name| item.get_mut(*name))
+                else {
+                    return Ok(());
+                };
+                if let Some(item) = original {
+                    current[key] = item.clone();
+                } else if let Some(table) = current.as_table_like_mut() {
                     table.remove(key);
-                    if group == "bar_effects" && table.is_empty() {
-                        self.global.remove(group);
+                    if group == ["bar_effects"] && table.is_empty() {
+                        self.global.remove("bar_effects");
                     }
                 }
             }
@@ -528,7 +539,7 @@ impl ThemeEditor {
                 .into();
             }
             Role(i) => {
-                if matches!(i, 5 | 6) && self.global.get("border_gradient").is_none() {
+                if matches!(i, 5 | 6) && !self.has_gradient() {
                     return Err("No border gradient in theme.toml".into());
                 }
                 self.target = Some(i);
@@ -567,6 +578,96 @@ mod tests {
         }
         run(&mut ThemeEditor::open(&root, None).unwrap());
         fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn nested_gradient_edits_preserve_its_location_and_resolved_colors() {
+        use crate::{state::Action, widgets::Paint};
+        fixture("nested-gradient", |e| {
+            let path = e.root.join("theme.toml");
+            let nested = e
+                .base
+                .replace("[border_gradient]", "[style.border_gradient]")
+                .replace("start = \"$yellow\"", "start = \"$red\" # first")
+                .replace("end = \"$blue\"", "end = \"#12345678\" # second");
+            fs::write(&path, &nested).unwrap();
+            let mut editor = ThemeEditor::open(&e.root, None).unwrap();
+            let gradient = editor.preview.0.border_gradient.unwrap();
+            assert_eq!(view::normalized(editor.role_color(5)), gradient.start);
+            assert_eq!(view::normalized(editor.role_color(6)), gradient.end);
+            let scene = editor.scene(
+                (880., 668.),
+                None,
+                None,
+                &editor.preview.0,
+                |_, size, _, _| size,
+            );
+            assert_eq!(scene.hit(670., 340.), Some(Action::Theme(Role(5))));
+            assert_eq!(scene.hit(460., 380.), Some(Action::Theme(Role(6))));
+            assert!(scene.paint.iter().any(
+                |paint| matches!(paint, Paint::Label(_, label, ..) if label == "border 1 $red")
+            ));
+            editor.click(Role(5));
+            editor.click(Channel(0, 55));
+            assert_eq!(
+                editor.preview.0.border_gradient.unwrap().start,
+                view::normalized(editor.current_color())
+            );
+            editor.click(Restore);
+            assert!(!editor.dirty());
+            editor.click(Role(6));
+            editor.click(Swatch(
+                editor.keys.iter().position(|key| key == "green").unwrap(),
+            ));
+            let expected = editor.preview.0.border_gradient.unwrap();
+            editor.save(Apply, "").unwrap();
+            assert_eq!(
+                fs::read_to_string(&path).unwrap(),
+                nested.replace("#12345678", "$green")
+            );
+            let reopened = ThemeEditor::open(&e.root, None).unwrap();
+            assert_eq!(reopened.preview.0.border_gradient, Some(expected));
+            assert_eq!(reopened.role(6), "$green");
+        });
+    }
+    #[test]
+    fn absent_gradient_has_no_color_targets_even_with_local_bar_gradient() {
+        use crate::widgets::Paint;
+        fixture("no-gradient", |e| {
+            let path = e.root.join("theme.toml");
+            let (plain, gradient) = e.base.split_once("[border_gradient]").unwrap();
+            fs::write(&path, plain).unwrap();
+            let bar = e.root.join("bar.toml");
+            let source = fs::read_to_string(&bar).unwrap();
+            fs::write(&bar, format!("{source}\n[border_gradient]{gradient}")).unwrap();
+            let mut editor = ThemeEditor::open(&e.root, None).unwrap();
+            assert!(editor.preview.0.border_gradient.is_some());
+            let scene = editor.scene(
+                (880., 668.),
+                None,
+                None,
+                &editor.preview.0,
+                |_, size, _, _| size,
+            );
+            assert_eq!(scene.hit(670., 340.), None);
+            assert_eq!(scene.hit(460., 380.), None);
+            assert!(scene.paint.iter().any(
+                |paint| matches!(paint, Paint::Label(_, label, ..) if label == "No border gradient")
+            ));
+            editor.click(Role(5));
+            assert!(editor.target.is_none());
+            editor.click(Role(3));
+            editor.click(Channel(0, 33));
+            editor.save(Apply, "").unwrap();
+            assert!(
+                !fs::read_to_string(path)
+                    .unwrap()
+                    .contains("border_gradient")
+            );
+            assert_eq!(
+                fs::read_to_string(bar).unwrap(),
+                format!("{source}\n[border_gradient]{gradient}")
+            );
+        });
     }
     #[test]
     fn draft_size_checks_resolved_bar_height_before_apply() {
@@ -800,6 +901,57 @@ mod tests {
             let fresh = ThemeEditor::open(&e.root, None).unwrap();
             assert_eq!(fresh.name, "new-theme");
             assert_eq!(fresh.color(fresh.token()), [18, 52, 86, 171]);
+        })
+    }
+    #[test]
+    fn concurrent_saves_preserve_the_first_draft_and_report_the_conflict() {
+        fixture("concurrent", |first| {
+            let mut second = ThemeEditor::open(&first.root, None).unwrap();
+            first.click(Channel(0, 33));
+            second.click(Channel(0, 77));
+            let original = first.base.clone();
+            let path = first.root.join("theme.toml");
+            let directory = fs::File::open(&first.root).unwrap();
+            directory.try_lock().unwrap();
+            assert!(second.save(Apply, "").unwrap_err().contains("lock"));
+            assert_eq!(fs::read_to_string(&path).unwrap(), original);
+            drop(directory);
+            first.save(Apply, "").unwrap();
+            assert_ne!(first.base, original);
+            assert!(
+                second
+                    .save(Apply, "")
+                    .unwrap_err()
+                    .contains("changed on disk")
+            );
+            assert!(second.dirty());
+            assert_eq!(fs::read_to_string(&path).unwrap(), first.base);
+        })
+    }
+    #[test]
+    fn mixed_theme_and_bar_reads_are_rejected() {
+        fixture("mixed", |e| {
+            let result = crate::config::Config::load(|name| {
+                let path = e.root.join(format!("{name}.toml"));
+                let initial = fs::read_to_string(&path).unwrap();
+                if name == "theme" {
+                    // The on-disk pairs are 17/38, 19/38 and 19/44, never 17/44.
+                    fs::write(&path, initial.replace("size = 17", "size = 19")).unwrap();
+                    let bar = e.root.join("bar.toml");
+                    let text = fs::read_to_string(&bar).unwrap();
+                    fs::write(&bar, text.replace("height = 38", "height = 44")).unwrap();
+                }
+                Ok(initial)
+            });
+            assert_eq!(
+                result.err().unwrap(),
+                "theme.toml changed during configuration read"
+            );
+            let loaded = crate::config::Config::load(|name| {
+                fs::read_to_string(e.root.join(format!("{name}.toml"))).map_err(|e| e.to_string())
+            })
+            .unwrap();
+            assert_eq!((loaded.shared_theme.size, loaded.bar.height), (19, 44));
         })
     }
     #[test]

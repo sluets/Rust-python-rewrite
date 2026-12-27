@@ -1,10 +1,45 @@
 # Rust Shell — Refinement, Theming and Hardening
 
+## Current checklist · 27 December 2026 · Rev 0.2-dev16
+
+The latest shell commit, `e4b27a8`, records the plan to leave the bar running and watch for reliability issues. The current working tree includes the directory watcher, reload diagnostics, concurrent edit and gradient fixes.
+
+- [x] Audit the 13 main TOML files and 37 presets. Verify last-good reload on two simulated bars and a simulated notification under AMD Hyprland. [Audit and evidence](docs/CONFIGURATION_AUDIT.md#evidence-and-remaining-checks)
+- [x] Match the preview to the bar glyphs and four button states. Add independent active and hover effects, color source labels, preset restoration and draft height validation. The user approved compact tray spacing and hover expansion. [Editor and tray checks](FEATURES.md#theme-draft-validation--26-december-2026)
+- [x] Apply the shared theme to music before bar overrides. Verify the background change and restoration on an isolated player. [Music checks](FEATURES.md#shared-music-theme-and-bar-color-sources--26-december-2026)
+- [x] Verify single-instance reopening across regular workspaces and repeated service starts on AMD. Timer and the live power menu reuse bar-owned windows. Music stays independent. [Window and playback checks](FEATURES.md#single-instance-shell-utilities--26-december-2026)
+- [x] Handle Spotify duration, seek IDs, cover art and duplicate notices. Verify the artwork card on AMD and fallback timing in fixtures. [Spotify checks](FEATURES.md#spotify-notification-follow-up--26-december-2026)
+- [x] Profile the launcher, parallelize startup and cache icon lookups. AMD warm median presentation fell from 99.52 to 59.60 ms. [Measurements](docs/LAUNCHER.md#desktop-measurements)
+- [x] Check nine standalone windows on AMD with valid, invalid and missing files. Verify recovery, Calculator font fallback and editor and music reload diagnostics. [Results](FEATURES.md#standalone-configuration-reload-and-directory-replacement--26-december-2026)
+- [x] Fix the stale watch after replacing the config directory. Verify new edits reload and old edits are ignored in Calculator and the watcher fixture.
+- [x] Reproduce and correct late external replacement and mixed configuration reads. Check competing editors, preset creation and conflict recovery. [Evidence and limits](FEATURES.md#concurrent-configuration-edits--26-december-2026)
+- [x] Verify nested and absent gradients in the editor, including endpoint display, restoration and saving. Document layout exceptions and retain compatibility. [Results](FEATURES.md#gradient-editing-and-layout-review--26-december-2026)
+- [x] Verify unsaved editor drafts and active playback during valid, invalid and missing-file reloads on AMD. [Results](FEATURES.md#draft-and-playback-continuity-during-reload--26-december-2026)
+- [ ] **Deferred on the work laptop** — Check launcher behavior when the user returns. If the delay recurs, compare login and post-inactivity startup with ten warm starts. [Profiling procedure](docs/LAUNCHER.md#startup-profiling)
+- [x] Add launcher copy and paste, including URL entry. Verify keyboard mapping, query editing and transfers on a private Wayland peer. [Results](FEATURES.md#launcher-clipboard--26-december-2026)
+- [x] Verify desktop copy and paste with targeted shortcuts on DP-1. The selection cleared on launcher exit. [Desktop results](FEATURES.md#desktop-launcher-clipboard--27-december-2026)
+- [ ] Verify the physical keyboard shortcuts. [Launcher guide](docs/LAUNCHER.md#clipboard)
+- [x] Review home startup, loaded bindings, service ownership, applet registration and reservations. Verify repeat startup and tiled window bounds on both monitors. [Home results](FEATURES.md#home-startup-and-service-ownership--26-december-2026)
+- [x] Accept temporary Dunst activation when the Rust daemon is down. The user plans to remove Dunst later.
+- [ ] Verify fresh home login and interactive bindings.
+- [ ] Retest laptop startup after the 21 December output registry failure and verify physical hotplug.
+- [x] Verify seek, elapsed time and player loss during a drag in an isolated Spotify panel. Check live audio discovery. [Results](FEATURES.md#media-seeking-and-player-recovery--26-december-2026)
+- [x] Hold the requested position through seek release in both timelines. Verify a delayed position update on AMD and a paused timeout in the view tests. [Frame trace](FEATURES.md#seek-slider-after-release--27-december-2026)
+- [x] Verify tray menu placement on both AMD outputs, virtual audio controls and alarm delivery with Timer closed. Record the resident resource snapshot. [Results](FEATURES.md#dual-output-tray-audio-and-alarm--27-december-2026)
+- [x] Restart private PipeWire and Pulse with a different default sink. Verify audio recovery and controls on AMD. [Results](FEATURES.md#private-pipewire-restart--27-december-2026)
+- [x] Exercise a short MPRIS burst and a delayed Position request. Verify both bars reload during the delay and recover afterward. [Results](FEATURES.md#mpris-burst-and-delayed-player--27-december-2026)
+- [x] Exercise a stalled tray menu, malformed replies and owner replacement with an open popup. Verify both bars still render and the new item receives clicks. [Results](FEATURES.md#tray-menu-faults-and-owner-replacement--27-december-2026)
+- [x] Exercise the installed tray menus on both home displays, the Topping output slider, one-shot alarm delivery and a small live Spotify seek. [Desktop results](FEATURES.md#home-desktop-controls-and-spotify-timing--27-december-2026)
+- [ ] Check a larger Spotify seek with physical pointer input and follow up on the 1.924-second timing gap during sustained playback. Repeat the installed tray, audio and alarm checks on the laptop.
+- [x] Run the five-minute AMD notification workload and private bus recovery. Verify close counts, layer cleanup, idle CPU and resource samples. [Results](FEATURES.md#notification-stress-and-service-recovery--27-december-2026)
+- [x] Verify private bar and daemon relaunch after forced exits, including layer cleanup, tray watcher ownership and the existing per-output bar toggle. [Recovery results](FEATURES.md#isolated-shell-process-recovery--27-december-2026)
+- [ ] Establish comparable laptop and desktop baselines. Exercise remaining service faults, sustained traffic and endurance. The home sample covers one point after 8 hours 16 minutes. [Earlier reliability evidence](FEATURES.md#reliability-round-3--helper-and-worker-failures--18-december-2026)
+
 ## Purpose and scope
 
 The existing shell is functionally sufficient. The bar is reported to run well on both the laptop and desktop. Freeze major feature expansion; prioritize visual consistency, customization, responsiveness, reliability and data integrity. The original goal is a cohesive desktop whose shell applications, including the file manager, can be styled from one theme editor.
 
-This specification complements `launcher_improvements.md`; launcher caching and startup optimization remain in that separate document. Treat this document as a development backlog, not evidence of existing defects. Audit the current Git revision before implementing anything. Git is the source of truth.
+Use this checklist for current shell work, the [changelog](CHANGELOG.md) for changes and the [verification ledger](FEATURES.md) for results. The [release plan](RELEASE_1.0_PLAN.md) describes proposed work. File-manager development and process consolidation are deferred. Audit the current Git revision before implementing changes.
 
 ## 1. Non-negotiable Hyprland ownership boundary
 
@@ -12,11 +47,11 @@ This specification complements `launcher_improvements.md`; launcher caching and 
 - Application-specific window rules are the only exception: isolate them in a dedicated Lua file and obtain explicit authorization before modifying them. Do not automatically edit the main configuration to include that file.
 - Reading compositor state through IPC and using normal runtime dispatchers are allowed; these do not grant permission to persist configuration changes.
 - Do not turn the theme editor into a Hyprland settings panel.
-- Record this boundary in the repository's agent instructions (e.g. AGENTS.md) when authorized. Previous configuration-management approaches caused ownership and save-order problems; do not repeat them.
+- Record this boundary in the repository's agent instructions when authorized. Previous configuration-management approaches caused ownership and save-order problems.
 
-## 2. Configuration audit (audit before changes)
+## 2. Configuration audit and proposed ownership
 
-Inventory every shell-owned configuration file, setting, default, consumer, writer and reload path. Identify duplicated or unused settings, conflicting precedence, inconsistent naming, hardcoded styling, invalid-value handling, partial reloads and concurrent-write risks. Exclude Hyprland Lua from modification and restructuring.
+The [configuration audit](docs/CONFIGURATION_AUDIT.md) records the current settings, defaults, consumers, writers, reload paths and unresolved risks. The existing schema remains in use.
 
 Proposed ownership model:
 
@@ -36,7 +71,7 @@ Make the theme editor the single place for visual customization of shell-owned a
 
 Suggested sections: global palette and alpha, typography, window borders/gradients/padding/radius, button states, bar styling, lists, inputs, scrollbars, notifications and file manager selection/directory/icon presentation. Audit which settings already exist; these are styling categories, not a mandate to build new applications or unrelated features.
 
-### Move existing bar styling into themes
+### Proposed bar styling migration
 
 | Existing key | Proposed owner |
 | --- | --- |
@@ -49,16 +84,17 @@ Preserve current values and semantics, including inherited fonts, optional alpha
 
 ### Preview corrections
 
-Update WiFi, Bluetooth and volume previews to use the actual current bar glyphs. Prefer shared glyph definitions and rendering components so previews cannot drift from production. Show normal, hovered, selected and pressed states (disabled where applicable). Verify preview accuracy, save/cancel behavior, preset switching, live reload and multi-monitor consistency. Preserve ESC cancellation behavior where already supported.
+The [bar preview](src/ui/bar.rs#L335) uses the shared utility glyphs and styling for Wi-Fi, Bluetooth and volume. Fixtures compared normal, hovered, selected and pressed states and exercised Escape, Apply, Save As and Reload saved. The AMD editor capture showed all four states. Both demo bars reloaded Gruvbox and returned to their original pixels after restoring Nord. [Preview evidence](FEATURES.md#theme-editor-bar-preview--26-december-2026)
 
 ### Additional active and hover effects
 
-The editor now stores optional style and color overrides in [bar_effects]. The current bar settings remain the defaults. The editor offers five bracket pairs, no brackets, lines, outline, fill, pill and text only. Custom characters and additional geometry controls remain proposals.
+The editor stores independent active and hover overrides in `[bar_effects]`. It offers five bracket pairs, no brackets, underline, overline, outline, fill, pill and text only. Hover takes precedence over active styling. Pressed feedback can apply on top. [Color and style precedence](docs/CONFIGURATION_AUDIT.md#bar-inventory-and-precedence)
 
-
-Offer independently configurable active and hover styles: brackets, underline, overline, outline, filled background, pill, side accents and text-only. Allow custom left/right bracket characters and relevant font, size, color, thickness, offset and radius controls. Preserve existing workspace and utility button behavior and avoid layout jitter when effects change. Define precedence for simultaneous active/hover/pressed states. Use existing rendering primitives; avoid continuous animations or idle redraws. Exact TOML schema is intentionally deferred until the configuration audit.
+Proposals include custom bracket characters, side accents and additional font, size, thickness, offset and radius controls. Preserve workspace and utility behavior and check layout stability and idle rendering.
 
 ## 4. Reliability requirements
+
+The 18 December reliability rounds covered session-bus recovery, EGL failures and helper and worker failures. The Intel notification burst test recorded 1,083 calls and 633 matching close signals. The AMD follow-up repeated that workload 27 times with idle intervals. Longer sustained tests remain open. [Intel burst results](FEATURES.md#running-intel-notification-daemon-stress-test--18-december-2026) · [AMD results](FEATURES.md#notification-stress-and-service-recovery--27-december-2026)
 
 A failure in an individual external service or module should degrade only that functionality, not freeze or terminate unrelated shell components. Use bounded queues, request timeouts, event coalescing, validated inputs, stale-response rejection, controlled retries/backoff and rate-limited diagnostics where appropriate. Avoid blocking the rendering thread. Rust memory safety does not by itself prevent deadlocks, panics, resource exhaustion or process-wide failures; assess actual isolation boundaries.
 
@@ -86,7 +122,7 @@ Test normal traffic, bursts, sustained floods, malformed or missing fields, over
 
 ### File manager and launcher dependencies
 
-Preserve the separate file-operation audit logging, verification, filesystem metadata and FreeDesktop trash requirements discussed previously; test interrupted and partial operations. Do not redesign those specifications here. Launcher startup work remains in `launcher_improvements.md`.
+Keep the file manager's [operation logging proposal](file-manager/FILE_OPERATION_AUDIT_LOGGING.md) and [validation requirements](file-manager/MASTER-VALIDATION.md) separate from shell work. Follow the [launcher guide](docs/LAUNCHER.md) for startup testing.
 
 ### Tray audio follow-up (optional)
 
@@ -94,7 +130,7 @@ Evaluate an established SNI/DBusMenu audio applet, such as Pasystray with AppInd
 
 ## 5. Development-only stress testing
 
-Build or extend a repository-local test harness, not an installed resident service. Prefer existing tools and dependencies. Test isolated/mock services where possible; destructive restarts and real-session disruption require explicit opt-in. Never operate on real user files for destructive tests. Use deterministic seeds for randomized tests, capture failures and provide reproducible commands.
+Use `python3 -IB tests/notifications_fixture.py --stress 300` for the five-minute notification exercise. It repeats the existing burst and recovery sequence on one isolated daemon. Keep test harnesses repository-local. Prefer existing tools and dependencies. Test isolated services where possible. Destructive restarts and real-session disruption require explicit opt-in. Never operate on real user files for destructive tests. Use deterministic seeds for randomized tests, capture failures and provide reproducible commands.
 
 | Profile | Suggested duration | Purpose |
 | --- | --- | --- |
@@ -111,13 +147,11 @@ Before substantial changes, identify/tag the known-good revision with user appro
 
 Acceptance criteria: no unexpected crashes or UI hangs during agreed tests; no unbounded resource growth; no duplicate bars; correct service recovery; no loss of existing settings; no unauthorized Hyprland changes; no additional idle processes or continuous rendering introduced for styling; no material performance regressions without explicit approval. Document any remaining limitations and reproduce failures before declaring a test passed.
 
-## 7. Suggested implementation order
+## 7. Remaining implementation order
 
-1. Record the scope freeze and Hyprland ownership boundary; capture baseline.
-2. Audit configuration and current reliability mechanisms without changing production behavior.
-3. Prioritize data integrity and bar/notification fault testing; fix measured failures incrementally.
-4. Perform approved configuration cleanup and theme migration, preserving current appearance.
-5. Correct preview glyphs and share preview rendering; add independently configurable styling effects.
-6. Execute regression and endurance tests on both machines; review results before further changes.
+1. Verify physical keyboard shortcuts, fresh login and interactive bindings. Resume laptop profiling when available.
+2. Capture comparable baselines and test bar and notification recovery. Fix measured failures incrementally.
+3. Review the audit findings and perform approved cleanup or migration while preserving current appearance.
+4. Run regression and endurance tests on both machines and review results before further changes.
 
 Launcher improvements can proceed independently under their own specification. Avoid new applications, unnecessary dependencies, background polling and feature expansion. Keep changes small, reviewable and reversible. The goal is a cohesive desktop that can be extensively restyled from one place and then run reliably for long periods without maintenance.

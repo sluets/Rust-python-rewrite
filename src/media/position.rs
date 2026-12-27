@@ -1,7 +1,32 @@
 //! Event-anchored playback timing and local artwork URI handling.
 #![forbid(unsafe_code)]
 use super::Reading;
-use std::{path::Path, time::Instant};
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
+
+/// Keep the released slider at its target while the player catches up.
+/// The playback clock and resume state continue to use actual samples.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SeekPreview {
+    pub target: u64,
+    pub deadline: Instant,
+}
+
+impl SeekPreview {
+    pub fn new(target: u64) -> Self {
+        Self {
+            target,
+            deadline: Instant::now() + Duration::from_millis(750),
+        }
+    }
+
+    pub fn confirmed(self, position: u64) -> bool {
+        // Players can round the requested position or clamp it at the end.
+        position.abs_diff(self.target) <= 1_000_000
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Position {
@@ -36,9 +61,8 @@ impl Reading {
             && self.position.is_some()
     }
 
-    pub fn seek_value(&self, now: Instant) -> Option<u8> {
+    pub fn seek_value(&self, position: u64) -> Option<u8> {
         let length = self.length_us.filter(|length| *length > 0)?;
-        let position = self.position_at(now)?;
         Some(
             ((u128::from(position) * 255 + u128::from(length) / 2) / u128::from(length)).min(255)
                 as u8,
@@ -135,7 +159,10 @@ mod tests {
             reading.position_at(now + Duration::from_secs(20)),
             Some(20_000_000)
         );
-        assert_eq!(reading.seek_value(now), Some(170));
+        assert_eq!(
+            reading.seek_value(reading.position_at(now).unwrap()),
+            Some(170)
+        );
         assert_eq!(reading.seek_position(255), Some(30_000_000));
         assert_eq!(format_time(3_661_000_000), "1:01:01");
     }

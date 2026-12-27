@@ -1,7 +1,7 @@
 use super::*;
 
 impl Panel<'_> {
-    fn live_media(&mut self, reading: &crate::media::Reading) {
+    fn live_media(&mut self, reading: &crate::media::Reading, position: Option<u64>) {
         let (w, h) = (self.width, self.height);
         let t = self.theme;
         if reading.owner.is_empty() {
@@ -64,14 +64,12 @@ impl Panel<'_> {
                 false,
             ));
         }
-        let now = std::time::Instant::now();
         let y = h * if volume_row { 0.41 } else { 0.51 };
         let time_height = h * if volume_row { 0.18 } else { 0.20 };
-        if let (Some(position), Some(length), Some(value)) = (
-            reading.position_at(now),
-            reading.length_us,
-            reading.seek_value(now),
-        ) {
+        if let Some(position) = position
+            && let Some(length) = reading.length_us
+            && let Some(value) = reading.seek_value(position)
+        {
             let dragged = match self.pointer.pressed {
                 Some(Action::Seek(value)) if reading.seekable() => Some(value),
                 _ => None,
@@ -100,7 +98,7 @@ impl Panel<'_> {
                 t.secondary,
             );
         } else {
-            let label = match (reading.position_at(now), reading.length_us) {
+            let label = match (position, reading.length_us) {
                 (Some(position), None) => format!("{} / —", crate::media::format_time(position)),
                 (None, Some(length)) => format!("— / {}", crate::media::format_time(length)),
                 _ => "Position unavailable".into(),
@@ -154,7 +152,7 @@ impl Panel<'_> {
         let (w, h) = (self.width, self.height);
         let t = self.theme;
         if let Some(reading) = &m.live_media {
-            self.live_media(reading);
+            self.live_media(reading, m.media_position(std::time::Instant::now()));
             return;
         }
         if m.empty {

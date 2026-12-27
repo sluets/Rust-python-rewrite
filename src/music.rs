@@ -64,6 +64,7 @@ pub struct Player {
     database: PathBuf,
     playback: Option<playback::Feed>,
     playback_state: playback::Snapshot,
+    seek_preview: Option<crate::media::SeekPreview>,
     title: crate::motion::TextReplacement,
     queue_revision: u64,
     playback_pending: bool,
@@ -177,6 +178,7 @@ impl Player {
                 volume: initial_volume,
                 ..Default::default()
             },
+            seek_preview: None,
             title: Default::default(),
             queue_revision: 0,
             playback_pending: false,
@@ -253,6 +255,7 @@ impl Player {
             repeat: self.saved.repeat,
         }) {
             self.queue_revision = revision;
+            self.seek_preview = None;
             self.playback_pending = start || self.playback_pending;
         } else {
             self.status = "Playback worker unavailable".into();
@@ -260,7 +263,14 @@ impl Player {
     }
     fn playback_command(&mut self, command: playback::Command) {
         if let Some(feed) = &self.playback {
+            let target = match &command {
+                playback::Command::SetPosition(_, position) => Some(*position as u64),
+                _ => None,
+            };
             if feed.send(command) {
+                if let Some(target) = target {
+                    self.seek_preview = Some(crate::media::SeekPreview::new(target));
+                }
                 self.playback_pending = true;
                 return;
             }
@@ -274,6 +284,7 @@ impl Player {
         let Some(snapshot) = feed.take() else {
             if feed.disconnected() {
                 self.playback = None;
+                self.seek_preview = None;
                 self.playback_pending = false;
                 self.playback_state.status = playback::Status::Stopped;
                 self.playback_state.started = None;
@@ -287,6 +298,13 @@ impl Player {
             return false;
         }
         self.playback_pending = false;
+        if let Some(preview) = self.seek_preview
+            && (snapshot.track_id != self.playback_state.track_id
+                || snapshot.status == playback::Status::Stopped
+                || preview.confirmed(snapshot.position))
+        {
+            self.seek_preview = None;
+        }
         let previous_selection = self.saved.selected.clone();
         self.update_playback_selection(&snapshot, height);
         let position = snapshot.position_at(Instant::now());
@@ -343,6 +361,16 @@ impl Player {
 
     pub fn title_deadline(&self) -> Option<Instant> {
         self.title.deadline()
+    }
+
+    pub fn seek_deadline(&self) -> Option<Instant> {
+        self.seek_preview.map(|preview| preview.deadline)
+    }
+
+    pub fn expire_seek(&mut self, now: Instant) -> bool {
+        self.seek_preview
+            .take_if(|preview| now >= preview.deadline)
+            .is_some()
     }
 
     pub fn advance_title(&mut self, now: Instant, animate: bool) -> bool {
@@ -885,6 +913,19 @@ fn filtered_playback_queue_shuffle_and_scrollbar_use_visible_results() {
         .unwrap()
         .0;
     assert!(repeat_hit.0 < progress.0 && progress.2 > 500.);
+    player.seek_preview = Some(crate::media::SeekPreview::new(72_000_000));
+    let released = player.scene(
+        945.,
+        502.,
+        &config.shared_theme,
+        crate::widgets::Pointer::default(),
+        true,
+    );
+    assert!(released.paint.iter().any(|paint| matches!(
+        paint, crate::widgets::Paint::Flow(_, text, ..) if text == "1:12"
+    )));
+    assert_eq!(player.playback_state.position, 0);
+    assert!(player.expire_seek(player.seek_deadline().unwrap()));
     assert!(
         scene
             .hits

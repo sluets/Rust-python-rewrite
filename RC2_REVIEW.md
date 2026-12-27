@@ -1,7 +1,7 @@
 # RC2 review and verification handoff
 17 December 2026 · automated checks passed · RC2 approved as the Rev 0.1 GUI baseline
 
-The gate procedures below are the RC2 review plan. The [signed-off checklist](REV_0.1_CHECKLIST.md) records Intel results and the user's decision to defer AMD verification. RC2 is the Rev 0.2 rollback baseline. Dev18 was the fallback during RC2 preparation.
+The gate procedures below are the historical RC2 review plan. The user approved RC2 on 17 December 2026 after Intel testing and deferred AMD verification. The signed-off checklist is available through `git show e4b27a8:REV_0.1_CHECKLIST.md`. RC2 is the Rev 0.2 rollback baseline. Dev18 was the fallback during RC2 preparation.
 
 ## Source organization
 
@@ -26,7 +26,7 @@ The original launcher/wallpaper/notification/power compositions in src/ui/previe
 
 ## Gate 1 — passed on RC2
 
-RC1 failed Rust compilation because the split left bar_menu importing a missing crate-level Id. RC2 restores the alias at the crate root and imports it in app. Rustfmt removed a blank line in calculator tests. Run `./test.sh --offscreen` with the pinned Rust 1.90.0 to repeat the checks. See REV_0.1_CHECKLIST.md for the evidence.
+RC1 failed Rust compilation because the split left bar_menu importing a missing crate-level Id. RC2 restores the alias at the crate root and imports it in app. Rustfmt removed a blank line in calculator tests. Run `./test.sh --offscreen` with the pinned Rust 1.90.0 to repeat the checks.
 
 ## Gate 2 — laptop first
 Run the unchanged shipped settings:

@@ -7,6 +7,41 @@ use std::{
 };
 use wayland_client::Connection;
 
+/// A clipboard consumer can supply a full pipe. Never block the GUI on it.
+pub fn nonblocking(fd: &impl AsRawFd) -> io::Result<()> {
+    // SAFETY: the descriptor is borrowed for both calls and these commands
+    // take only integer arguments.
+    unsafe {
+        let flags = libc::fcntl(fd.as_raw_fd(), libc::F_GETFL);
+        if flags < 0 || libc::fcntl(fd.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) < 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
+/// Atomically exchange two existing directory entries without discarding either.
+pub fn exchange_files(first: &std::path::Path, second: &std::path::Path) -> io::Result<()> {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    let first = CString::new(first.as_os_str().as_bytes())?;
+    let second = CString::new(second.as_os_str().as_bytes())?;
+    // SAFETY: both owned, NUL-terminated paths remain valid throughout the call.
+    let result = unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            first.as_ptr(),
+            libc::AT_FDCWD,
+            second.as_ptr(),
+            libc::RENAME_EXCHANGE,
+        )
+    };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
 /// The launcher catalog can outlive its window while blocked in SQLite.
 /// Ask the timeout supervisor to terminate its child if the owner exits.
 pub fn terminate_supervisor_with_parent(command: &mut std::process::Command) {
@@ -69,6 +104,7 @@ pub fn wait_ipc_event(
 }
 
 pub struct SourceFds {
+    pub clipboard: i32,
     pub images: i32,
     pub desktop: i32,
     pub clock: i32,
@@ -85,7 +121,11 @@ pub struct SourceFds {
 }
 
 pub struct Watch {
+    config: std::ffi::CString,
     palettes: std::ffi::CString,
+    parent: i32,
+    config_watch: Option<i32>,
+    palette_watch: Option<i32>,
     alarm: Option<(i64, File)>,
     file: File,
     deadline: Option<Instant>,
@@ -95,60 +135,120 @@ impl Watch {
         Self::directory(c"config")
     }
     fn directory(path: &std::ffi::CStr) -> io::Result<Self> {
+        use std::os::unix::ffi::OsStrExt;
+        let directory = std::path::Path::new(std::ffi::OsStr::from_bytes(path.to_bytes()));
+        let parent = directory
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| std::path::Path::new("."));
+        let parent = std::ffi::CString::new(parent.as_os_str().as_bytes())?;
         let mut nested = path.to_bytes().to_vec();
         nested.extend_from_slice(b"/themes");
-        let palettes = std::ffi::CString::new(nested).expect("CStr contains no interior nul");
-        unsafe {
-            let fd = libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC);
-            if fd < 0 {
-                return Err(io::Error::last_os_error());
-            }
-            let file = File::from_raw_fd(fd);
-            if libc::inotify_add_watch(
-                fd,
-                path.as_ptr(),
-                libc::IN_CLOSE_WRITE
-                    | libc::IN_MOVED_TO
-                    | libc::IN_MOVED_FROM
-                    | libc::IN_CREATE
-                    | libc::IN_DELETE,
-            ) < 0
-            {
-                return Err(io::Error::last_os_error());
-            }
-            let watch = Self {
-                palettes,
-                alarm: None,
-                file,
-                deadline: None,
-            };
-            watch.watch_palettes()?;
-            Ok(watch)
+        // SAFETY: take ownership of the new descriptor exactly once.
+        let fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
         }
+        let file = unsafe { File::from_raw_fd(fd) };
+        // Subscribe before looking up the children so a concurrent directory swap
+        // will trigger another lookup even if it happens during initialization.
+        let parent = Self::add(
+            &file,
+            &parent,
+            libc::IN_CREATE | libc::IN_DELETE | libc::IN_MOVED_FROM | libc::IN_MOVED_TO,
+        )?;
+        let mut watch = Self {
+            config: path.to_owned(),
+            palettes: std::ffi::CString::new(nested)?,
+            parent,
+            config_watch: None,
+            palette_watch: None,
+            alarm: None,
+            file,
+            deadline: None,
+        };
+        watch.refresh()?;
+        Ok(watch)
     }
-    // inotify watches are not recursive. Re-register after directory swaps.
-    // Re-adding the same directory updates its mask without duplicating it.
-    fn watch_palettes(&self) -> io::Result<()> {
-        // SAFETY: both the file and the NUL-terminated pathname outlive the call.
+
+    fn add(file: &File, path: &std::ffi::CStr, mask: u32) -> io::Result<i32> {
+        // SAFETY: the descriptor and NUL-terminated path outlive the call.
         let wd = unsafe {
-            libc::inotify_add_watch(
-                self.file.as_raw_fd(),
-                self.palettes.as_ptr(),
-                libc::IN_ONLYDIR
-                    | libc::IN_CLOSE_WRITE
-                    | libc::IN_MOVED_TO
-                    | libc::IN_MOVED_FROM
-                    | libc::IN_DELETE,
-            )
+            libc::inotify_add_watch(file.as_raw_fd(), path.as_ptr(), mask | libc::IN_ONLYDIR)
         };
         if wd < 0 {
-            let e = io::Error::last_os_error();
-            if e.kind() != io::ErrorKind::NotFound {
-                return Err(e);
+            return Err(io::Error::last_os_error());
+        }
+        Ok(wd)
+    }
+
+    fn refresh(&mut self) -> io::Result<()> {
+        let mask = libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO | libc::IN_MOVED_FROM | libc::IN_DELETE;
+        for (path, slot, flags) in [
+            (&self.config, &mut self.config_watch, mask | libc::IN_CREATE),
+            (&self.palettes, &mut self.palette_watch, mask),
+        ] {
+            let current = match Self::add(&self.file, path, flags) {
+                Ok(wd) => Some(wd),
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                    ) =>
+                {
+                    None
+                }
+                Err(e) => return Err(e),
+            };
+            if *slot != current
+                && let Some(old) = *slot
+            {
+                // SAFETY: remove only a watch previously registered on this fd.
+                unsafe { libc::inotify_rm_watch(self.file.as_raw_fd(), old) };
             }
+            *slot = current;
         }
         Ok(())
     }
+
+    fn changed(&mut self) -> io::Result<bool> {
+        let mut changed = false;
+        let mut buf = [0; 8192];
+        let name = self
+            .config
+            .to_bytes()
+            .rsplit(|b| *b == b'/')
+            .next()
+            .unwrap();
+        loop {
+            let count = match self.file.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            };
+            // Linux returns complete inotify_event records with a padded name.
+            let mut events = &buf[..count];
+            while !events.is_empty() {
+                let wd = i32::from_ne_bytes(events[..4].try_into().unwrap());
+                let mask = u32::from_ne_bytes(events[4..8].try_into().unwrap());
+                let len = u32::from_ne_bytes(events[12..16].try_into().unwrap()) as usize;
+                let (field, rest) = events[16..].split_at(len);
+                let entry = field.split(|b| *b == 0).next().unwrap();
+                changed |= mask & libc::IN_Q_OVERFLOW != 0
+                    || (wd == self.parent && entry == name)
+                    || (mask & libc::IN_IGNORED == 0
+                        && (Some(wd) == self.config_watch || Some(wd) == self.palette_watch));
+                events = rest;
+            }
+        }
+        if changed {
+            self.refresh()?;
+        }
+        Ok(changed)
+    }
+
     pub fn wait(
         &mut self,
         conn: &Connection,
@@ -256,6 +356,11 @@ impl Watch {
                 events: libc::POLLIN,
                 revents: 0,
             },
+            libc::pollfd {
+                fd: sources.clipboard,
+                events: libc::POLLIN,
+                revents: 0,
+            },
         ];
         let timeout = self
             .deadline
@@ -283,16 +388,7 @@ impl Watch {
         } else {
             drop(guard)
         }
-        if fds[1].revents != 0 {
-            let mut buf = [0; 8192];
-            while let Ok(n) = self.file.read(&mut buf) {
-                if n == 0 {
-                    break;
-                }
-            }
-            if let Err(err) = self.watch_palettes() {
-                eprintln!("Palette watch: {err}");
-            }
+        if fds[1].revents != 0 && self.changed()? {
             self.deadline = Some(Instant::now() + Duration::from_millis(120));
         }
         let ready = self.deadline.is_some_and(|d| Instant::now() >= d);
@@ -301,6 +397,32 @@ impl Watch {
         }
         Ok(ready)
     }
+}
+
+#[test]
+fn replaced_config_directory_follows_only_the_current_files() {
+    use std::{ffi::CString, fs, os::unix::ffi::OsStrExt};
+    let root = std::env::temp_dir().join(format!("shell-lab-swap-{}", std::process::id()));
+    let config = root.join("config");
+    let old = root.join("old");
+    fs::create_dir(&root).unwrap();
+    fs::create_dir_all(config.join("themes")).unwrap();
+    let mut watch =
+        Watch::directory(&CString::new(config.as_os_str().as_bytes()).unwrap()).unwrap();
+    fs::write(root.join("unrelated"), "test").unwrap();
+    assert!(!watch.changed().unwrap());
+    fs::rename(&config, &old).unwrap();
+    assert!(watch.changed().unwrap());
+    fs::create_dir_all(config.join("themes")).unwrap();
+    assert!(watch.changed().unwrap());
+    fs::write(old.join("theme.toml"), "old").unwrap();
+    fs::write(old.join("themes/old.toml"), "old").unwrap();
+    assert!(!watch.changed().unwrap());
+    fs::write(config.join("theme.toml"), "new").unwrap();
+    assert!(watch.changed().unwrap());
+    fs::write(config.join("themes/new.toml"), "new").unwrap();
+    assert!(watch.changed().unwrap());
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

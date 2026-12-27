@@ -2,7 +2,7 @@
 mod palette;
 use palette::Palette;
 use serde::Deserialize;
-use std::fs;
+use std::{cell::RefCell, fs};
 pub type Color = [f32; 4];
 /// User interface zoom, independent of Wayland's output/buffer scale.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -761,8 +761,24 @@ impl Config {
                 .map_err(|e| format!("{name}.toml {e}"))
         })
     }
-    // Build all views before replacing any live state.
+    // Verify the exact inputs, including any legacy palette, after the full
+    // read. A valid combination of two different saves can otherwise slip in.
     pub(crate) fn load(read: impl Fn(&str) -> Result<String, String>) -> Result<Self, String> {
+        let inputs = RefCell::new(Vec::new());
+        let candidate = Self::parse(|name| {
+            let text = read(name)?;
+            inputs.borrow_mut().push((name.to_owned(), text.clone()));
+            Ok(text)
+        })?;
+        for (name, original) in inputs.into_inner() {
+            if read(&name)? != original {
+                return Err(format!("{name}.toml changed during configuration read"));
+            }
+        }
+        Ok(candidate)
+    }
+
+    fn parse(read: impl Fn(&str) -> Result<String, String>) -> Result<Self, String> {
         let shared = shared_style(&read)?;
         let (theme, bar) = bar_style(&read("bar")?, &shared.base, &shared.palette, shared.effects)?;
         let mut views = Vec::new();

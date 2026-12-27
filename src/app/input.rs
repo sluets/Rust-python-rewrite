@@ -6,6 +6,7 @@ impl App {
         self.config.views[0].0.rows.unwrap_or(1) as usize
     }
     pub(super) fn set_keyboard_focus(&mut self, id: Option<Id>) {
+        self.clipboard.cancel_paste();
         if id.is_none()
             && let Some(e) = self.editor.as_mut()
             && e.in_menu()
@@ -46,6 +47,7 @@ impl App {
         }
     }
     pub(super) fn on_key(&mut self, key: Key) {
+        self.clipboard.cancel_paste();
         let Some(id) = self.keyboard_focus else {
             return;
         };
@@ -118,7 +120,9 @@ impl App {
                     let value = m
                         .live_media
                         .as_ref()
-                        .and_then(|reading| reading.seek_value(std::time::Instant::now()))
+                        .and_then(|reading| {
+                            reading.seek_value(m.media_position(std::time::Instant::now())?)
+                        })
                         .unwrap_or(m.seconds);
                     self.dispatch(Action::Seek(value.saturating_add_signed(delta)));
                     return;

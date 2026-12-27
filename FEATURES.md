@@ -1,5 +1,151 @@
 # Verification ledger
 
+## Home desktop controls and Spotify timing · 27 December 2026
+
+**AMD Hyprland · Rev 0.2-dev16** — Used a separate instrumented release build with non-reserving layers, no pointer or keyboard input and the real session services. The first compile attempt used a test-only media constructor. The corrected copy suppressed duplicate Spotify notices and artwork downloads. The driver used the shell's action handlers. The resident bar remained visible on DP-1 and hidden on DP-2.
+
+**Installed tray** — The test host attached to the existing watcher. It opened all four active items on both displays. Spotify's passive item stayed hidden. The first pass sampled two menus before the resize settled. The rerun waited for the final layout. Both outputs showed Blueman with 16 rows at 396 × 612, Discord with 6 at 396 × 272, NetworkManager with 19 at 396 × 714 and Steam with 16 at 396 × 612. No menu actions were selected.
+
+**Physical audio and alarm** — The Topping E30 II Lite was the only sink. The test slider changed its level from 100% to 99% and back to 100%. The bar confirmed both changes and pactl reported the original two channel values of 65,536 after restoration. A next-minute alarm ran for 52 seconds with Timer closed. Both test bars displayed and cleared the alarm indicator. The resident notification service returned one ID and displayed the card on DP-1. The test closed that card.
+
+**Spotify** — On DP-1 the test dispatched one seek to the nearest slider step, from 13.651 to 13.586 seconds. The time label held at 0:13, then advanced to 0:14 and 0:15. Playback continued on the same track. In a separate read-only 30-second comparison, the reported position led the rendered whole-second label by 0.921–0.923 seconds on four samples and 1.923–1.924 seconds on the last two. A follow-up showed consecutive labels from 1:29 through 1:46 with differences of 0.860–0.862 seconds. The larger gap did not recur in that shorter sample. A large seek, physical pointer interaction and sustained timing remain open.
+
+**Cleanup** — Verified the original reservations and resident service PIDs after the test layers cleared. The Rust notification daemon retained its name.
+
+## Tray menu faults and owner replacement · 27 December 2026
+
+**AMD Hyprland · Rev 0.2-dev16** — Built a separate release copy with an action driver in the test event loop. The driver used the bar's tray click and menu row handlers on DP-1. The private StatusNotifier fixture used its own D-Bus session and non-reserving bars. Three runs progressively added a malformed root reply and owner replacement. The production binary stayed running.
+
+**Timeout and malformed replies** — The first GetLayout call took 1.2 seconds and exceeded the 800 ms timeout. Both bars rendered a private height change in about 126 ms while the call was pending. The late layout did not reopen the popup. The second request returned a string in place of the root layout. Each failure produced exactly one ContextMenu fallback. A mixed layout with a string, a valid Open row and an integer produced only the Open row. A normal layout then showed Open, More, a separator and disabled text. Both valid menus delivered one click on row 1.
+
+**Owner loss** — Closing the original item's connection while its menu was open cleared the icon, menu and popup. A new connection registered under the same name. The bar showed one item and delivered the next click to the new owner. Each owner received one property read. The private layers cleared, the original reservations remained in place and the resident bar and notification daemon retained their PIDs.
+
+## MPRIS burst and delayed player · 27 December 2026
+
+**AMD Hyprland · Rev 0.2-dev16** — Ran `python3 -IB tests/mpris_stress.py --live` three times with the existing release, a private player and two non-reserving test bars. Each fresh process received a burst of 5,000 Seeked signals and 1,000 repeated metadata signals followed by a playing status. The final playing state and frames on both outputs arrived in 120, 122 and 121 ms from the start of each burst. The trace counted 4,000, 3,925 and 3,666 media updates in the GUI. The corresponding RSS increases were 136, 48 and 12 KiB. Each process had 16 threads before and after. These are short bursts with tracing enabled.
+
+**Delayed response** — The player delayed its next Position reply by 1.6 seconds. A private bar height change reloaded and rendered on both outputs within 134–137 ms of observing the blocked request. The paused state appeared after 984–1,006 ms, before the reply. The next playing event restored both bars. The final run recorded one GetAll and four Position reads including 1.1 seconds of idle time. The private layers cleared and the original reservations remained intact.
+
+**Regression** — Repeated the private audio and bar recovery fixtures after sharing the process and timeout helpers. Both passed. Sustained MPRIS traffic and long-term resource growth remain open.
+
+## Private PipeWire restart · 27 December 2026
+
+**AMD Hyprland · Rev 0.2-dev16** — Ran `python3 -IB tests/audio_recovery_fixture.py --live` with a non-reserving test bar on both outputs and private PipeWire and Pulse sockets. The fixture uses two stereo null sinks. The first invocation lacked the local import path under Python isolated mode. After that correction the trace showed reconnection but the test timed out expecting a redraw. The disconnected fallback and the new full-volume sink share the high-volume icon. The corrected test checks the connection separately and requires new frames for icon changes.
+
+**Release run** — Bar PID 164155 observed two sinks with fixture_a selected. Changing its volume to 25% redrew both bars. Stopping both private servers cleared the outputs to zero and redrew both bars. Restarting them with fixture_b selected restored two outputs. Muting fixture_b through pactl triggered fresh frames on both displays. The same bar survived throughout. The private layers cleared and the original reservations returned.
+
+**Control probe** — A separate copied release build dispatched the bar's SoundVolume and SoundMute actions when the new default sink reported mute. The first command omitted the required live flag. The rerun confirmed 42% on both channels and mute off on fixture_b through pactl. The resident bar and notification daemon retained their PIDs and the Rust daemon retained the notification name. Physical audio controls remain open.
+
+## Desktop launcher clipboard · 27 December 2026
+
+**AMD Hyprland 0.57.2 · Rev 0.2-dev16** — Opened the installed application launcher on DP-1 (Microstep G272QPF E2) with a one-shot floating placement rule and initial focus disabled. The first placement guard stopped when focus moved from the ASUS DP-2 to DP-1. The retry confirmed the launcher was on DP-1 and preserved the active window until the test focused the launcher. Used Hyprland's targeted shortcut dispatcher with the existing release binary.
+
+**Clipboard** — Typed `https://example.org` and sent Ctrl+C. A separate `wl-paste` process returned the exact URL. Ctrl+U restored the original empty field. Ctrl+V restored the typed field with zero differing pixels above the comparison threshold in the cropped search area. Escape closed the launcher process. At 150 ms and again one second later, `wl-paste` reported no selection and could no longer retrieve the URL. Clipboard persistence depends on a desktop clipboard manager. Physical key presses remain untested.
+
+## Isolated shell process recovery · 27 December 2026
+
+**AMD Hyprland · Rev 0.2-dev16** — Ran the existing release at working tree base `e4b27a8`. Both 2560 × 1440 outputs were enabled. The resident log recorded an explicit hide on DP-2. The baseline had one resident bar on DP-1 with 51 px reserved and zero on DP-2. The fixtures used private session buses, separate runtime identities, local configuration and dedicated layer namespaces.
+
+**Bar** — `python3 -IB tests/bar_recovery_fixture.py --live` started a non-reserving test bar on both outputs. Each launch produced frames on both displays, acquired the private tray watcher and accepted a duplicate launch without adding layers. The first attempt cleared both forced exits but expected status zero after SIGTERM. Corrected the assertion to check the terminating signal. The rerun reached readiness in 111, 110 and 110 ms. The first two processes received SIGKILL and the last received SIGTERM. The layers and watcher cleared in 10, 14 and 15 ms respectively. The fixture checked the original reservations and resident layers throughout.
+
+**Notifications** — `python3 -IB tests/notifications_fixture.py --live-recovery` displayed a persistent notice in 91 ms. SIGKILL cleared the private notification name and visible layer in 7 ms. A fresh owner displayed a new notice in 118 ms, handled CloseNotification and exited on SIGTERM. The final name and layer check took 7 ms. These timings include the fixture's compositor queries and readiness checks.
+
+**Resident check** — Bar PID 160776 and notification PID 160789 stayed active. The Rust daemon retained the desktop notification name. DP-2 remained hidden. These are explicit relaunch tests. Fresh login, physical hotplug and sustained workloads remain open.
+
+## Seek slider after release · 27 December 2026
+
+**AMD Hyprland** — An isolated media panel used a private Spotify-compatible MPRIS fixture with a 180-second track. The player returned the old position immediately after SetPosition and emitted Seeked 240 ms later. With a synthetic click from 30% to 60%, the rendered elapsed time went from 0:54 to 1:48, back to 0:54 on release and then to 1:48. After the fix the panel held 1:48 through release and advanced to 1:49. One seek reached the player at 108 seconds. Disconnecting during a second drag cleared the controls. The replacement owner showed 0:42 with zero seek calls.
+
+**Regression checks** — Both timelines use a temporary display target until a matching position arrives, the track changes or 750 ms elapse. The media panel test covers a stale sample, confirmation, paused timeout and connection replacement. The native player test checks the rendered time and the underlying playback position separately. Its first assertion used the wrong paint type and passed after correction. Formatting, Clippy, configuration validation, 208 ordinary tests, four offscreen checks, four private MPRIS cases and private local playback passed on Rev 0.2-dev16.
+
+**Restart** — Verified one bar on each output and Rust notification ownership. The native player reopened stopped at its saved position of 72,617,128 microseconds. Interactive verification with actual Spotify playback remains open.
+
+## Notification stress and service recovery · 27 December 2026
+
+**AMD Hyprland** — Used the existing Rev 0.2-dev16 release on Radeon RX 9070 XT with a private D-Bus session, copied configuration and a dedicated layer namespace. The first fixture launch reused the resident instance identity and exited. The next run isolated the daemon but sent compositor queries to the private runtime directory. Giving the daemon its own identity and keeping the client on the real compositor resolved both setup failures. The initial successful workload handled 1,083 requests and 633 exact close signals in 11.43 seconds. Median D-Bus round trip was 0.125 ms, p95 was 0.318 ms and maximum was 0.366 ms.
+
+**Five-minute run** — The isolated wrapper repeated the same workload 27 times on one process over 308.45 seconds. All 29,241 requests completed with 17,091 matching close signals. Each workload included three rounds of independent notices and same-ID replacements with RGB, RGBA, malformed image hints and changing actions, followed by 30 expirations. Each round showed one layer, which cleared on close. No stale deadlines, duplicate closes or ownership loss occurred. The five-second idle checks recorded zero CPU tick increases. The last sample had 12 threads and 16 descriptors, matching the first completed workload. RSS changed from 172.17 to 172.38 MiB, PSS from 42.53 to 42.73 MiB and private memory from 22.11 to 22.31 MiB. The post-workload PSS dipped to 39.06 MiB once and recovered. These are short-run samples with idle intervals.
+
+**Faults and recovery** — A separate private sender supplied a 16 MiB plus one byte image hint, then empty text with an unmatched action. The daemon remained responsive after sender disconnection. A second client closed the card and queried capabilities. The private session-bus replacement test passed for MPRIS, tray and notifications, including stale action rejection, idle property checks and shutdown while disconnected. The resident PIDs, one bar per output and Rust notification ownership were verified afterward.
+
+**Repeatable fixture** — Added `python3 -IB tests/notifications_fixture.py --stress 300` using the same workload. The repository entry point passed one workload and a timed two-workload run with `--stress 12`. The original private protocol test and `--live` passed, including duplicate ownership rejection and layer reuse. This pass used existing binaries. Longer sustained traffic, GPU utilization, queue measurements and matched laptop coverage remain open.
+
+## Dual-output tray, audio and alarm · 27 December 2026
+
+**Isolated build** — Built a separate release copy with the pinned toolchain and locked dependencies. The fixture drove the bar's action handlers on AMD Hyprland with two non-reserving bars, a private D-Bus session and a private PipeWire server. The production binary stayed running. The first setup on 26 December lacked a client configuration. A retry without the metadata module crashed the private pw-metadata client. Adding the module fixed discovery. The first tray attempt omitted registration and a second used the wrong bus connection. Registration from the item owner succeeded.
+
+**Tray and audio** — The 26 December run delivered the menu action but missed the first output in the compositor snapshot. The 27 December rerun paused the fixture at each menu. Hyprland showed a single menu on DP-1 and then on DP-2. The synthetic item received two layout requests and one click on row 1. The bar changed both channels of fixture A to 37%, muted and unmuted it. The private server confirmed the changes. Selecting B updated the configured default. The fixture then published the effective default through PipeWire metadata to stand in for a session manager. The bar followed B and pactl confirmed it. This checks the request and event response with virtual sinks.
+
+**Alarm** — Both runs armed a next-minute alarm and closed Timer. Both bars showed the alarm target while the window was closed and cleared it at expiry. The private receiver recorded one Shell Lab Timer alarm with timeout zero per run. The rerun waited 19 seconds for the deadline and observed no duplicate during the following 1.2 seconds.
+
+**Resident snapshot** — At 29,763 seconds of uptime the bar had 170,336 KiB RSS, 41,999 KiB PSS, 18 threads, 35 descriptors and 0.45 seconds of cumulative CPU time. The notification daemon had 144,792 KiB RSS, 24,180 KiB PSS, 12 threads, 16 descriptors and 0.02 seconds of CPU time. One bar per output and the original notification owner remained after the test. This single sample leaves resource trends and matched hardware comparisons open.
+
+## Media seeking and player recovery · 26 December 2026
+
+**Private MPRIS fixture** — The existing release test for the Spotify timeline and notification passed with exactly one SetPosition call. The browser fixture received no requests. The test used a local cover and a private session bus.
+
+**AMD Hyprland panel** — A copied release build connected the standalone media window to the private Spotify fixture and injected pointer presses, movement and release into the panel handlers. The first run timed out waiting for the drag preview. Starting playback after the window settled allowed two successful runs. The preview moved from 0:12 to 1:30 on a 3:00 track. Release sent one seek to 90,352,941 µs. The next elapsed label was 1:31. During the second drag, removing the service cleared the pressed state, slider and bar title, and the panel showed No media player. Releasing the drag sent no further seek. Re-registering the player restored 0:42. A separate run closed its connection and registered a new owner, which received zero seeks. Both windows exited normally. Live Spotify controls and long-term timing remain open.
+
+**Desktop audio** — The existing read-only audio test found one connected output with a default volume of 100% and mute off. No control changes were made. These checks used an isolated panel build and the existing test binary.
+
+**Decision** — The user accepts Dunst temporarily owning notifications during a Rust daemon outage and plans to remove it later. No startup or activation settings changed.
+
+## Home startup and service ownership · 26 December 2026
+
+**Configuration review** — The home Hyprland startup module calls start-rust-shell.sh, nm-applet with indicator support and blueman-applet. The Python bar, Python notification and Waybar startup lines are commented out. The active keybinding module maps Super+R to applications, Super+W to wallpapers, Super+M to power-menu and Super+B to toggle-bar. The corresponding bindings appeared in the compositor. The check covered configuration and loaded bindings.
+
+**Live AMD Hyprland** — Two repeat helper calls kept the existing bar and daemon PIDs. The Rust bar owned org.kde.StatusNotifierWatcher and the Rust daemon owned org.freedesktop.Notifications. The watcher listed Discord, Spotify, nm-applet, Steam and blueman-tray. Both 2560×1440 outputs had one 2542×42 bar at a 9 px inset. The 51 px top reservation matched the scaled height and margin. The three visible tiled windows began at y=64, 64 and 754 with no overlap.
+
+**Remaining checks** — Dunst was inactive and its service file still advertises activation for org.freedesktop.Notifications. An existing wl-copy process was present. The process check found no identifiable clipboard manager. The desktop selection was left alone. Physical clipboard shortcuts, persistence after launcher exit, fresh-login startup and interactive binding tests remain open. The first ownership queries used an incompatible Python D-Bus helper and then failed on a unique tray name. Direct bus PID lookups succeeded. This was a runtime and documentation check using the existing release build.
+
+## Launcher clipboard · 26 December 2026
+
+**Build** — Rust 1.90.0 formatting, locked offline all-target checks, strict Clippy, release build and configuration validation passed. All 208 ordinary tests and four surfaceless GLES tests passed. The first compile check caught an unused queue handle name in keyboard dispatch. Corrected it before the full suite.
+
+**Fixtures** — XKB tests checked Ctrl+C and Ctrl+V without repeat. Search tests covered caret insertion, whole-field replacement, focus loss, Unicode, a trailing CRLF, rejected controls and oversized input. A pasted URL selected the direct web result and left the launcher open. The transfer test covered split UTF-8, invalid bytes, the size bound and timeout. A private Wayland peer using the clipboard module and a minimal app fixture verified MIME priority, receipt of a synthetic URL, byte-for-byte copy with the supplied keyboard serial, source cancellation and cancellation of a pending paste. The sandbox denied the initial socket bind. A scoped retry passed.
+
+**Live AMD Hyprland** — Opened the installed launcher, demo launcher and window switcher with isolated configuration copies. All three accepted valid reloads, retained their backgrounds on invalid and missing files, restored the original appearance and closed normally. Restarted the resident bar and notification daemon. Each monitor had one bar and the Rust daemon owned notifications. Clipboard exchange used the private peer. Physical shortcut testing and clipboard persistence after launcher exit remain open. Laptop startup profiling is deferred until the user returns to that machine.
+
+## Draft and playback continuity during reload · 26 December 2026
+
+**Live AMD Hyprland · music** — Used the existing release binary, an isolated library with a 45-second silent WAV, a private D-Bus session and a fixture wrapper that redirected FFmpeg to a real-time null output. A bar height change, invalid clock offset, missing clock file, clock restoration, external theme change and theme restoration produced four successful reloads and two rejections. At all seven MPRIS samples the player reported Playing with the same track ID and FFmpeg PID. Position advanced from 599,040 to 4,504,306 µs. After Pause, another valid reload preserved Paused and 4,504,684 µs exactly. MPRIS Quit exited with status 0. This exercised the player and decoder with a synthetic output.
+
+**Live AMD Hyprland · editor** — A separate locked release build of a copied source tree used the editor's normal controls to set an unsaved accent, 30 px size and unfinished hex input. Assertions on the live reload path confirmed the draft, selected role and input survived valid, invalid and missing-file changes. The preview followed the bar to 44 px. A 32 px bar was valid for the saved theme but too short for the draft. The editor retained the 44 px preview and reported the error. Restoring 38 px cleared the error. An external theme replacement caused Apply to report a conflict while preserving the draft and the exact external file.
+
+**Rerun** — The first test timed out waiting for a dirty editor to close after one request. A repeat run verified that the first request left it open and the second closed it with status 0. The external file still matched after exit. The checkout's production source and resident binaries were unchanged.
+
+## Gradient editing and layout review · 26 December 2026
+
+**Build** — Rust 1.90.0 formatting, locked offline all-target checks, strict Clippy, release build and configuration validation passed. All 206 ordinary tests and four surfaceless GLES checks passed.
+
+**Editor fixtures** — A nested gradient used a linked red start and literal RGBA end. The editor matched both resolved colors, exposed both hit targets, restored the original start and saved the new end in place. The saved text preserved comments and table location. Reopening reproduced the preview. With only a local bar gradient, the preview retained that gradient and the shared endpoint controls had no hit targets. Applying another color edit preserved the absent shared table and the local file.
+
+**Live AMD Hyprland** — Two isolated editor launches used a 1259×1414 window with editor scale 1.4. A nested gradient produced red and green swatch samples (255, 0, 0) and (0, 255, 0). With the table removed both samples showed the background (46, 52, 64). Both windows closed normally. Editing and persistence were exercised in fixtures. Restarted the resident bar and notification daemon and verified one bar per output and Rust notification ownership.
+
+**Layout review** — Source inspection confirmed that calendar and media panels omit gap, the playground has no show_close control, and live launcher, switcher and wallpaper identities take precedence over configured app IDs and window titles. The layout documentation now states these exceptions. Existing parser compatibility remains in place.
+
+## Concurrent configuration edits · 26 December 2026
+
+**Reproduction** — In a copied source tree on ext4, an injected atomic replacement after the final comparison made Apply report success and discard an external comment. A second probe changed the theme size and bar height in sequence. The loader accepted 17 px and 44 px although the only on-disk pairs were 17/38, 19/38 and 19/44.
+
+**Corrective fixtures** — The same late replacement now returns a conflict, preserves the exact external file and leaves the draft dirty. A newly created preset survived a competing Save As. The clean editor suite passed 20 tests, including lock contention, stale drafts, a second writer during conflict recovery and rejection of the mixed read followed by a successful 19/44 read. The second-writer case retained the newest file at the target and the displaced edit at the staging path.
+
+**Build** — Rust 1.90.0, formatting, locked offline all-target checks, strict Clippy, release build and configuration validation passed. All 204 ordinary tests and four surfaceless GLES tests passed. The initial copied package shared the main package's Cargo test identity. Cargo reused its two failing probes on subsequent runs, including after refreshing source timestamps. A broad run against the fault-injected copy also failed ordinary saves and lacked the bundled presets. The corrective runs used distinct package names and a complete clean fixture. Moving the stale test executable and fingerprint aside forced a fresh checkout build. The final test list included the three new regressions and no injected probes.
+
+**Live AMD Hyprland** — Restarted the bar and notification daemon from the rebuilt checkout. DP-1 and DP-2 each had one bar. The Rust daemon owned the notification name. The concurrent edits were isolated filesystem fixtures.
+
+**Limits** — The editor lock coordinates cooperating writers. The exchange can briefly expose a draft before conflict recovery. An external writer holding the old inode open can still write after verification. The second read detects changed inputs across passes. It cannot guarantee a transaction across independently saved files or detect changes that revert before comparison.
+
+## Standalone configuration reload and directory replacement · 26 December 2026
+
+**Build** — Rust 1.90.0, offline locked all-target checks, formatting, strict Clippy, release build and configuration validation passed. All 201 ordinary tests and four surfaceless GLES tests passed. The new inotify test checks removal and recreation, edits to the old and new directories and their themes, and unrelated parent events.
+
+**Live AMD Hyprland** — Used isolated configuration and asset copies, separate utility identities, an empty wallpaper library and an empty music library with a private session bus. The launcher, window switcher, Calculator, Timer, power menu, wallpaper picker, Playground, theme editor and music player each changed their sampled background from #2e3440 to #ad2259. An invalid clock offset and a missing clock file retained the changed color. Restoring the clock file, changing the font and restoring the theme produced successful reloads and the original background. The window switcher needed a shorter fixture socket path after the first launch exceeded the Unix path limit. No power or wallpaper action was selected.
+
+**Regression and rerun** — Before the fix, replacing the config directory left Calculator watching the old one. Editing the new theme did nothing until an edit in the old directory triggered a read. After the fix, edits to the replacement changed and restored the background, and editing the old directory produced no reload. The editor and music player previously failed silently. Both now reported rejection and recovery. A centered Calculator sample matched for JetBrains Mono and a nonexistent family and changed for DejaVu Serif. Earlier edge samples covered only the background. The isolated player quit over MPRIS. Restarted both resident services and verified one bar on each output and the Rust daemon's notification ownership.
+
+**Outstanding** — Concurrent publication and mixed reads across files remain open. The checks measured window appearance and reload diagnostics. Active playback and unsaved editor changes during reload need separate coverage.
+
 ## Theme draft validation · 26 December 2026
 
 **Build** — Rust 1.90.0 formatting, locked all-target checks, strict Clippy, release build and configuration validation passed. All 200 ordinary tests and four surfaceless GLES tests passed.
@@ -68,7 +214,7 @@
 
 **Build and fixtures** — Locked Rust 1.90.0 release build, formatting, all-target checks, strict Clippy, configuration validation and 188 ordinary tests passed. The cache test exercised positive and missing results, new higher-priority icons, unchanged publication and malformed data recovery.
 
-**Live AMD desktop** — Ten warm starts with parallel discovery and cached icon lookups reached first swap in 48.75 ms median and first presentation in 59.60 ms median, down from 99.52 ms. The cache reduced icon probes to 711 and retained its inode and timestamp on repeat launch. The [comparison](launcher_improvements.md#parallel-startup-and-icon-cache--26-december-2026) records the intermediate build and forced rebuild. During an isolated exclusive SQLite lock, the window appeared in 57.28 ms and the catalog arrived in 669.40 ms. Closing a second blocked launch stopped both SQLite helpers. The bar and notification daemon resumed with one bar per monitor.
+**Live AMD desktop** — Ten warm starts with parallel discovery and cached icon lookups reached first swap in 48.75 ms median and first presentation in 59.60 ms median, down from 99.52 ms. The cache reduced icon probes to 711 and retained its inode and timestamp on repeat launch. The [comparison](docs/LAUNCHER.md#desktop-measurements) records the intermediate build and forced rebuild. During an isolated exclusive SQLite lock, the window appeared in 57.28 ms and the catalog arrived in 669.40 ms. Closing a second blocked launch stopped both SQLite helpers. The bar and notification daemon resumed with one bar per monitor.
 
 The reported delay occurs primarily on the work laptop. First login and post-inactivity measurements there remain open. Full catalog caching and font selection changes are deferred pending those results.
 
@@ -76,7 +222,7 @@ The reported delay occurs primarily on the work laptop. First login and post-ina
 
 **Build** — Rust 1.90.0 formatting, locked all-target checks, strict Clippy, release build, configuration validation and 187 ordinary tests passed. The first timing implementation rejected a compositor timestamp slightly ahead of callback receipt. After correcting the monotonic clock conversion, ten first submissions were discarded. Following subsequent feedback captured the first presented buffer in all final runs.
 
-**Live desktop** — On AMD Hyprland, the installed launcher reached its first swap in 88.12 ms median and first presentation in 99.52 ms median across ten warm starts. Worst presentation was 105.19 ms. Font initialization was the largest measured stage at 38.93 ms. The [baseline](launcher_improvements.md#desktop-baseline--26-december-2026) includes both controls and first samples. First login, extended idle and Intel measurements remain open.
+**Live desktop** — On AMD Hyprland, the installed launcher reached its first swap in 88.12 ms median and first presentation in 99.52 ms median across ten warm starts. Worst presentation was 105.19 ms. Font initialization was the largest measured stage at 38.93 ms. The [baseline](docs/LAUNCHER.md#desktop-measurements) includes both controls and first samples. First login, extended idle and Intel measurements remain open.
 
 **Privacy and opt-in** — A synthetic Firefox database produced a separate bookmark timing and four SQLite invocations. The output omitted the fixture URL and database path. An ordinary launch emitted zero startup lines. The bar and notification daemon restarted successfully and one bar remained on each output.
 
@@ -519,13 +665,13 @@ The `--toggle-bar` command resolves the focused Hyprland output at invocation an
 
 ## Reliability round 3 — helper and worker failures · 18 December 2026
 
-The wallpaper client has a 30-second submission deadline. Closing the picker cancels a running client, reaps it and discards queued requests. Bounded stderr capture preserves failure messages. The awww daemon continues transitions it has already accepted. The image worker now uses a wake socket whose EOF reports worker disconnection, resolves outstanding requests and removes the dead descriptor from the event loop. Renderer initialization of the image worker is fallible; cached textures and inline pixels remain usable and missing images use placeholders until renderer reconstruction. Owned snapshot and intent exchanges clear poison and discard uncertain pending values. The native ABI and lifetime contracts are recorded in ARCHITECTURE.md using the previous Intel audit and the installed home PC headers.
+The wallpaper client has a 30-second submission deadline. Closing the picker cancels a running client, reaps it and discards queued requests. Bounded stderr capture preserves failure messages. The awww daemon continues transitions it has already accepted. The image worker now uses a wake socket whose EOF reports worker disconnection, resolves outstanding requests and removes the dead descriptor from the event loop. Renderer initialization of the image worker is fallible; cached textures and inline pixels remain usable and missing images use placeholders until renderer reconstruction. Owned snapshot and intent exchanges clear poison and discard uncertain pending values. The native ABI and lifetime contracts are recorded in ARCHITECTURE.md at Git revision e4b27a8 using the previous Intel audit and the installed home PC headers.
 
 **Build** — Rust 1.90.0, offline locked Cargo, formatting, all-target check, strict Clippy, release build and configuration validation passed. No dependencies changed.
 
 **Simulated tests** — All 185 executed regression checks passed, comprising 175 ordinary release tests, three Mesa offscreen checks on AMD Radeon RX 9070 XT and seven private D-Bus checks. The stalled helper fixture verifies timeout, cancellation within one second after launch and direct child reaping, with a short injected timeout. Existing wallpaper selection and error reporting also passed. Injected image-worker disconnection clears pending work and the wake descriptor; a process-local file descriptor limit forces a real initialization error while the renderer continues drawing. Deliberate mutex poisoning drops the pending value and accepts a later publication. Private services still pass recovery, stale-action rejection and zero idle property polling. The initial sandboxed run hit Unix socket restrictions in five existing tests; the full suite subsequently passed with access to private sockets enabled, including the final rerun.
 
-**Live desktop** — Real wallpaper application and production shell restart were outside today's tests. Physical GPU resets and long-running hardware validation remain open. The home startup and hotkey tasks are recorded in ROADMAP.md. The approved Rev 0.1 checklist remains the signed-off baseline.
+**Live desktop** — Real wallpaper application and production shell restart were outside today's tests. Physical GPU resets and long-running hardware validation remain open. The home startup and hotkey tasks are recorded in the [shell checklist](shell_refinement_and_hardening.md). The approved Rev 0.1 checklist remains the signed-off baseline.
 
 ## Reliability round 2 — EGL failure handling · 18 December 2026
 
@@ -541,7 +687,7 @@ MPRIS, tray and notification workers now use private session-bus connections wit
 
 ## Reliability audit validation · 18 December 2026
 
-The user requested confirmation of the six candidates from the earlier Grok audit before implementation. Isolated failure probes on the Intel laptop reproduced a swap-error panic, image-worker initialization panic under a real file descriptor limit, conditional poisoned-snapshot panic, and a 2.002-second picker shutdown wait for a two-second fake wallpaper helper. A disconnected image request yielded no result. Interrupting and restoring isolated D-Bus instances left MPRIS disconnected and terminated the tray and notification probe processes with SIGTERM. C and Rust PulseAudio/GDBus layout probes agreed, and the scanned native symbols resolved. No natural EGL failure, ordinary mutex-poison trigger or FFI ABI mismatch was reproduced. See [the roadmap validation results](ROADMAP.md#validation-results--18-december-2026) for the evidence and pending decisions. No production source changes or fixes were made.
+The user requested confirmation of the six candidates from the earlier Grok audit before implementation. Isolated failure probes on the Intel laptop reproduced a swap-error panic, image-worker initialization panic under a real file descriptor limit, conditional poisoned-snapshot panic, and a 2.002-second picker shutdown wait for a two-second fake wallpaper helper. A disconnected image request yielded no result. Interrupting and restoring isolated D-Bus instances left MPRIS disconnected and terminated the tray and notification probe processes with SIGTERM. C and Rust PulseAudio/GDBus layout probes agreed, and the scanned native symbols resolved. No natural EGL failure, ordinary mutex-poison trigger or FFI ABI mismatch was reproduced. The original validation results are in ROADMAP.md at Git revision e4b27a8. No production source changes or fixes were made.
 
 **Baseline verification** — The unchanged production source subsequently passed formatting, locked all-target checks, strict Clippy, release build, configuration validation, 171 ordinary tests, two Intel Mesa offscreen tests and six private service tests. The existing fixtures verified normal player lifecycle, notifications, tray ownership/attachment and zero idle property polling.
 
@@ -731,7 +877,7 @@ The user asked to leave the media label blank when Tauon is closed. Defer to tom
 
 ## End-of-day checkpoint · Rev 0.2-dev16 · 17 December 2026
 
-The user supplied a screenshot of the Python and Rust bars stacked on the AMD desktop and confirmed the bars are now almost exact visual clones. Earlier user tests confirmed MPRIS song-change animation matches the Python bar, external track updates are faster, utility hover spacing looks good and tray color controls are accepted. The user chose to retain Tauon and complete the other desktop services before considering a native music player. The deferred design remains documented separately in ROADMAP.md.
+The user supplied a screenshot of the Python and Rust bars stacked on the AMD desktop and confirmed the bars are now almost exact visual clones. Earlier user tests confirmed MPRIS song-change animation matches the Python bar, external track updates are faster, utility hover spacing looks good and tray color controls are accepted. The user chose to retain Tauon and complete the other desktop services before considering a native music player. The deferred design is in ROADMAP.md at Git revision e4b27a8.
 
 **Final verification** — the corrected `./test.sh --offscreen --mpris` passed on pinned Rust 1.90.0 with project-local caches: formatting, locked all-target check, strict Clippy, locked release build, config validation, 140 ordinary tests, two separate offscreen pixel tests and three separate private MPRIS tests. The ignored control tests require the fixture marker and the test script no longer executes all ignored tests together. The earlier actual Tauon offscreen render is recorded under dev15. No live playback controls were sent by these end-of-day tests. Cargo dependency versions are unchanged.
 
@@ -743,7 +889,7 @@ The user requested the more generous MPRIS character spacing visible in the Pyth
 
 Locked release build, strict Clippy, formatting, configuration validation, 140 ordinary tests and the three private MPRIS regression tests passed. The new scene test verifies the selected media font for sizing, truncation and paint. AMD dual-output live traces and cropped captures show the new monospaced title on both bars. No dependency changes.
 
-The user chose a native Rust music-player backend direction with a simple album-grouped list, cover pane, bottom playback controls and resume state. The architecture and audio quality considerations are recorded in ROADMAP.md; playback backend implementation remains separate from this font fix.
+The user chose a native Rust music-player backend direction with a simple album-grouped list, cover pane, bottom playback controls and resume state. The architecture and audio quality considerations are recorded in ROADMAP.md at Git revision e4b27a8; playback backend implementation remains separate from this font fix.
 
 ## Rev 0.2-dev15 · Live media artwork and position · 17 December 2026
 
@@ -1059,9 +1205,9 @@ The native renderer now supports independent corners on frames and images. Neste
 The locked Rust 1.90.0 release build, formatting, all-target check, strict Clippy, 58 unit tests, all eleven TOML files and one separate offscreen GLES test passed. Mesa llvmpipe rendered the samples. Pixel assertions cover asymmetric corners, gradient framing and intersecting viewports at 1.5×. The original dev4c target fixture remains unchanged. Software rendering does not establish GPU performance. This host denied Unix domain socket creation, so Wayland and Hyprland checks remain open.
 
 
-See REV_0.1_CHECKLIST.md for GUI progress. Real-service checks remain deferred until GUI approval. References to GTK/GDK and old revision numbers describe the Python baseline or superseded planning, not the native Rust implementation. Rev 0.1 GUI checks are in REV_0.1.md.
+See the [RC2 review](RC2_REVIEW.md) and archived checklist for GUI progress. Real-service checks remain deferred until GUI approval. References to GTK/GDK and old revision numbers describe the Python baseline or superseded planning, not the native Rust implementation. Rev 0.1 GUI checks are in REV_0.1.md.
 
-Regression procedures in the project packet (KNOWN_ISSUES_AND_FIXES.md) · [Feature scope](Hyprland-Shell-Plan.md)
+Regression procedures in the project packet (KNOWN_ISSUES_AND_FIXES.md) · Feature scope in Hyprland-Shell-Plan.md at Git revision e4b27a8
 
 Add one row per deployed behavior during the source audit. Record the build, observed result and evidence before marking a pass.
 
@@ -1198,4 +1344,4 @@ Dev9 tests cover zero-duration and elapsed motion, end-of-run idle, 100 burst re
 
 ## Dev9 pre-RC audit - 2026-12-16
 
-All ten mock views accounted for. Existing release tests passed (51 plus one offscreen GLES test). Invalid module rejected and repair accepted at startup. Independent corners, nested clipping, sizing constraints, cross-control focus and matched live checks remain open. See REV_0.1_CHECKLIST.md. Documentation only.
+All ten mock views accounted for. Existing release tests passed (51 plus one offscreen GLES test). Invalid module rejected and repair accepted at startup. Independent corners, nested clipping, sizing constraints, cross-control focus and matched live checks remain open. See the [RC2 review](RC2_REVIEW.md) and archived checklist. Documentation only.

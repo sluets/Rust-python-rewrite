@@ -92,6 +92,7 @@ impl Default for Snapshot {
             workspace: 2,
             playing: true,
             live_media: None,
+            seek_preview: None,
             live_title: Default::default(),
             date: true,
             tray: vec![

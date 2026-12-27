@@ -17,10 +17,18 @@ App names are left-aligned. Adjust `icon_text_padding` above `[style]` for the s
 | Ctrl+H | Hide the selected app, or restore it in the hidden-app list. |
 | Ctrl+Shift+H | Switch between visible and hidden applications. |
 | Ctrl+A | Select all search text. |
+| Ctrl+C | Copy the full nonempty query. |
+| Ctrl+V | Paste plain text at the caret or replace the selected query. |
 | Ctrl+U | Clear search text. |
 | Escape | Close the launcher. |
 
 If Ctrl+Enter or Ctrl+click has no matching window, the launcher stays open and displays a message.
+
+## Clipboard
+
+The installed launcher, simulated launcher and window switcher use the Wayland clipboard. Ctrl+V accepts single-line UTF-8 text and removes trailing line endings. The resulting query must fit within 512 bytes. Empty, oversized, malformed or multiline input leaves the field intact. A new key press, focus change or replacement selection cancels a pending transfer. The launcher stops waiting after two seconds.
+
+Copying an empty field leaves the clipboard alone. The launcher supplies the copied text while it owns the selection. Persistence after closing depends on the desktop clipboard manager. On the home Hyprland session the copied URL was available while the launcher was open. The selection cleared when it exited. [Desktop check](../FEATURES.md#desktop-launcher-clipboard--27-december-2026)
 
 ## Startup and icon cache
 
@@ -38,10 +46,26 @@ The first successful EGL swap submits a buffer. Hyprland may discard it in favor
 
 For a repeatable live run, use `python3 -IB tests/launcher_startup.py applications` from a built checkout. It opens and closes one initial window and ten more fresh processes, then prints medians and worst cases. Use `--warm 0` for a single first launch after login or extended inactivity. Repeat with `launcher` and `windows` for controls. The runner uses repository-local temporary and cache paths. It closes only its own windows and makes no selections.
 
+## Desktop measurements
+
+The 26 December 2026 AMD Hyprland runs used Rust 1.90.0 release builds on a Radeon RX 9070 XT. Each series had an initial launch and ten fresh warm starts in an existing session. Timings exclude the script and build. The sequential baseline preceded the changes in `04bf386`.
+
+| Installed launcher | First swap median / worst (ms) | First presentation median / worst (ms) | Icon probes |
+| --- | ---: | ---: | ---: |
+| Sequential baseline | 88.12 / 92.47 | 99.52 / 105.19 | 12,145 |
+| Parallel font and catalog startup | 47.26 / 50.26 | 59.78 / 59.98 | 12,145 |
+| Parallel startup with lookup cache | 48.75 / 49.94 | 59.60 / 61.62 | 711 |
+
+Parallel startup accounted for most of the presentation gain. The cache reduced warm icon resolution from 13.40 to 1.24 ms. A cache miss presented in 60.85 ms and a forced rebuild in 59.06 ms. With a synthetic SQLite lock the window appeared in 57.28 ms and results arrived in 669.40 ms. The proposed 50 ms presentation target remains open. [Verification details](../FEATURES.md#launcher-startup-improvements--26-december-2026)
+
+## Work laptop follow-up
+
+Deferred until the user returns to the work laptop. Capture a single startup after login and again after the usual period of inactivity using `--warm 0`. Compare with ten warm launches using the same checkout-local cache. For a late catalog, inspect GIO, icons and SQLite. For a late first swap, compare font wait with EGL setup. For a late presentation after an early swap, inspect compositor feedback. The reported multi-second delay remains unexplained.
+
 ## Websites
 
 Type `/` to show the 100 most recently opened websites. Use the arrow keys and Enter, or click an entry, to open it again. Continue typing to filter the list. Enter `/example.org` to open `https://example.org`, or type a full HTTP or HTTPS address. The launcher can also search Firefox bookmarks when configured with the optional `--firefox-bookmarks` argument.
 
-Clipboard copy/paste is still a planned text-entry enhancement.
+Paste a URL with Ctrl+V to show the direct web result. Press Enter or click the result to open it.
 
 See the [README](../README.md#installed-applications) for configuration, preferences, application discovery and Hyprland keybind examples.

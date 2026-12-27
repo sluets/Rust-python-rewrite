@@ -460,6 +460,17 @@ impl ThemeEditor {
             for (i, label) in ROLES.iter().take(9).enumerate() {
                 let x = 452. + (i % 2) as f32 * 206.;
                 let y = 248. + (i / 2) as f32 * 41.;
+                if matches!(i, 5 | 6) && !self.has_gradient() {
+                    if i == 5 {
+                        c.text(
+                            c.rect(x, y, 198., 35.),
+                            "No border gradient",
+                            13.,
+                            t.secondary,
+                        );
+                    }
+                    continue;
+                }
                 let v = self.role(i);
                 let color = self.role_color(i);
                 c.button(c.rect(x, y, 198., 35.), Role(i), "");

@@ -105,6 +105,7 @@ pub struct Snapshot {
     pub workspace: u8,
     pub playing: bool,
     pub live_media: Option<crate::media::Reading>,
+    pub(crate) seek_preview: Option<crate::media::SeekPreview>,
     pub live_title: crate::motion::TextReplacement,
     pub date: bool,
     pub tray: Vec<(&'static str, &'static str)>,
@@ -147,12 +148,18 @@ impl Snapshot {
     pub fn samples(&self) -> String {
         format!("circle={} faded={}", self.round, self.fade)
     }
+    pub fn media_position(&self, now: Instant) -> Option<u64> {
+        self.seek_preview
+            .map(|preview| preview.target)
+            .or_else(|| self.live_media.as_ref()?.position_at(now))
+    }
     pub fn deadline(&self) -> Option<Instant> {
         self.beat
             .into_iter()
             .chain(self.expires)
             .chain(self.timer.tick)
             .chain(self.live_title.deadline())
+            .chain(self.seek_preview.map(|preview| preview.deadline))
             .chain(self.notification_text.deadline())
             .min()
     }

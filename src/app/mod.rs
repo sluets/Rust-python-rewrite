@@ -1,5 +1,6 @@
 //! Shared native application state and surface identities.
 mod actions;
+mod clipboard;
 mod dismiss;
 mod input;
 mod instance;
@@ -202,6 +203,7 @@ struct App {
     focus: Option<Id>,
     keyboard_focus: Option<Id>,
     keyboard: keyboard::Keyboard,
+    clipboard: clipboard::Clipboard,
     editor: Option<editor::ThemeEditor>,
     music_player: Option<crate::music::Player>,
     window_requests: crate::hyprland::windows::WindowRequests,

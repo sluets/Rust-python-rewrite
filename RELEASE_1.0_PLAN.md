@@ -1,6 +1,7 @@
 # Desktop Utilities — Version 1.0 Release Plan
 
-**Status:** Proposed release specification  
+**Status:** Proposed release specification. The [current shell checklist](shell_refinement_and_hardening.md) tracks active work and the [release audit](docs/RELEASE_1.0_AUDIT.md) records the 26 December decisions.
+
 **Date:** December 24, 2026  
 **Source of truth:** https://github.com/sluets/Rust-python-rewrite (until repository separation)
 
@@ -26,7 +27,7 @@ The file manager is a separate product with independent safety requirements and 
 |---|---|---|
 | P0 | Audit current repository and existing design documents | Inventory of modules, processes, dependencies, scripts and configuration ownership |
 | P0 | Separate file manager | Independent repositories, build and release workflows; verified preservation of history and functionality |
-| P0 | Single-process migration | All in-scope utilities run under one persistent process; tested IPC and lifecycle |
+| P0 | Proposed resident shell migration | In-scope shell utilities share a process with tested IPC and lifecycle. Music keeps its separate process. |
 | P0 | Configuration and security hardening | Audit findings resolved or documented; regression tests |
 | P1 | Finish existing launcher and theme editor work | Existing requirements verified; no unrelated scope expansion |
 | P1 | Stress tests and performance baselines | Reproducible tests and recorded results |
@@ -38,7 +39,7 @@ Repository separation before migration is the proposed default. Inspect the actu
 
 ## 3. Single-process architecture
 
-One persistent Rust process owns the application lifecycle, event dispatch, configuration, theme state, shared renderer, GPU resources and glyph caches. The bar (including per-monitor instances), launcher, notifications, wallpaper picker, power menu, calculator, timer/stopwatch/alarm, theme editor and existing auxiliary menus should operate as modules or surfaces within that process. Confirm the final module inventory against Git.
+The proposed resident shell would own the application lifecycle, event dispatch, configuration, theme state, shared renderer, GPU resources and glyph caches. The bar (including per-monitor instances), launcher, notifications, wallpaper picker, power menu, calculator, timer/stopwatch/alarm, theme editor and existing auxiliary menus should operate as modules or surfaces within that process. The music player stays independent. Confirm the final module inventory against Git.
 
 Hyprland keybinds may invoke a small command client using local IPC; short-lived clients and explicitly launched external applications are not violations of the single persistent process requirement. The file manager remains independent.
 
@@ -76,7 +77,8 @@ All items begin unchecked. Implementation is not verification. Record the commit
 
 ### Configuration and theming
 
-- [ ] Complete the configuration audit and document defaults and supported options.
+- [x] Inventory configuration files, defaults and consumers in the [configuration audit](docs/CONFIGURATION_AUDIT.md).
+- [ ] Resolve or document unsupported and ignored settings before publishing the supported options.
 - [ ] Verify all in-scope utilities use the shared theme system.
 - [ ] Verify live reload and validation before applying changes.
 - [ ] Preserve the last working configuration on invalid edits; make configuration writes safe.

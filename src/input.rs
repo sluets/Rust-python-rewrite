@@ -22,6 +22,8 @@ pub enum Key {
     End,
     Clear,
     SelectAll,
+    Copy,
+    Paste,
     Up,
     Down,
     PageUp,
@@ -55,6 +57,24 @@ pub struct Editor {
     pub all: bool,
 }
 impl Editor {
+    pub const MAX_BYTES: usize = 512;
+
+    fn insert(&mut self, text: &str) -> bool {
+        let retained = if self.all { 0 } else { self.text.len() };
+        if text.is_empty()
+            || text.len() > Self::MAX_BYTES.saturating_sub(retained)
+            || text.chars().any(char::is_control)
+        {
+            return false;
+        }
+        if self.all {
+            *self = Self::default();
+        }
+        self.text.insert_str(self.caret, text);
+        self.caret += text.len();
+        true
+    }
+
     pub fn edit(&mut self, key: Key) -> bool {
         use Key::*;
         let previous = || {
@@ -96,16 +116,7 @@ impl Editor {
             Delete if self.caret < self.text.len() => {
                 self.text.remove(self.caret);
             }
-            Text(ch) if !ch.is_control() => {
-                if self.all {
-                    *self = Self::default()
-                }
-                if self.text.len() + ch.len_utf8() > 512 {
-                    return false;
-                }
-                self.text.insert(self.caret, ch);
-                self.caret += ch.len_utf8();
-            }
+            Text(ch) => return self.insert(ch.encode_utf8(&mut [0; 4])),
             _ => return false,
         }
         true
@@ -220,6 +231,13 @@ impl Search {
             self.cursor.index = row;
         }
         self.cursor.reveal(count, rows);
+    }
+
+    pub fn paste(&mut self, text: &str, apps: &[(String, String)], mode: SearchMode) {
+        if self.editor.insert(text.trim_end_matches(['\r', '\n'])) {
+            self.update_matches(apps, mode);
+            self.cursor = ListCursor::default();
+        }
     }
 
     pub fn key(&mut self, key: Key, apps: &[(String, String)], rows: usize, mode: SearchMode) {

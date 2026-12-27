@@ -45,6 +45,10 @@ handler!(wl_registry, WlRegistry, (), |a, r, e, _id, q| {
                 g.compositor = Some(r.bind(name, version.min(6), q, ()))
             }
             "wl_shm" => g.shm = Some(r.bind(name, 1, q, ())),
+            "wl_data_device_manager" if version >= 2 && (a.bars || a.standalone == Some(0)) => {
+                a.clipboard.bind(name, r, q);
+                a.clipboard.attach(g.seat.as_ref(), q);
+            }
             "wl_output" => {
                 g.outputs
                     .insert(name, r.bind(name, version.min(4), q, name));
@@ -54,6 +58,7 @@ handler!(wl_registry, WlRegistry, (), |a, r, e, _id, q| {
             "zwlr_layer_shell_v1" => g.shell = Some(r.bind(name, version.min(4), q, ())),
             "wl_seat" if version >= 5 && g.seat.is_none() => {
                 g.seat = Some((name, r.bind::<wl_seat::WlSeat, _, _>(name, 5, q, ())));
+                a.clipboard.attach(g.seat.as_ref(), q);
             }
             "wp_viewporter" => g.viewporter = Some(r.bind(name, 1, q, ())),
             "wp_presentation" if a.profile_startup => {
@@ -64,7 +69,9 @@ handler!(wl_registry, WlRegistry, (), |a, r, e, _id, q| {
             _ => (),
         },
         wl_registry::Event::GlobalRemove { name } => {
+            a.clipboard.remove_manager(name);
             if g.seat.as_ref().is_some_and(|(n, _)| *n == name) {
+                a.clipboard.detach();
                 if let Some(k) = g.keyboard.take() {
                     k.release()
                 }
@@ -370,7 +377,7 @@ handler!(wl_seat, WlSeat, (), |a, seat, e, _id, q| {
         }
     }
 });
-handler!(wl_keyboard, WlKeyboard, (), |a, k, e, _id, _q| {
+handler!(wl_keyboard, WlKeyboard, (), |a, k, e, _id, q| {
     if a.globals.keyboard.as_ref() != Some(k) {
         return;
     }
@@ -414,6 +421,7 @@ handler!(wl_keyboard, WlKeyboard, (), |a, k, e, _id, _q| {
         } => a.keyboard.release(key),
         Event::Key {
             key,
+            serial,
             state: WEnum::Value(wl_keyboard::KeyState::Pressed),
             ..
         } if a.keyboard_focus.is_some_and(|id| id == 0 || id >= PREVIEW) => {
@@ -421,7 +429,11 @@ handler!(wl_keyboard, WlKeyboard, (), |a, k, e, _id, _q| {
                 if !matches!(a.keyboard_focus, Some(PREVIEW | WALL)) {
                     a.keyboard.cancel();
                 }
-                a.on_key(event);
+                if matches!(event, Key::Copy | Key::Paste) {
+                    a.clipboard_key(event, serial, q);
+                } else {
+                    a.on_key(event);
+                }
             }
         }
         _ => (),

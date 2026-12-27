@@ -212,6 +212,21 @@ impl MockProvider {
             .refresh_rows(&next, previous_indices, rows, SearchMode::NameAndDetail);
         state.apps = next;
     }
+    pub fn preview_seek(&mut self, value: u8) {
+        self.0.seek_preview = self
+            .0
+            .live_media
+            .as_ref()
+            .filter(|reading| reading.seekable())
+            .and_then(|reading| reading.seek_position(value))
+            .map(crate::media::SeekPreview::new);
+    }
+    pub fn expire_seek(&mut self, now: Instant) -> bool {
+        self.0
+            .seek_preview
+            .take_if(|preview| now >= preview.deadline)
+            .is_some()
+    }
     pub fn update_media(
         &mut self,
         reading: crate::media::Reading,
@@ -221,6 +236,19 @@ impl MockProvider {
         self.0.beat = None;
         if self.0.live_media.as_ref() == Some(&reading) {
             return false;
+        }
+        if let Some(preview) = self.0.seek_preview
+            && (!reading.seekable()
+                || self.0.live_media.as_ref().is_none_or(|old| {
+                    old.connection_generation != reading.connection_generation
+                        || !old.same_track(&reading)
+                        || old.length_us != reading.length_us
+                })
+                || reading
+                    .position
+                    .is_some_and(|sample| preview.confirmed(sample.micros)))
+        {
+            self.0.seek_preview = None;
         }
         // Animate only a visible track-to-track change. Startup, no-player,
         // paused and resume states retain the existing immediate behavior.
@@ -388,6 +416,25 @@ impl MockProvider {
             s.cursor.index = row;
         }
     }
+    fn search_mode(state: &Snapshot) -> SearchMode {
+        match state.launcher_source {
+            LauncherSource::Demo => SearchMode::Name,
+            LauncherSource::Windows => SearchMode::NameAndDetail,
+            LauncherSource::Installed => SearchMode::Applications {
+                web_start: state.website_row,
+            },
+        }
+    }
+    pub fn paste_search(&mut self, text: &str) {
+        let state = &mut self.0;
+        if state.open[0] && state.search.focused {
+            let mode = Self::search_mode(state);
+            if state.launcher_source == LauncherSource::Installed {
+                state.status.clear();
+            }
+            state.search.paste(text, &state.apps, mode);
+        }
+    }
     pub fn search_key(&mut self, key: Key, rows: usize) -> Option<Action> {
         let state = &mut self.0;
         if !state.open[0] || !state.search.focused {
@@ -437,13 +484,7 @@ impl MockProvider {
                 if state.launcher_source == LauncherSource::Installed {
                     state.status.clear();
                 }
-                let mode = match state.launcher_source {
-                    LauncherSource::Demo => SearchMode::Name,
-                    LauncherSource::Windows => SearchMode::NameAndDetail,
-                    LauncherSource::Installed => SearchMode::Applications {
-                        web_start: state.website_row,
-                    },
-                };
+                let mode = Self::search_mode(state);
                 state.search.key(key, &state.apps, rows, mode);
                 None
             }
@@ -639,6 +680,9 @@ impl MockProvider {
             state.expires = None;
         } else if matches!(a, Replay | Toggle(7)) {
             state.expires = Some(Instant::now() + std::time::Duration::from_secs(6));
+        }
+        if !state.open[5] {
+            state.seek_preview = None;
         }
         if state.live_media.is_some() || !state.open[5] || !state.playing {
             state.beat = None;

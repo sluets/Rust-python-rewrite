@@ -1,5 +1,73 @@
 # Changelog
 
+## Home desktop controls and Spotify timing · 27 December 2026
+
+Checked the installed tray menus on both displays, the physical USB output, a one-shot alarm and live Spotify playback. Recorded a transient gap of up to 1.924 seconds between reported position and the displayed label. [Results](FEATURES.md#home-desktop-controls-and-spotify-timing--27-december-2026)
+
+## Tray menu faults and owner replacement · 27 December 2026
+
+Verified menu timeout fallback, malformed reply handling and removal of an open popup on owner loss. A replacement tray item registered once and received the next click. [Results](FEATURES.md#tray-menu-faults-and-owner-replacement--27-december-2026)
+
+## MPRIS burst and delayed player · 27 December 2026
+
+Added a private player test for 6,000 signals and a delayed position request. Verified two-output rendering during the delay, timeout recovery and idle property counts. [Results](FEATURES.md#mpris-burst-and-delayed-player--27-december-2026)
+
+## Private PipeWire restart · 27 December 2026
+
+Added an isolated audio recovery fixture with two virtual sinks. Verified loss and rediscovery on both AMD displays and tested volume and mute controls after restart in a separate build. [Results](FEATURES.md#private-pipewire-restart--27-december-2026)
+
+## Desktop launcher clipboard · 27 December 2026
+
+Verified Ctrl+C and Ctrl+V with targeted shortcuts on the secondary monitor. The test URL was available while the launcher was open and disappeared after exit. [Desktop results](FEATURES.md#desktop-launcher-clipboard--27-december-2026)
+
+## Isolated shell process recovery · 27 December 2026
+
+Added repeatable Hyprland tests for restarting a private bar after two forced exits and a private notification daemon after a forced exit with an active card. Verified both displays, duplicate launch handling, D-Bus ownership and layer cleanup. [Results](FEATURES.md#isolated-shell-process-recovery--27-december-2026)
+
+## Seek slider after release · 27 December 2026
+
+Fixed the brief jump back to the old position in the media dropdown and native music player. The slider and elapsed time hold the requested position while awaiting confirmation, with a 750 ms timeout. [Frame trace and regression checks](FEATURES.md#seek-slider-after-release--27-december-2026)
+
+## Private notification stress · 27 December 2026
+
+Added a repeatable private stress mode and isolated the live notification fixture from the resident instance. Verified 29,241 requests and 17,091 close signals in a five-minute AMD run, plus private bus recovery. [Results](FEATURES.md#notification-stress-and-service-recovery--27-december-2026)
+
+## Dual-output tray, audio and alarm · 27 December 2026
+
+Verified the synthetic tray menu on both AMD outputs, virtual sink controls and a one-shot alarm with Timer closed. Recorded a resident resource snapshot and the private audio fixture's default-output handling. [Test results](FEATURES.md#dual-output-tray-audio-and-alarm--27-december-2026)
+
+## Media controls and notification fallback · 26 December 2026
+
+Verified seek release, elapsed time and recovery after player loss in an isolated media panel. Checked live audio discovery. Recorded the user's decision to allow Dunst activation during a Rust daemon outage. [Test details](FEATURES.md#media-seeking-and-player-recovery--26-december-2026)
+
+## Home startup verification · 26 December 2026
+
+Verified repeat startup, loaded bindings, Rust service ownership, tray registration and top reservations on both home outputs. Recorded the remaining Dunst activation risk and clipboard checks. [Desktop observations](FEATURES.md#home-startup-and-service-ownership--26-december-2026)
+
+## Launcher clipboard · 26 December 2026
+
+Added Ctrl+C to copy the query and Ctrl+V to paste plain text in the installed launcher, simulated launcher and window switcher. Wayland transfers run through the event loop. Pasting a URL updates results and waits for an explicit launch action. [Verification](FEATURES.md#launcher-clipboard--26-december-2026)
+
+## Draft and playback reload checks · 26 December 2026
+
+Verified unsaved theme edits, conflict handling and playback continuity across valid and rejected configuration changes. The isolated editor retained its draft and the player kept its track and decoder. [Test details](FEATURES.md#draft-and-playback-continuity-during-reload--26-december-2026)
+
+## Gradient editing and layout review · 26 December 2026
+
+The theme editor now displays, restores and saves endpoints in either supported gradient table. With no shared gradient it shows No border gradient and removes the endpoint controls. Documented layout settings that have no effect in specific views. [Verification](FEATURES.md#gradient-editing-and-layout-review--26-december-2026).
+
+## Concurrent configuration edits · 26 December 2026
+
+The loader checks its inputs again before accepting a candidate. The editor coordinates saves with a directory lock and verifies the displaced file after an atomic exchange. A late conflict restores the outside edit when possible and reports the recovery path if another writer intervenes. New presets retain exclusive creation. [Verification and limits](FEATURES.md#concurrent-configuration-edits--26-december-2026).
+
+## Standalone configuration reload · 26 December 2026
+
+The shell now follows a replacement config directory and drops obsolete watches. The editor and music player report reload errors and recovery in the terminal. Verified nine standalone windows on AMD Hyprland, including Calculator recovery after a directory swap. See the [verification ledger](FEATURES.md#standalone-configuration-reload-and-directory-replacement--26-december-2026).
+
+## Shell documentation review · 26 December 2026
+
+Reconciled the [hardening checklist](shell_refinement_and_hardening.md) with the day's changes. Moved the AMD timing comparison and laptop follow-up into the [launcher guide](docs/LAUNCHER.md). Updated the release planning references and recorded the Git location of the approved RC2 checklist. Documentation only.
+
 ## Theme draft validation · 26 December 2026
 
 The preview uses the same bar validation as Apply. A size that exceeds the available bar height now shows the required height and retains the last valid preview.
@@ -14,7 +82,7 @@ Documented configuration ownership, defaults, override precedence, editor public
 
 ## Compact tray hover sizing · 26 December 2026
 
-Live tray items now use the utility hover size and bracket reservation setting. With reservation disabled, the hovered icon expands and shifts its neighbors to make room. The user approved this behavior and the roadmap now marks it complete.
+Live tray items now use the utility hover size and bracket reservation setting. With reservation disabled, the hovered icon expands and shifts its neighbors to make room. The user approved this behavior and the shell checklist records the result.
 
 ## Live tray hover effects · 26 December 2026
 
@@ -38,15 +106,15 @@ The editor now shows workspace and utility samples in normal, hovered, selected 
 
 ## Session handoff · 26 December 2026
 
-Recorded the [next theme preview work and laptop timing follow-up](ROADMAP.md#next-shell-session--26-december-2026). Updated the original release audit with the decision to keep music independent and defer file-manager work. Documentation only.
+Recorded the theme preview work and [laptop timing follow-up](docs/LAUNCHER.md#work-laptop-follow-up). Updated the original release audit with the decision to keep music independent and defer file-manager work. Documentation only.
 
 ## Launcher startup improvements · 26 December 2026
 
-Overlapped font and catalog discovery with graphics setup. Added a versioned icon lookup cache with automatic directory validation, manual rebuild and private atomic publication. The launcher can display its search field while the catalog loads. Verified a 59.60 ms median warm presentation on AMD and a responsive first frame during a locked SQLite read. See [desktop results and laptop follow-up](launcher_improvements.md#parallel-startup-and-icon-cache--26-december-2026).
+Overlapped font and catalog discovery with graphics setup. Added a versioned icon lookup cache with automatic directory validation, manual rebuild and private atomic publication. The launcher can display its search field while the catalog loads. Verified a 59.60 ms median warm presentation on AMD and a responsive first frame during a locked SQLite read. See [desktop results and laptop follow-up](docs/LAUNCHER.md#desktop-measurements).
 
 ## Launcher startup profiling · 26 December 2026
 
-Added `--profile-startup` to the installed launcher, simulated launcher and window switcher. Records setup, catalog, probe counts, SQLite, graphics, font, glyph and first-swap costs. Optional Wayland feedback identifies the first presented frame even when the first submission is discarded. Added a repeatable live runner and [desktop measurements](launcher_improvements.md#desktop-baseline--26-december-2026). All 187 ordinary tests passed.
+Added `--profile-startup` to the installed launcher, simulated launcher and window switcher. Records setup, catalog, probe counts, SQLite, graphics, font, glyph and first-swap costs. Optional Wayland feedback identifies the first presented frame even when the first submission is discarded. Added a repeatable live runner and [desktop measurements](docs/LAUNCHER.md#desktop-measurements). All 187 ordinary tests passed.
 
 ## Single-instance shell utilities · 26 December 2026
 
@@ -916,4 +984,4 @@ Three playground tabs, shared transitions, animated burst cards, keyboard tray n
 
 ## Dev9 pre-RC audit - 2026-12-16
 
-All ten mock views accounted for. Existing release tests passed (51 plus one offscreen GLES test). Invalid module rejected and repair accepted at startup. Independent corners, nested clipping, sizing constraints, cross-control focus and matched live checks remain open. See REV_0.1_CHECKLIST.md. Documentation only.
+All ten mock views accounted for. Existing release tests passed (51 plus one offscreen GLES test). Invalid module rejected and repair accepted at startup. Independent corners, nested clipping, sizing constraints, cross-control focus and matched live checks remain open. See the [RC2 review](RC2_REVIEW.md) and archived checklist. Documentation only.

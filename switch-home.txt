@@ -1,4 +1,8 @@
-CURRENT HANDOFF · 18 December 2026 (Intel laptop)
+CURRENT HANDOFF · 26 December 2026 (home PC)
+
+The home startup module already calls start-rust-shell.sh and starts nm-applet and blueman-applet. The running bar and daemon retained their PIDs through two repeat starts. The user accepts Dunst activation while the Rust daemon is down and plans to remove it later. See shell_refinement_and_hardening.md for current work and FEATURES.md for the home observations. Laptop timing is deferred until the user returns.
+
+HISTORICAL HANDOFF · 18 December 2026 (Intel laptop)
 
 Laptop cutover complete: ~/.config/hypr/hyprland.lua now loads user-owned conf/ modules based on the installed Hyprland 0.57.2 default. All old 51 shortcuts preserved, plus Super+Tab for windows and Super+Escape for power-menu. The active HDMI monitor stayed at 1080p/120 Hz with the internal display disabled. The Rust bar and notification daemon own their respective D-Bus service names and the startup helper does not duplicate them. Hypridle remains active with ten-minute DPMS blanking and no Quickshell hooks. The original config and validated replacement are in the ignored .local-archive/hypr-cutover-2026-12-18-* directory. The laptop config is local; adapt the home repository path and monitor rules when working on the home PC. The repository now provides start-rust-shell.sh and restart.sh. Add hl.exec_cmd(os.getenv("HOME") .. "/Rust-python-rewrite/start-rust-shell.sh") to the home startup event. Physically test HDMI disconnect/reconnect and next-login startup later.
 
@@ -42,4 +46,4 @@ Rev 0.2-dev14 · [tray] icon_color original/monochrome/accent added to bar.toml.
 
 Rev 0.2-dev15 · Live media art, elapsed/duration and seek are implemented. Tauon exposes local JPEG art, Position, length, track ID and CanSeek. Local monotonic position, Seeked notifications and event-triggered Position samples, no polling. 139 ordinary tests, three private MPRIS tests, two existing offscreen pixel regressions and actual Tauon read-only panel capture passed. Next verify interactive seek in Tauon. User is exploring MPD or a native Rust player and playlist index; options recorded as proposed work.
 
-Rev 0.2-dev16 · Live media font override Noto Sans Mono 18 matches the resolved Python media font and character spacing. 140 ordinary tests and private MPRIS regressions passed; AMD visual capture shows mono titles on both outputs. User chose native Rust music player with library/playlist queue, resume and simple album-grouped UI; architecture direction in ROADMAP.md.
+Rev 0.2-dev16 · Live media font override Noto Sans Mono 18 matches the resolved Python media font and character spacing. 140 ordinary tests and private MPRIS regressions passed; AMD visual capture shows mono titles on both outputs. User chose native Rust music player with library/playlist queue, resume and simple album-grouped UI; architecture direction in ROADMAP.md at Git revision e4b27a8.

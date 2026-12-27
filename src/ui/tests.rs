@@ -1448,6 +1448,40 @@ fn real_media_panel_draws_cover_duration_position_and_seek_capability() {
             .count(),
         2
     );
+    // The first position read after release can still report the old time.
+    model.preview_seek(153);
+    reading.position.as_mut().unwrap().sampled_at = std::time::Instant::now();
+    model.update_media(reading.clone(), 0, false);
+    let released = draw(&model, None);
+    assert!(
+        released
+            .paint
+            .iter()
+            .any(|p| matches!(p, Paint::Label(_, label, ..) if label == "1:48"))
+    );
+    assert_eq!(
+        model
+            .snapshot()
+            .live_media
+            .as_ref()
+            .unwrap()
+            .position
+            .unwrap()
+            .micros,
+        90_000_000
+    );
+    reading.position.as_mut().unwrap().micros = 108_000_000;
+    model.update_media(reading.clone(), 0, false);
+    assert!(model.snapshot().seek_preview.is_none());
+    model.preview_seek(20);
+    let deadline = model.snapshot().seek_preview.unwrap().deadline;
+    assert_eq!(model.snapshot().deadline(), Some(deadline));
+    assert!(model.expire_seek(deadline));
+    assert_eq!(model.snapshot().media_position(deadline), Some(108_000_000));
+    model.preview_seek(20);
+    reading.connection_generation += 1;
+    model.update_media(reading.clone(), 0, false);
+    assert!(model.snapshot().seek_preview.is_none());
     reading.can_seek = false;
     model.update_media(reading.clone(), 0, false);
     assert!(draw(&model, None).sliders.is_empty());

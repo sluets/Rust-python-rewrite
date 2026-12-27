@@ -80,6 +80,8 @@ impl State {
             if active(c"Control") {
                 return match sym {
                     65 | 97 => Some((SelectAll, false)),
+                    67 | 99 => Some((Copy, false)),
+                    86 | 118 => Some((Paste, false)),
                     85 | 117 => Some((Clear, false)),
                     68 | 100 => Some((FavoriteApp, false)),
                     72 | 104 if active(c"Shift") => Some((ToggleHiddenApps, false)),
@@ -225,6 +227,9 @@ mod tests {
         assert!(k.deadline().is_none());
         k.modifiers(4, 0, 0, 0);
         assert_eq!(k.press(30), Some(Key::SelectAll));
+        assert_eq!(k.press(46), Some(Key::Copy));
+        assert_eq!(k.press(47), Some(Key::Paste));
+        assert!(k.deadline().is_none());
         k.modifiers(0, 0, 0, 0);
         assert_eq!(k.press(28), Some(Key::Enter));
         assert!(k.deadline().is_none());

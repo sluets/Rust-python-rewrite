@@ -3,8 +3,8 @@ pub(crate) mod gio;
 mod position;
 mod spotify;
 mod title;
-pub(crate) use position::artwork_path;
 pub use position::{Position, format_time};
+pub(crate) use position::{SeekPreview, artwork_path};
 use std::{
     io::{Read, Write},
     os::{fd::AsRawFd, unix::net::UnixStream},
@@ -202,7 +202,7 @@ impl Feed {
         crate::events::lock_exchange(&self.latest).take()
     }
 
-    pub fn request(&self, reading: &Reading, action: crate::state::Action) {
+    pub fn request(&self, reading: &Reading, action: crate::state::Action) -> bool {
         let queued = if let crate::state::Action::MediaVolume(percent) = action {
             *crate::events::lock_exchange(&self.volume) = Some((reading.clone(), percent));
             true
@@ -214,6 +214,7 @@ impl Feed {
         if queued && let Some(context) = &self.context {
             context.wake();
         }
+        queued
     }
     pub fn refresh_position(&self) {
         if self.requests.try_send(Request::RefreshPosition).is_ok()
