@@ -6,7 +6,9 @@
 
 ### Home single-process handoff
 
-The home PC is running `--app live-shell` as PID 224469. The bar, notifications and seven desktop utilities share a Wayland event loop and renderer. Music remains independent. The working tree is based on `1004353` and includes uncommitted changes and two new files, `src/app/host.rs` and `tests/host_fixture.py`. Preserve them when resuming. The paired service build is saved at `target/pre-host-shell-lab`. The earlier binary from before the playback and tray fixes is `target/pre-resident-rebuild-shell-lab`.
+The home PC switched to `--app live-shell` as PID 224469. The bar, notifications and seven desktop utilities share a Wayland event loop and renderer. Music remains independent. Commit `e2affa0` includes the combined host and its test fixture. The paired service build is saved at `target/pre-host-shell-lab`. The earlier binary from before the playback and tray fixes is `target/pre-resident-rebuild-shell-lab`.
+
+The file manager has its own local repository at `~/Rust-file-manager/`. The [home handoff](switch-home.txt) records the verified Git split and remaining checks.
 
 - [x] Rebuild the two services, verify ownership, then build and exercise the combined host privately and switch the home desktop to it. [Results](FEATURES.md#home-resident-shell--27-december-2026)
 - [x] Read back the user's home window rules and check Hyprland configuration errors. [Window rules](README.md#hyprland-window-rules)
@@ -55,7 +57,7 @@ For a fresh build use `./restart.sh --stop`, the locked offline build with repos
 
 The existing shell is functionally sufficient. The bar is reported to run well on both the laptop and desktop. Freeze major feature expansion; prioritize visual consistency, customization, responsiveness, reliability and data integrity. The original goal is a cohesive desktop whose shell applications, including the file manager, can be styled from one theme editor.
 
-Use this checklist for current shell work, the [changelog](CHANGELOG.md) for changes and the [verification ledger](FEATURES.md) for results. The [release plan](RELEASE_1.0_PLAN.md) describes proposed work. File-manager development remains deferred. The home desktop now uses the combined shell. Audit the current Git revision before implementing changes.
+Use this checklist for current shell work, the [changelog](CHANGELOG.md) for changes and the [verification ledger](FEATURES.md) for results. The [release plan](RELEASE_1.0_PLAN.md) describes proposed work. The file-manager project moved to `~/Rust-file-manager/`. Its development remains deferred. The home desktop now uses the combined shell. Audit the current Git revision before implementing changes.
 
 ## 1. Non-negotiable Hyprland ownership boundary
 
@@ -136,9 +138,9 @@ Audit MPRIS against previously discussed Waybar failure modes, particularly even
 
 Test normal traffic, bursts, sustained floods, malformed or missing fields, oversized images, disappearing senders, replacement IDs, close/expiry races and simultaneous theme/monitor changes. Bound queue sizes and image allocations; define overload behavior. Ensure notification traffic cannot starve rendering or grow memory indefinitely. Verify expiry, dismissal and recovery after bursts. Use synthetic D-Bus traffic for repeatable tests.
 
-### File manager and launcher dependencies
+### Launcher dependencies
 
-Keep the file manager's [operation logging proposal](file-manager/FILE_OPERATION_AUDIT_LOGGING.md) and [validation requirements](file-manager/MASTER-VALIDATION.md) separate from shell work. Follow the [launcher guide](docs/LAUNCHER.md) for startup testing.
+Follow the [launcher guide](docs/LAUNCHER.md) for startup testing.
 
 ### Tray audio follow-up (optional)
 

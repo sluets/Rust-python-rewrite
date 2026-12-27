@@ -2,6 +2,3 @@
 *.log
 *.rgba
 /.local-archive/
-/file-manager/.upstream/
-/file-manager/backend/target/
-/file-manager/__pycache__/

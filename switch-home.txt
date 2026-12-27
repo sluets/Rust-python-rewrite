@@ -1,4 +1,37 @@
-CURRENT HANDOFF · 26 December 2026 (home PC)
+CURRENT HANDOFF · 27 December 2026 (home PC)
+
+The local Git split is complete. Both projects use main. Read the AGENTS.md
+in the checkout you intend to work on.
+
+Shell · ~/Rust-python-rewrite/
+
+- The combined host is in e2affa0, the source checkpoint for the split.
+  The shell history retains the original file-manager commits. The cleanup
+  removes the moved subtree and its ignore rules from the current checkout.
+- The next shell work is interactive focus verification and endurance
+  testing of the combined host. Follow shell_refinement_and_hardening.md.
+  New features are on hold.
+
+File manager · ~/Rust-file-manager/
+
+- The public file-manager repository is at f44a3ba. HISTORY.md lists the
+  27 imported revisions. The public history uses a GitHub noreply address
+  and placeholders for local device details. The original evidence is
+  in the ignored local archive.
+- The original validation evidence and builds remain under target/. The
+  pinned rsync runtime is in file-manager/.upstream/ and the 18 research
+  checkouts are in file-manager/upstream-defects/raw/. Git ignores all
+  three locations. The shared Cargo cache remains in the shell checkout.
+- Before testing, review the old path in file-manager/HOME-TEST-RUNBOOK.md
+  and provision the local Cargo inputs under the PC rules. Follow the
+  project's validation ledger and release gates. The split involved no
+  builds, backend tests or desktop checks.
+
+The file manager is published at https://github.com/sluets/file-manager.
+The shell history was prepared for publication with private paths and disk
+identifiers removed. Check Git status before resuming.
+
+HISTORICAL HANDOFF · 26 December 2026 (home PC)
 
 The home startup module already calls start-rust-shell.sh and starts nm-applet and blueman-applet. The running bar and daemon retained their PIDs through two repeat starts. The user accepts Dunst activation while the Rust daemon is down and plans to remove it later. See shell_refinement_and_hardening.md for current work and FEATURES.md for the home observations. Laptop timing is deferred until the user returns.
 

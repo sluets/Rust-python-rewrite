@@ -11,7 +11,7 @@ The project is a collection of native Rust desktop utilities primarily for Hyprl
 
 This is not a distribution, desktop environment, Hyprland configuration manager, general widget framework or attempt at feature parity with existing alternatives. Public availability does not create an obligation to implement feature requests. Development remains directed by the author's needs, with stability, efficiency and visual consistency taking precedence over feature count.
 
-The file manager is a separate product with independent safety requirements and release criteria. Existing file-operation audit and trash-handling plans remain applicable to that project.
+The file manager now lives in `~/Rust-file-manager/` on the home PC. The local history split is complete at file-manager commit `f44a3ba`. Standalone build and validation checks remain open. The file manager is a separate product with independent safety requirements and release criteria. Existing file-operation audit and trash-handling plans remain applicable to that project.
 
 ### Non-negotiable boundaries
 
