@@ -424,9 +424,12 @@ handler!(wl_keyboard, WlKeyboard, (), |a, k, e, _id, q| {
             serial,
             state: WEnum::Value(wl_keyboard::KeyState::Pressed),
             ..
-        } if a.keyboard_focus.is_some_and(|id| id == 0 || id >= PREVIEW) => {
+        } if a
+            .keyboard_focus
+            .is_some_and(|id| id == 0 || id == WINDOWS || id >= PREVIEW) =>
+        {
             if let Some(event) = a.keyboard.press(key) {
-                if !matches!(a.keyboard_focus, Some(PREVIEW | WALL)) {
+                if !matches!(a.keyboard_focus, Some(PREVIEW | WALL | WINDOWS)) {
                     a.keyboard.cancel();
                 }
                 if matches!(event, Key::Copy | Key::Paste) {
@@ -610,7 +613,8 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
                 if state == wl_pointer::ButtonState::Pressed {
                     s.nav = None;
                     s.hover = s.scene.hit(a.pointer_xy.0, a.pointer_xy.1);
-                    if s.hover.is_none()
+                    if a.focus == Some(0)
+                        && s.hover.is_none()
                         && let Some(e) = a.editor.as_mut()
                         && e.typing()
                     {
@@ -621,7 +625,13 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
                     {
                         a.suppress_hover[(id - PREVIEW) as usize] = false;
                     }
-                    a.model.point_at(s.hover);
+                    if a.focus == Some(WINDOWS)
+                        && let Some(model) = &mut a.window_model
+                    {
+                        model.point_at(s.hover);
+                    } else {
+                        a.model.point_at(s.hover);
+                    }
                     s.pressed = s.hover;
                     if let Some(
                         action @ (Action::MediaVolume(_)
@@ -637,7 +647,19 @@ handler!(wl_pointer, WlPointer, (), |a, pointer, e, _id, _q| {
                     )
                     && Some(action) == s.scene.hit(a.pointer_xy.0, a.pointer_xy.1)
                 {
-                    if matches!(s.role, Role::Bar(_)) {
+                    if a.focus == Some(WINDOWS) {
+                        let (control, shift) = a.keyboard.window_click_modifiers();
+                        let can_move = a
+                            .window_model
+                            .as_ref()
+                            .is_some_and(|m| m.snapshot().window_move_destination.is_some());
+                        let action = if a.keyboard_focus == Some(WINDOWS) && can_move {
+                            crate::input::window_row_click(action, control, shift)
+                        } else {
+                            action
+                        };
+                        a.dispatch_window(action);
+                    } else if matches!(s.role, Role::Bar(_)) {
                         a.bar_click(action, false)
                     } else {
                         let action =

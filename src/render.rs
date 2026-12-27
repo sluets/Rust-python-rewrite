@@ -417,28 +417,33 @@ impl Renderer {
         }
         changed
     }
+    fn trim_textures(&mut self, limit: usize) {
+        // Only called from draw, with the renderer's context current.
+        while self.textures.len() > limit {
+            let oldest = self
+                .textures
+                .iter()
+                .min_by_key(|(_, (_, age))| *age)
+                .unwrap()
+                .0
+                .clone();
+            if let Some((Some(texture), _)) = self.textures.remove(&oldest) {
+                unsafe { self.gl.delete_texture(texture.handle) };
+            }
+        }
+    }
     fn upload(&mut self) {
         // SAFETY: draw has made this renderer's context current. The previous
         // frame is flushed. Each upload owns a tightly packed RGBA8 buffer.
         unsafe {
-            for (path, pixels) in self.ready.drain(..) {
+            let mut ready = std::mem::take(&mut self.ready);
+            for (path, pixels) in ready.drain(..) {
                 if path.starts_with("notification:")
                     && self.notification_key.as_ref() != Some(&path)
                 {
                     continue;
                 }
-                if self.textures.len() >= self.texture_limit {
-                    let oldest = self
-                        .textures
-                        .iter()
-                        .min_by_key(|(_, (_, age))| *age)
-                        .unwrap()
-                        .0
-                        .clone();
-                    if let Some((Some(t), _)) = self.textures.remove(&oldest) {
-                        self.gl.delete_texture(t.handle)
-                    }
-                }
+                self.trim_textures(self.texture_limit - 1);
                 let tex = pixels.and_then(|p| {
                     let g = &self.gl;
                     let handle = g.create_texture().ok()?;
@@ -473,6 +478,7 @@ impl Renderer {
                 self.tick += 1;
                 self.textures.insert(path, (tex, self.tick));
             }
+            self.ready = ready;
             self.gl
                 .bind_texture(gl::TEXTURE_2D, Some(self.glyph_texture));
         }
@@ -507,6 +513,11 @@ impl Renderer {
         if !paths.is_empty() {
             self.preload = Some(paths);
         }
+    }
+
+    pub fn end_wallpaper_preload(&mut self) {
+        self.preload = None;
+        self.texture_limit = MAX_TEXTURES;
     }
 
     fn advance_preload(&mut self) {
@@ -610,7 +621,10 @@ impl Renderer {
         }
         self.calls = 0;
         self.waiting = false;
-        if !self.ready.is_empty() {
+        if !self.ready.is_empty() || self.textures.len() > self.texture_limit {
+            // A resident wallpaper picker can close with more textures than
+            // the normal cache holds. Evict only with the GL context current.
+            self.trim_textures(self.texture_limit);
             self.upload();
         }
         let physical = |r: Rect| Rect(r.0 * scale, r.1 * scale, r.2 * scale, r.3 * scale);

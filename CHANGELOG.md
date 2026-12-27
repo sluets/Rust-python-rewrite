@@ -1,5 +1,19 @@
 # Changelog
 
+## File guide · 27 December 2026
+
+Added a [file-by-file guide](docs/FILE_GUIDE.md) with examples of how user actions reach the renderer and desktop services. Recorded the focus on refinement and testing.
+
+## Home resident shell · 27 December 2026
+
+Added `--app live-shell`, session-local window requests and a combined-host fixture. The startup helper defaults to the combined process. Added `restart.sh --stop` and `restart.sh separate` for rebuilds and fallback. Rebuilt and switched the home desktop to one process with both displays and services verified. [Results](FEATURES.md#home-resident-shell--27-december-2026)
+
+Documented class-based Hyprland rules for the combined host, including the home focus exceptions for Calculator, Timer and Theme. Updated the launcher, wallpaper and power keybind examples. [Window rules](README.md#hyprland-window-rules)
+
+## Home playback and launcher follow-up · 27 December 2026
+
+Aligned the bar’s progress redraw with the cached playback clock. Verified physical launcher copy and paste and Spotify seeking with the user. Processed pending GLib cleanup between tray registration retries. Replaced a fixed notification fixture delay with a bounded layer check and added repeatable MPRIS bursts. [Results](FEATURES.md#home-playback-and-launcher-follow-up--27-december-2026)
+
 ## Home desktop controls and Spotify timing · 27 December 2026
 
 Checked the installed tray menus on both displays, the physical USB output, a one-shot alarm and live Spotify playback. Recorded a transient gap of up to 1.924 seconds between reported position and the displayed label. [Results](FEATURES.md#home-desktop-controls-and-spotify-timing--27-december-2026)

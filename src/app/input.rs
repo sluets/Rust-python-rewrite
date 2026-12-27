@@ -27,6 +27,9 @@ impl App {
         }
         self.keyboard_focus = id;
         self.model.focus_search(id == Some(PREVIEW));
+        if let Some(model) = &mut self.window_model {
+            model.focus_search(id == Some(WINDOWS));
+        }
         if let Some(s) = self.surfaces.get_mut(&PREVIEW) {
             s.frames.dirty = true;
         }
@@ -59,15 +62,19 @@ impl App {
             s.frames.dirty = true;
             return;
         }
-        if let Some(editor) = self.editor.as_mut() {
+        if id == 0
+            && let Some(editor) = self.editor.as_mut()
+        {
             if editor.typing() {
                 editor.key(key);
                 s.frames.dirty = true;
                 return;
             }
             if key == Key::Escape {
-                self.quit = editor.click(editor::Control::Close);
                 s.frames.dirty = true;
+                if editor.click(editor::Control::Close) {
+                    self.close_editor();
+                }
                 return;
             }
             if !matches!(key, Key::Tab(_) | Key::Enter | Key::Text(' ')) {
@@ -84,7 +91,13 @@ impl App {
             s.frames.dirty = true;
             s.hover = None;
             if let Some(a) = s.nav {
-                self.model.point_at(Some(a));
+                if id == WINDOWS
+                    && let Some(model) = &mut self.window_model
+                {
+                    model.point_at(Some(a));
+                } else {
+                    self.model.point_at(Some(a));
+                }
                 if matches!(id, PREVIEW | WALL) {
                     self.suppress_pointer(id);
                 }
@@ -172,6 +185,10 @@ impl App {
                         self.dispatch(Action::WallpaperApply(index));
                         return;
                     }
+                    if id == WINDOWS {
+                        self.dispatch_window(target);
+                        return;
+                    }
                     self.dispatch(target);
                     if matches!(target, Action::Menu(Some(_))) {
                         self.dispatch(Action::HighlightCommand(0));
@@ -198,6 +215,15 @@ impl App {
                     _ => return,
                 };
                 self.dispatch(Action::Calc(op));
+            }
+            Some(WINDOWS) => {
+                s.frames.dirty = true;
+                let rows = self.rows();
+                if let Some(model) = &mut self.window_model
+                    && let Some(action) = model.search_key(key, rows)
+                {
+                    self.dispatch_window(action);
+                }
             }
             Some(PREVIEW) => {
                 self.suppress_pointer(PREVIEW);
@@ -325,7 +351,8 @@ impl App {
                 return;
             }
         }
-        if let Some(e) = self.editor.as_mut()
+        if self.focus == Some(0)
+            && let Some(e) = self.editor.as_mut()
             && e.in_menu()
         {
             self.wheel += value;
@@ -343,6 +370,21 @@ impl App {
             if steps != 0. {
                 self.wheel -= steps * 10.;
                 self.dispatch(Action::ScrollSamples(steps as isize));
+            }
+            return;
+        }
+        if self.focus == Some(WINDOWS) {
+            self.wheel += value;
+            let steps = (self.wheel / 10.).trunc();
+            self.wheel -= steps * 10.;
+            let rows = self.rows();
+            if let Some(model) = &mut self.window_model {
+                model.scroll(steps as isize, rows);
+                if let Some(surface) = self.surfaces.get_mut(&WINDOWS) {
+                    surface.hover = None;
+                    surface.pressed = None;
+                    surface.frames.dirty = true;
+                }
             }
             return;
         }
@@ -400,7 +442,13 @@ impl App {
             let old_command = self.model.snapshot().highlighted;
             if moved {
                 s.frames.dirty |= s.nav.take().is_some();
-                self.model.point_at(next);
+                if self.focus == Some(WINDOWS)
+                    && let Some(model) = &mut self.window_model
+                {
+                    model.point_at(next);
+                } else {
+                    self.model.point_at(next);
+                }
             }
             s.frames.dirty |= old_command != self.model.snapshot().highlighted
                 || next != s.hover

@@ -12,7 +12,7 @@ impl MockProvider {
     pub fn take_timer_notice(&mut self) -> Option<(&'static str, String)> {
         let notice = self.0.timer_notice.take();
         if notice.is_some() {
-            self.0.open[2] = false;
+            self.0.open[2] = self.0.live_notification.is_some();
         }
         notice
     }
@@ -315,6 +315,10 @@ impl MockProvider {
             status,
             ..Default::default()
         });
+    }
+    pub fn clear_wallpapers(&mut self) {
+        self.0.wallpapers.clear();
+        self.0.live_wallpaper = None;
     }
     pub fn wallpaper_state(&mut self) -> Option<&mut crate::wallpaper::ViewState> {
         self.0.live_wallpaper.as_mut()

@@ -1,6 +1,8 @@
 # Shell Lab · Rev 0.2-dev16
 
-Native Rust desktop shell for Arch Linux and Hyprland. The laptop is running the live shell, and the user approved its current appearance and operation. The opt-in live bar uses live workspaces, local time, MPRIS playback, native StatusNotifier menus and audio controls. The native notification daemon, application launcher, window switcher, wallpaper picker and power menu run as separate modes. The graphical demo can run alongside the Python shell. Two reserving bars can stack.
+[File guide](docs/FILE_GUIDE.md) · [Current checklist](shell_refinement_and_hardening.md) · [Verification results](FEATURES.md)
+
+Native Rust desktop shell for Arch Linux and Hyprland. The laptop is running the live shell, and the user approved its current appearance and operation. The opt-in live bar uses live workspaces, local time, MPRIS playback, native StatusNotifier menus and audio controls. The resident shell hosts notifications and the live desktop utilities in one process. The standalone modes remain available for isolated testing. The graphical demo can run alongside the Python shell. Two reserving bars can stack.
 
 The live bar draws Wi-Fi and Bluetooth as JetBrainsMono Nerd Font Propo glyphs. When `nm-applet` or `blueman` registers a StatusNotifier item, left- or right-click opens its native menu directly beneath the glyph. When either item is unavailable, the same button opens Kitty/nmtui or `blueman-manager`. Set `utility_glyphs = false` in bar.toml to show the service-provided status artwork instead. Left-click Volume opens a native dropdown with the current output volume, mute and default output device selection. Right-click Volume or use the mixer button to open `pavucontrol`. The audio dropdown follows PulseAudio-compatible server events. The optional installed utilities run independently of the bar, with launch failures reported in the terminal and through the active notification service. Demo buttons remain simulated.
 
@@ -8,7 +10,7 @@ The live bar draws Wi-Fi and Bluetooth as JetBrainsMono Nerd Font Propo glyphs. 
 
 Each shell launch mode has one owner per Wayland session. Reopen a utility from a keybinding, the launcher or its command to bring the existing window to the focused monitor’s active regular workspace. Its state stays with the window. Reopening on the same workspace focuses it. The demo and simulated modes have their own identities.
 
-The live bar owns Timer and the live power menu when available. The commands `--app timer` and `--app live-timer` share the same Timer. Both tools can start independently when the bar is absent. Repeated service starts reuse the live bar and notification daemon. The bar still provides one surface per enabled output.
+With a resident host, the existing commands for Applications, Windows, Calculator, Wallpapers, Theme, Timer and Power send local requests to the host. Launcher and window switcher can remain open together. The control socket is scoped to the Wayland session, checks peer credentials and accepts bounded requests. An acknowledgment confirms queue admission. Music, the playground and the demo have independent lifetimes. Explicit launcher profiling, bookmark and cache-rebuild options use a fresh process. The standalone bar still owns Timer and the live power menu.
 
 ## Read-only Hyprland snapshots
 
@@ -51,7 +53,7 @@ Settings reload live. Floating Hyprland windows receive their scaled preferred s
 
 ## Restarting the running shell
 
-The repository's `start-rust-shell.sh` starts the Rust bar and notification daemon from its own checkout, with no hard-coded repository path. The laptop Hyprland configuration invokes it after a 1500 ms one-shot timer in the existing startup event, allowing the delayed monitor policy to settle before Wayland output discovery. The current-source laptop build and manual restart were confirmed on 21 December 2026. A fresh login with the delayed callback remains to be verified. The home PC also uses the helper. Two repeat starts retained the same bar and daemon. The following is an equivalent home startup example.
+The repository startup helper launches `--app live-shell` by default. The host owns both bars, the tray watcher and the notification service. The home PC uses this mode. The laptop startup callback defers launch by 1500 ms to allow the monitor policy to settle. Fresh login still needs verification on both machines.
 
 ```lua
 hl.exec_cmd(os.getenv("HOME") .. "/Rust-python-rewrite/start-rust-shell.sh")
@@ -65,13 +67,13 @@ hl.timer(function()
 end, { timeout = 1500, type = "oneshot" })
 ```
 
-After updating the source or configuration from Git, stop the affected resident processes and rebuild before launching the updated checkout. The startup helper launches only missing services in the current Hyprland session and keeps logs and cache files in target/. After rebuilding, use `./restart.sh` from the repository to restart both, or `./restart.sh bar` / `./restart.sh notifications` for one service. The helper targets only this repository's selected processes in the active Hyprland session, waits for them to exit and launches the replacement from the compositor. No rebuild is performed by the restart command. Logs remain in the repository's target directory.
+Use `./restart.sh --stop` before rebuilding. After validation, `./restart.sh` or `./restart.sh host` launches the combined shell through Hyprland. The `bar` and `notifications` arguments restart the whole host when it is active. Use `./restart.sh separate` to switch to the two-service setup. Restarting the host closes its windows and clears session-local time tools. Logs stay in `target/`, including `target/live-shell.log` for the combined host. The helper does not build the binary.
 
 ## Live media
 
 Start a music player that exports MPRIS on the session bus, then run `./run.sh --app live-bar`. The bar updates playback status and track metadata on MPRIS PropertiesChanged signals and discovers players on NameOwnerChanged. Left-click the media module to open its panel and right-click for play/pause with the default button configuration. The panel offers Previous, Play/Pause, Next and individual player volume when the selected player supports them. Moving the volume slider changes the player volume during the drag. Shell Lab Music also offers Quit, which closes its resident process. Playing Spotify takes preference when available. Otherwise a currently selected playing player stays selected. If it stops and another player is playing, the first alphabetically named playing player takes precedence. If all eligible players are paused, keep the selected player when available. Discovery excludes Firefox and other recognized browser names before applying the eight-player limit. The live media module disappears when no eligible player is playing or paused, freeing its width and click area. Paused music remains available to resume. MPRIS does not reliably identify the type of media, so filtering uses the application portion of the service name.
 
-The Rust worker uses persistent native GIO D-Bus proxies and their cached properties. There is no periodic service polling. The shipped master themes use a base font size of 20 logical pixels. The live bar retains the artist and track title while paused and displays a Material play or pause glyph to its right using JetBrainsMono Nerd Font Propo, separated from the label by the width of two spaces in the media font. The glyphs have an independent vertical adjustment of two logical pixels at the 18-pixel media font size to align their visible centers with the title. The status glyphs reserve a common width so switching playback state keeps the title and click target steady. Playing track changes use the Python bar's title animation: every 10 ms the next Unicode character of the new artist/title replaces the old text at that position, until the old suffix is gone. Both bars share one sampled title. An interrupted change starts from the text currently shown. Set theme animation_ms to 0 to disable it. The media panel continues to display the latest metadata immediately. It targets the unique D-Bus owner displayed by the bar and never requests service activation. The dropdown shows album artwork, the elapsed time and track duration when available. Drag or click the seek slider to request a position on release if the player advertises seeking. Playback position advances from a monotonic timestamp while playing. Position is sampled once on discovery, track/playback/rate changes, panel opening and a successful seek, then corrected by Seeked events. The panel redraws once per second while open and playing, with no periodic D-Bus queries. Missing data shows a placeholder and unsupported seeking is disabled. Local file artwork is decoded read-only using the existing bounded image worker. `--app bar`, `--app media` and `--demo` retain the simulated GUI. The private Python fixture is optional and used only for testing. AMD dual-output live checks and the user's screenshots confirmed bar visual parity, MPRIS title timing and responsive track changes against the Python bar. The media dropdown has been rendered with actual Tauon artwork and position. The isolated Spotify fixture verified seek release and recovery after player loss. A small live Spotify seek and short timing samples were verified on AMD. A large pointer seek and sustained timing remain open. [Desktop results](FEATURES.md#home-desktop-controls-and-spotify-timing--27-december-2026) The native Music Player now exports the same MPRIS interface; external players remain available.
+The Rust worker uses persistent native GIO D-Bus proxies and their cached properties. There is no periodic service polling. The shipped master themes use a base font size of 20 logical pixels. The live bar retains the artist and track title while paused and displays a Material play or pause glyph to its right using JetBrainsMono Nerd Font Propo, separated from the label by the width of two spaces in the media font. The glyphs have an independent vertical adjustment of two logical pixels at the 18-pixel media font size to align their visible centers with the title. The status glyphs reserve a common width so switching playback state keeps the title and click target steady. Playing track changes use the Python bar's title animation: every 10 ms the next Unicode character of the new artist/title replaces the old text at that position, until the old suffix is gone. Both bars share one sampled title. An interrupted change starts from the text currently shown. Set theme animation_ms to 0 to disable it. The media panel continues to display the latest metadata immediately. It targets the unique D-Bus owner displayed by the bar and never requests service activation. The dropdown shows album artwork, the elapsed time and track duration when available. Drag or click the seek slider to request a position on release if the player advertises seeking. Playback position advances from a monotonic timestamp while playing. Position is sampled once on discovery, track/playback/rate changes, panel opening and a successful seek, then corrected by Seeked events. While open and playing, the panel schedules progress frames at whole-second playback boundaries using the cached position and rate. It makes no periodic D-Bus queries. Missing data shows a placeholder and unsupported seeking is disabled. Local file artwork is decoded read-only using the existing bounded image worker. `--app bar`, `--app media` and `--demo` retain the simulated GUI. The private Python fixture is optional and used only for testing. AMD dual-output live checks and the user's screenshots confirmed bar visual parity, MPRIS title timing and responsive track changes against the Python bar. The media dropdown has been rendered with actual Tauon artwork and position. The isolated Spotify fixture verified seek release and recovery after player loss. A small live Spotify seek and short timing samples were verified on AMD. The user confirmed the seek slider on the home desktop. The timing follow-up used an isolated build. [Desktop results](FEATURES.md#home-desktop-controls-and-spotify-timing--27-december-2026) The native Music Player now exports the same MPRIS interface; external players remain available.
 
 ### Spotify artwork and track notifications
 
@@ -99,12 +101,11 @@ The selected image is sent to the existing awww daemon with the selected output 
 
 The `[awww]` settings reload while the gallery is open and are used by the next wallpaper request. For example, set `transition_type = "wipe"`, `transition_angle = 90.0` and `transition_duration = 1.0` for a one-second vertical wipe. The table also exposes transition step, FPS, position, Bézier and wave parameters, Y inversion, resize mode, crop gravity, fill color and filter. Omit the table or individual options to retain the documented defaults. Invalid configuration candidates leave the previous settings active.
 
-Example for the laptop's Hyprland Lua keybind:
+Example Hyprland Lua keybind with [window rules](#hyprland-window-rules) applied separately.
 
 ```lua
 hl.bind(mainMod .. " + W", hl.dsp.exec_cmd(
-    "~/Rust_rewrite/run.sh --app wallpapers",
-    { float = true, center = true, stay_focused = true }
+    "~/Rust_rewrite/run.sh --app wallpapers"
 ))
 ```
 
@@ -125,8 +126,7 @@ Example laptop keybind:
 
 ```lua
 hl.bind(mainMod .. " + Escape", hl.dsp.exec_cmd(
-    "~/Rust_rewrite/run.sh --app power-menu",
-    { float = true, center = true, stay_focused = true }
+    "~/Rust_rewrite/run.sh --app power-menu"
 ))
 ```
 
@@ -148,7 +148,9 @@ Run `python3 -IB tests/bar_recovery_fixture.py --live` to test a non-reserving b
 
 Run `python3 -IB tests/audio_recovery_fixture.py --live` after building to check audio loss and recovery on a temporary bar. The test uses the installed PipeWire, pipewire-pulse, pactl and pw-metadata tools with private sockets and two virtual sinks. It checks the original reservations and removes the test layers when finished.
 
-Run `python3 -IB tests/mpris_stress.py --live` after building to test a private MPRIS player with 5,000 seek signals, 1,000 metadata signals and a delayed position reply. The fixture checks rendering during a private configuration reload and reports memory and media update counts.
+Run `python3 -IB tests/host_fixture.py --live` from a built checkout for an isolated combined-host check. It opens seven visible utilities on the current compositor, exercises a private player, configuration reload and notification, and checks layer and service cleanup. It uses a private session bus and non-reserving test bars.
+
+Run `python3 -IB tests/mpris_stress.py --live` after building to test a private MPRIS player with 5,000 seek signals, 1,000 metadata signals and a delayed position reply. Use `--bursts 5` to repeat the signal burst every five seconds on the same bar. Choose an odd count from 1 through 359 so the final state is playing. The fixture checks both outputs, reports memory, descriptors and media update counts, and tests rendering during a private configuration reload while the player is stalled.
 
 To test the resident daemon directly, run `python3 -IB tests/notifications_stress.py PID` with its actual process ID when the overlay is clear.
 
@@ -166,16 +168,42 @@ Add `--firefox-bookmarks /absolute/path/to/places.sqlite` to include up to 2,000
 
 Use `./run.sh --app windows` to move existing windows or `./run.sh --app launcher` for the simulated launcher. The live application launcher and window switcher have window classes `hyprshell.applications` and `hyprshell.windows`.
 
-For Hyprland Lua keybinds, use the absolute repository path or the shell-expanded home-relative path. The launch script sets its own working directory. The dispatcher can apply floating and centering rules directly. The following example uses the laptop repository.
+For Hyprland Lua keybinds, use the absolute repository path or the shell-expanded home-relative path. The launch script sets its own working directory. The following example uses the laptop repository.
 
 ```lua
 hl.bind(mainMod .. " + R", hl.dsp.exec_cmd(
-    "~/Rust_rewrite/run.sh --app applications",
-    { float = true, center = true }
+    "~/Rust_rewrite/run.sh --app applications"
 ))
 ```
 
 On the home PC use the corresponding repository path.
+
+### Hyprland window rules
+
+The keybind starts a short-lived client. The resident process creates the window, so match its Wayland app ID through Hyprland's `class` in a dedicated user-owned Lua file. The home configuration floats and centers all seven utilities. Applications, Windows, Wallpapers and Power retain focus while visible. Calculator, Timer and Theme allow focus changes.
+
+```lua
+local allow_focus_change = {
+    calculator = true,
+    timer = true,
+    theme = true,
+}
+
+for _, view in ipairs({
+    "applications", "windows", "wallpapers", "power",
+    "theme", "timer", "calculator",
+}) do
+    hl.window_rule({
+        name = "rust-shell-" .. view,
+        match = { class = "^hyprshell[.]" .. view .. "$" },
+        float = true,
+        center = true,
+        stay_focused = not allow_focus_change[view],
+    })
+end
+```
+
+Add one key per focus exception. The simulated launcher and wallpaper picker use the singular classes `hyprshell.launcher` and `hyprshell.wallpaper`. Layer surfaces such as the bar and default notification overlay use layer rules.
 
 For startup diagnostics, add `--profile-startup` to applications, launcher or windows. See the [measurement procedure](docs/LAUNCHER.md#startup-profiling) and [desktop baseline](docs/LAUNCHER.md#desktop-measurements).
 

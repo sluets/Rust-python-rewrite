@@ -160,6 +160,10 @@ impl App {
         }
     }
     pub(super) fn close_preview(&mut self, id: Id) {
+        if id == WINDOWS {
+            self.close_switcher = true;
+            return;
+        }
         self.dispatch(Action::Close((id - PREVIEW) as usize));
         self.surfaces.remove(&id);
         if self.focus == Some(id) {
@@ -167,6 +171,10 @@ impl App {
         }
     }
     pub(super) fn dispatch(&mut self, action: Action) {
+        if self.host.is_some() && action == Action::Close(0) {
+            self.close_launcher = true;
+            return;
+        }
         if let Some(player) = self.music_player.as_mut() {
             if let Action::Music(action) = action {
                 let height = self
@@ -407,12 +415,23 @@ impl App {
             use crate::desktop::PreferenceAction;
             let preference = match action {
                 Action::Choose(0, index) => {
-                    self.quit |= launcher.select(index, &self.model.snapshot().search.editor.text);
+                    let selected =
+                        launcher.select(index, &self.model.snapshot().search.editor.text);
+                    if self.host.is_some() {
+                        self.close_launcher |= selected;
+                    } else {
+                        self.quit |= selected;
+                    }
                     return;
                 }
                 Action::MoveWindow(index) => {
-                    self.quit |=
+                    let selected =
                         launcher.select_move(index, &self.model.snapshot().search.editor.text);
+                    if self.host.is_some() {
+                        self.close_launcher |= selected;
+                    } else {
+                        self.quit |= selected;
+                    }
                     return;
                 }
                 Action::FavoriteApp(index) => Some(PreferenceAction::Favorite(index)),
@@ -433,7 +452,9 @@ impl App {
                 return;
             }
         }
-        if let Some(switcher) = &mut self.window_switcher {
+        if self.host.is_none()
+            && let Some(switcher) = &mut self.window_switcher
+        {
             match action {
                 Action::Choose(0, index) => {
                     self.quit |= switcher.select_focus(index);
@@ -446,12 +467,13 @@ impl App {
                 _ => (),
             }
         }
-        if let Some(editor) = self.editor.as_mut() {
-            if let Action::Theme(control) = action {
-                self.quit = editor.click(control);
-                if let Some(s) = self.surfaces.get_mut(&0) {
-                    s.frames.dirty = true;
-                }
+        if let Action::Theme(control) = action
+            && let Some(editor) = self.editor.as_mut()
+        {
+            if editor.click(control) {
+                self.close_editor();
+            } else if let Some(s) = self.surfaces.get_mut(&0) {
+                s.frames.dirty = true;
             }
             return;
         }

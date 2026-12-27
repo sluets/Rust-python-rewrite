@@ -4,16 +4,20 @@ set -eu
 
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then
-    printf 'Usage: %s [live-bar] [notification-daemon]\n' "$0"
+    printf 'Usage: %s [live-shell | live-bar [notification-daemon] | notification-daemon]\n' "$0"
     exit 0
 fi
 if [[ -z ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
     printf 'Run this command inside your Hyprland session.\n' >&2
     exit 1
 fi
-if (( $# )); then modes=("$@"); else modes=(live-bar notification-daemon); fi
+if (( $# )); then modes=("$@"); else modes=(live-shell); fi
 for mode in "${modes[@]}"; do
-    case "$mode" in live-bar|notification-daemon) ;; *) printf "Unknown shell mode: %s\n" "$mode" >&2; exit 2 ;; esac
+    case "$mode" in live-shell|live-bar|notification-daemon) ;; *) printf "Unknown shell mode: %s\n" "$mode" >&2; exit 2 ;; esac
+    if [[ $mode == live-shell && ${#modes[@]} -gt 1 ]]; then
+        printf 'Start live-shell alone. It owns both services.\n' >&2
+        exit 2
+    fi
 done
 cd "$repo"
 binary="$repo/target/release/shell-lab"
@@ -42,6 +46,13 @@ running_mode() {
     return 1
 }
 
+if running_mode live-shell; then
+    exit 0
+fi
+if [[ ${modes[0]} == live-shell ]] && { running_mode live-bar || running_mode notification-daemon; }; then
+    printf 'Separate services active. Use restart.sh host to switch.\n' >&2
+    exit 1
+fi
 for mode in "${modes[@]}"; do
     if ! running_mode "$mode"; then
         "$binary" --app "$mode" >>"$repo/target/$mode.log" 2>&1 </dev/null &

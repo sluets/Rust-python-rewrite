@@ -51,6 +51,25 @@ impl Reading {
         Some(self.length_us.map_or(value, |length| length.min(value)))
     }
 
+    /// Align the next progress frame with the displayed whole second. Use the
+    /// cached player clock so a seek or rate change also moves the deadline.
+    pub fn progress_deadline(&self, now: Instant) -> Option<Instant> {
+        let position = self.position_at(now)?;
+        if !self.playing
+            || self.rate_milli == 0
+            || self.length_us.is_some_and(|end| position >= end)
+        {
+            return None;
+        }
+        let remaining = 1_000_000 - position % 1_000_000;
+        let remaining = self
+            .length_us
+            .map_or(remaining, |end| remaining.min(end - position));
+        let micros = (remaining * 1000).div_ceil(u64::from(self.rate_milli));
+        // Limit redraws for extreme rates and keep the slider moving at slow rates.
+        Some(now + Duration::from_micros(micros.clamp(16_000, 1_000_000)))
+    }
+
     pub fn seekable(&self) -> bool {
         self.can_seek
             && self.length_us.is_some_and(|length| length > 0)
@@ -132,6 +151,36 @@ pub fn format_time(micros: u64) -> String {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn progress_follows_fractional_position_rate_and_track_end() {
+        let now = Instant::now();
+        let mut reading = Reading {
+            playing: true,
+            rate_milli: 1000,
+            position: Some(Position {
+                micros: 12_920_000,
+                sampled_at: now,
+            }),
+            ..Default::default()
+        };
+        assert_eq!(
+            reading.progress_deadline(now),
+            Some(now + Duration::from_millis(80))
+        );
+        reading.position.as_mut().unwrap().micros = 108_920_000;
+        reading.rate_milli = 2000;
+        assert_eq!(
+            reading.progress_deadline(now),
+            Some(now + Duration::from_millis(40))
+        );
+        reading.length_us = Some(108_960_000);
+        let end = now + Duration::from_millis(20);
+        assert_eq!(reading.progress_deadline(now), Some(end));
+        assert_eq!(reading.progress_deadline(end), None);
+        reading.playing = false;
+        assert_eq!(reading.progress_deadline(now), None);
+    }
 
     #[test]
     fn playback_clock_advances_only_when_playing_and_clamps_to_duration() {

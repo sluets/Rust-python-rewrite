@@ -97,9 +97,11 @@ impl App {
             self.surfaces.remove(&id);
             return;
         }
-        let app_id = if self.music_player.is_some() {
+        let app_id = if id == WINDOWS {
+            crate::hyprland::windows::APP_ID.into()
+        } else if id == 0 && self.music_player.is_some() {
             crate::music::APP_ID.into()
-        } else if self.editor.is_some() {
+        } else if id == 0 && self.editor.is_some() {
             "hyprshell.theme".into()
         } else {
             let index = if id == 0 { 10 } else { (id - PREVIEW) as usize };
@@ -207,20 +209,23 @@ impl App {
                     height as i32
                 }),
             )
-        } else if id == 0 || id >= PREVIEW {
+        } else if id == 0 || id == WINDOWS || id >= PREVIEW {
             let x =
                 g.wm.as_ref()
                     .expect("xdg-shell required")
                     .get_xdg_surface(&wl, q, id);
             let top = x.get_toplevel(q, id);
-            let (title, key, w, h) = if self.music_player.is_some() {
+            let (title, key, w, h) = if id == WINDOWS {
+                let (w, h) = self.config.views[0].0.dimensions();
+                ("Window switcher", 0, w, h)
+            } else if id == 0 && self.music_player.is_some() {
                 (
                     "Music Player",
                     10,
                     ui_scale.signed(crate::music::WIDTH),
                     ui_scale.signed(crate::music::HEIGHT),
                 )
-            } else if self.editor.is_some() {
+            } else if id == 0 && self.editor.is_some() {
                 (
                     "Theme editor",
                     10,
@@ -237,11 +242,15 @@ impl App {
                 let (w, h) = self.config.views[i].0.dimensions();
                 (NAMES[i], i, w, h)
             };
-            if self.music_player.is_some() {
+            if id == WINDOWS {
+                top.set_app_id(crate::hyprland::windows::APP_ID.into());
+                top.set_title("Shell Lab • Window switcher".into());
+                top.set_min_size(ui_scale.signed(160), ui_scale.signed(80));
+            } else if id == 0 && self.music_player.is_some() {
                 top.set_title(title.into());
                 top.set_app_id(crate::music::APP_ID.into());
                 top.set_min_size(ui_scale.signed(780), ui_scale.signed(540));
-            } else if self.editor.is_some() {
+            } else if id == 0 && self.editor.is_some() {
                 top.set_title(title.into());
                 top.set_app_id("hyprshell.theme".into());
                 top.set_min_size(ui_scale.signed(660), ui_scale.signed(501));
@@ -550,12 +559,21 @@ impl App {
                 }
                 self.renderer.insert(renderer)
             };
-            if let Some(e) = self.editor.as_mut() {
+            if id == 0
+                && let Some(e) = self.editor.as_mut()
+            {
                 renderer.load_editor_fonts(e);
             }
             let view = View {
                 config: &self.config,
-                model: self.model.snapshot(),
+                model: if id == WINDOWS {
+                    self.window_model
+                        .as_ref()
+                        .expect("window switcher model")
+                        .snapshot()
+                } else {
+                    self.model.snapshot()
+                },
                 hover: s.hover,
                 pressed: s.pressed,
             };
@@ -596,7 +614,9 @@ impl App {
                         .expect("tooltip display")
                         .scene(size, theme);
                 }
-                if let Some(editor) = &self.editor {
+                if id == 0
+                    && let Some(editor) = &self.editor
+                {
                     return editor.scene(
                         size,
                         v.hover,
@@ -780,7 +800,7 @@ impl App {
     pub(super) fn reload(&mut self) {
         let candidate = Config::read();
         // Keep the draft and its original file snapshots intact for conflict detection.
-        if self.editor.is_some() || self.music_player.is_some() {
+        if self.host.is_none() && (self.editor.is_some() || self.music_player.is_some()) {
             // Refresh the window frame and controls, but never replace the in-memory draft.
             if let Ok(c) = candidate {
                 if let Some(editor) = &mut self.editor {
@@ -824,6 +844,9 @@ impl App {
             Err(e) => eprintln!("Reload rejected, keeping last configuration. {e}"),
             Ok(c) => {
                 self.clear_tooltip();
+                if let Some(editor) = &mut self.editor {
+                    editor.reload_bar();
+                }
                 if c.bar.modules != self.config.bar.modules
                     && let Some(tray) = self.model.snapshot().live_tray.clone()
                 {
@@ -881,19 +904,41 @@ impl App {
                 let mut resize = Vec::new();
                 for (&id, s) in &mut self.surfaces {
                     if let Role::Lab(_, top) = &s.role {
+                        if id == 0 && self.editor.is_some() {
+                            let scale = c.views[10].0.editor_scale.unwrap_or(c.views[10].0.scale);
+                            top.set_min_size(scale.signed(660), scale.signed(501));
+                            if s.ui_scale != scale {
+                                resize.push((
+                                    "hyprshell.theme".into(),
+                                    (scale.signed(880), scale.signed(668)),
+                                ));
+                                if !s.managed {
+                                    (s.width, s.height) = (scale.signed(880), scale.signed(668));
+                                }
+                            }
+                            s.frames.dirty = true;
+                            continue;
+                        }
                         let (i, title) = if id == 0 {
                             (10, "Rendering playground")
+                        } else if id == WINDOWS {
+                            (0, "Window switcher")
                         } else {
                             let i = (id - PREVIEW) as usize;
                             (i, NAMES[i])
                         };
                         let layout = &c.views[i].0;
+                        let source = if id == WINDOWS {
+                            crate::state::LauncherSource::Windows
+                        } else {
+                            self.model.snapshot().launcher_source
+                        };
                         set_identity(
                             top,
                             layout,
                             i,
                             title,
-                            self.model.snapshot().launcher_source,
+                            source,
                             self.wallpaper_picker.is_some(),
                         );
                         if layout.scale != self.config.views[i].0.scale {
@@ -902,7 +947,7 @@ impl App {
                                 layout,
                                 i,
                                 title,
-                                self.model.snapshot().launcher_source,
+                                source,
                                 self.wallpaper_picker.is_some(),
                             );
                             resize.push((app_id, layout.dimensions()));

@@ -97,11 +97,12 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                         bars = false;
                         lab = false;
                     }
-                    name @ ("bar" | "live-bar") => {
+                    name @ ("bar" | "live-bar" | "live-shell") => {
                         standalone = None;
                         lab = false;
                         bars = true;
-                        live_workspaces = name == "live-bar";
+                        live_workspaces = name != "bar";
+                        notification_daemon = name == "live-shell";
                     }
                     "playground" => {
                         standalone = None;
@@ -154,7 +155,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "shell-lab [--demo | --app theme | --app bar | --app launcher | --app wallpaper | --app playground | --app clock | --app media | --app tray | --app burst | --app power | --app notifications | --app calculator | --app timer] [--scenario normal|empty|crowded|long-text|burst|wallpaper|animation] [--debug-layout] [--debug-render] [--debug-memory] [--debug-input] [--allow-software] [--check-config]"
                 );
                 println!("shell-lab --hyprland-monitors | --hyprland-workspaces");
-                println!("shell-lab --app live-bar | --toggle-bar");
+                println!("shell-lab --app live-shell | --app live-bar | --toggle-bar");
                 println!("shell-lab --app notification-daemon");
                 println!("shell-lab --app live-timer");
                 println!("shell-lab --app music [--music-root PATH]");
@@ -195,6 +196,10 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     if rebuild_icons && !installed_apps {
         return Err("--rebuild-launcher-cache requires --app applications".into());
     }
+    let combined = mode == "live-shell";
+    if !profile_startup && !rebuild_icons && bookmark_database.is_none() && host::forward(&mode)? {
+        return Ok(());
+    }
     if let Some(index @ (3 | 9)) = standalone
         && (live_power || index == 9)
     {
@@ -211,7 +216,11 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             Err(error) => return Err(format!("Could not reach the resident bar: {error}").into()),
         }
     }
-    let Some(instance) = instance::Instance::claim(&mode)? else {
+    let Some(instance) = instance::Instance::claim(if combined { "live-bar" } else { &mode })?
+    else {
+        if combined {
+            return Err("A bar already owns this session".into());
+        }
         if profile_startup {
             return Err(
                 "Startup profile requires a fresh launch. The existing window was reopened.".into(),
@@ -327,6 +336,10 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let display = egl::Display::new(Some(conn.clone()))?;
     crate::startup::stage("egl_display");
     let mut app = App {
+        host: None,
+        window_model: None,
+        close_launcher: false,
+        close_switcher: false,
         profile_startup,
         editor: if theme_editor {
             Some(editor::ThemeEditor::open(
@@ -396,6 +409,10 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         app.notification_feed = Some(crate::notifications::Feed::start()?);
         eprintln!("Notification daemon listening on org.freedesktop.Notifications");
     }
+    if combined {
+        app.host = Some(host::Host::start()?);
+        eprintln!("Resident shell ready");
+    }
     if let Some(i) = standalone {
         if app.globals.wm.is_none() {
             return Err("xdg-shell required".into());
@@ -425,6 +442,13 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut music_checkpoint_deadline: Option<std::time::Instant> = None;
     let application_move = loop {
         queue.dispatch_pending(&mut app)?;
+        if let Some(host) = &mut app.host {
+            for request in host.take() {
+                if let Err(error) = app.open_host_window(request) {
+                    eprintln!("Could not open shell utility: {error}");
+                }
+            }
+        }
         app.finish_paste();
         if finish_catalog(
             &mut app.catalog_startup,
@@ -711,13 +735,15 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                     update.destination.as_deref().unwrap_or("unavailable")
                 );
             }
-            app.model.refresh_open_windows(
+            let model = app.window_model.as_mut().unwrap_or(&mut app.model);
+            model.refresh_open_windows(
                 update.rows,
                 &update.previous_indices,
                 update.destination,
-                app.rows(),
+                app.config.views[0].0.rows.unwrap_or(1) as usize,
             );
-            if let Some(surface) = app.surfaces.get_mut(&PREVIEW) {
+            let id = if app.host.is_some() { WINDOWS } else { PREVIEW };
+            if let Some(surface) = app.surfaces.get_mut(&id) {
                 // A refresh can change which original window a row indexes.
                 surface.pressed = None;
                 surface.hover = None;
@@ -826,6 +852,9 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             app.quit = false;
             music_progress_deadline = None;
         }
+        if app.host.is_some() {
+            app.finish_host_windows(&mut queue)?;
+        }
         if app.quit {
             // Read the launcher and target while its Wayland window is still mapped.
             match app
@@ -854,31 +883,20 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 s.frames.dirty |= s.waiting_images;
             }
         }
-        // Local time only: no service reads for progress. Wake once per
-        // second while a playing track's media panel is visible.
+        // The panel uses the local playback clock between player events.
         let now = std::time::Instant::now();
-        let panel_open = app.model.snapshot().open[5];
         let seek_expired = app.model.expire_seek(now);
-        if seek_expired || media_progress_deadline.is_some_and(|deadline| now >= deadline) {
-            media_progress_deadline = None;
-            if panel_open && let Some(surface) = app.surfaces.get_mut(&(PREVIEW + 5)) {
-                surface.frames.dirty = true;
-            }
-        }
-        let moving = panel_open
-            && app
-                .model
-                .snapshot()
+        let state = app.model.snapshot();
+        if state.open[5]
+            && let Some(surface) = app.surfaces.get_mut(&(PREVIEW + 5))
+        {
+            surface.frames.dirty |=
+                seek_expired || media_progress_deadline.is_some_and(|at| now >= at);
+            media_progress_deadline = state
                 .live_media
                 .as_ref()
-                .is_some_and(|reading| {
-                    reading.playing
-                        && reading
-                            .position_at(now)
-                            .is_some_and(|pos| reading.length_us.is_none_or(|length| pos < length))
-                });
-        if moving {
-            media_progress_deadline.get_or_insert(now + std::time::Duration::from_secs(1));
+                .filter(|_| state.seek_preview.is_none())
+                .and_then(|reading| reading.progress_deadline(now));
         } else {
             media_progress_deadline = None;
         }
@@ -920,13 +938,19 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .min(),
             events::SourceFds {
                 images: app.renderer.as_ref().map_or(-1, render::Renderer::image_fd),
+                host: app.host.as_ref().map_or(-1, host::Host::fd),
                 desktop: app
                     .workspace_feed
                     .as_ref()
-                    .map(|feed| feed.fd())
-                    .or_else(|| app.window_switcher.as_ref().map(|picker| picker.fd()))
-                    .or_else(|| app.catalog_startup.as_ref().map(|startup| startup.fd()))
-                    .unwrap_or(-1),
+                    .map_or(-1, crate::hyprland::workspaces::Feed::fd),
+                windows: app
+                    .window_switcher
+                    .as_ref()
+                    .map_or(-1, crate::hyprland::windows::Switcher::fd),
+                catalog: app
+                    .catalog_startup
+                    .as_ref()
+                    .map_or(-1, crate::desktop::CatalogStartup::fd),
                 clock: minute_timer.as_ref().map_or(-1, events::MinuteTimer::fd),
                 media: app.media_feed.as_ref().map_or(-1, crate::media::Feed::fd),
                 notifications: app

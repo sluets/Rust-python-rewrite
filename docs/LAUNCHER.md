@@ -1,6 +1,6 @@
 # Application launcher shortcuts
 
-Open the installed application launcher with `./run.sh --app applications` or your Hyprland keybind.
+Open the installed application launcher with `./run.sh --app applications` or your Hyprland keybind. The resident shell handles ordinary open requests. Profiling and explicit bookmark or cache-rebuild options use a standalone launcher. The window switcher has its own search state.
 
 Set `show_descriptions = false` in `config/launcher.toml` above `[style]` to hide app descriptions and give names more room. The setting reloads live and defaults to true. Description text remains searchable. Window switcher details remain visible.
 
@@ -25,6 +25,8 @@ App names are left-aligned. Adjust `icon_text_padding` above `[style]` for the s
 If Ctrl+Enter or Ctrl+click has no matching window, the launcher stays open and displays a message.
 
 ## Clipboard
+
+The user confirmed physical copy and paste in the home launcher on 27 December 2026. [Home checks](../FEATURES.md#home-playback-and-launcher-follow-up--27-december-2026)
 
 The installed launcher, simulated launcher and window switcher use the Wayland clipboard. Ctrl+V accepts single-line UTF-8 text and removes trailing line endings. The resulting query must fit within 512 bytes. Empty, oversized, malformed or multiline input leaves the field intact. A new key press, focus change or replacement selection cancels a pending transfer. The launcher stops waiting after two seconds.
 

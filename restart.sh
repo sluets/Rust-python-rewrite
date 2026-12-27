@@ -6,17 +6,23 @@ repo=$(pwd -P)
 binary="$repo/target/release/shell-lab"
 startup="$repo/start-rust-shell.sh"
 
+stop_only=false
+if [[ ${1:-} == --stop ]]; then
+    stop_only=true
+    shift
+fi
 case "${1:-all}" in
-    all) modes=(live-bar notification-daemon) ;;
+    all|host|live-shell) modes=(live-shell) ;;
+    separate) modes=(live-bar notification-daemon) ;;
     bar|live-bar) modes=(live-bar) ;;
     notifications|notification-daemon) modes=(notification-daemon) ;;
     -h|--help)
-        printf 'Usage: %s [all|bar|notifications]\n' "$0"
+        printf 'Usage: %s [--stop] [all|host|separate|bar|notifications]\n' "$0"
         exit 0 ;;
-    *) printf 'Usage: %s [all|bar|notifications]\n' "$0" >&2; exit 2 ;;
+    *) printf 'Usage: %s [--stop] [all|host|separate|bar|notifications]\n' "$0" >&2; exit 2 ;;
 esac
 if (( $# > 1 )); then
-    printf 'Usage: %s [all|bar|notifications]\n' "$0" >&2
+    printf 'Usage: %s [--stop] [all|host|separate|bar|notifications]\n' "$0" >&2
     exit 2
 fi
 
@@ -49,7 +55,16 @@ matching_pids() {
     done < <(pgrep -u "$UID" -x shell-lab || true)
 }
 
-for mode in "${modes[@]}"; do
+if [[ ${1:-all} == bar || ${1:-all} == live-bar || ${1:-all} == notifications || ${1:-all} == notification-daemon ]]; then
+    if [[ -n $(matching_pids live-shell) ]]; then
+        modes=(live-shell)
+    fi
+fi
+stop_modes=("${modes[@]}")
+if (( ${#modes[@]} > 1 )) || [[ ${modes[0]} == live-shell ]]; then
+    stop_modes=(live-shell live-bar notification-daemon)
+fi
+for mode in "${stop_modes[@]}"; do
     mapfile -t pids < <(matching_pids "$mode")
     if (( ${#pids[@]} )); then
         printf 'Stopping %s (%s)\n' "$mode" "${pids[*]}"
@@ -64,6 +79,10 @@ for mode in "${modes[@]}"; do
         sleep 0.1
     done
 done
+
+if $stop_only; then
+    exit 0
+fi
 
 # Launch from the compositor so the services do not belong to the calling terminal.
 printf -v launch '%q' "$startup"

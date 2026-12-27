@@ -1080,6 +1080,11 @@ pub(super) fn serve(
     while !shared.stopped.load(Ordering::Acquire) {
         if let Some(session) = SessionConnection::connect() {
             serve_connection(&context, shared, &mut wake, &intents, &session, &mut ids);
+            // A rejected host name exits before the first blocking iteration.
+            // Dispatch deferred GIO cleanup after removing all subscriptions
+            // and closing the connection, before parking for another retry.
+            drop(session);
+            context.drain_pending();
             if shared.stopped.load(Ordering::Acquire) {
                 break;
             }

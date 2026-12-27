@@ -68,11 +68,11 @@ fn client_snapshot(
         .find(|window| window.identity.pid == picker_pid && window.class == picker_class)
         .and_then(|window| window.workspace.as_ref())
         .and_then(Destination::for_workspace);
-    snapshot.windows.retain(|window| {
-        window.identity.pid != picker_pid
-            && window.class != APP_ID
-            && window.class != crate::desktop::APP_ID
-    });
+    // The resident host owns multiple windows. Exclude the pickers by
+    // application ID so its calculator, timer and editor remain selectable.
+    snapshot
+        .windows
+        .retain(|window| window.class != APP_ID && window.class != crate::desktop::APP_ID);
     Ok(snapshot)
 }
 
@@ -177,15 +177,11 @@ enum Selection {
 impl Switcher {
     pub fn open() -> Result<Self, Box<dyn std::error::Error>> {
         let socket = command_socket()?;
-        let ClientSnapshot {
-            windows,
-            destination,
-        } = snapshot(&socket)?;
         let feed = feed::Feed::start(socket.clone())?;
         Ok(Self {
             socket,
-            windows,
-            destination,
+            windows: Vec::new(),
+            destination: None,
             selection: None,
             feed,
         })

@@ -76,6 +76,8 @@ Checkpoint 14 records 71 quick cases, 71 history audits and 130 repeat recoverie
 
 ## Stage 2 · Build the resident host alongside existing modes
 
+The home cutover on 27 December 2026 implemented the combined bar, notifications and seven utility windows. The table below describes the original proposals. The linked results record the implemented checks and outstanding qualification. [Home resident shell](../FEATURES.md#home-resident-shell--27-december-2026)
+
 | Increment | Change | Evidence before proceeding |
 | --- | --- | --- |
 | A · Surface lifetimes | Separate host shutdown from closing a surface. Give each role its own identity, generation, focus, input and model state. The current App uses ID 0 for playground, editor and music, and preview 0 for both pickers. Standalone close can set app.quit. | Open and close overlapping windows in an isolated session. Test stale callbacks, keyboard focus, menu dismissal, editor cancellation and zero-output recovery. |

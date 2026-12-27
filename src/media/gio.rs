@@ -178,6 +178,16 @@ impl Context {
         unsafe { (api().unwrap().context_iteration)(self.0, 1) };
     }
 
+    pub(crate) fn drain_pending(&self) {
+        // SAFETY: the owning worker still has this context pushed. Bound the
+        // nonblocking dispatches so pending sources cannot delay shutdown.
+        for _ in 0..32 {
+            if unsafe { (api().unwrap().context_iteration)(self.0, 0) } == 0 {
+                break;
+            }
+        }
+    }
+
     pub(crate) fn enter(&self) -> ContextGuard<'_> {
         // SAFETY: the matching guard pops on this same worker thread.
         unsafe { (api().unwrap().context_push)(self.0) };

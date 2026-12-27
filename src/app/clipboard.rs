@@ -173,13 +173,15 @@ impl Clipboard {
 
 impl App {
     pub(super) fn clipboard_key(&mut self, key: Key, serial: u32, q: &Q) {
-        if self.keyboard_focus != Some(PREVIEW) || !self.model.snapshot().open[0] {
-            return;
-        }
+        let model = match self.keyboard_focus {
+            Some(PREVIEW) if self.model.snapshot().open[0] => &self.model,
+            Some(WINDOWS) if self.window_model.is_some() => self.window_model.as_ref().unwrap(),
+            _ => return,
+        };
         self.clipboard.cancel_paste();
         if key == Key::Copy {
             self.clipboard
-                .copy(&self.model.snapshot().search.editor.text, serial, q);
+                .copy(&model.snapshot().search.editor.text, serial, q);
         } else if let Err(e) = self.clipboard.paste() {
             eprintln!("Clipboard transfer failed: {e}");
         }
@@ -198,6 +200,17 @@ impl App {
             }
         };
         self.clipboard.cancel_paste();
+        if self.keyboard_focus == Some(WINDOWS)
+            && let Some(model) = &mut self.window_model
+            && let Some(surface) = self.surfaces.get_mut(&WINDOWS)
+        {
+            surface.nav = None;
+            surface.hover = None;
+            surface.pressed = None;
+            surface.frames.dirty = true;
+            model.paste_search(&text);
+            return;
+        }
         if self.keyboard_focus == Some(PREVIEW)
             && let Some(surface) = self.surfaces.get_mut(&PREVIEW)
         {

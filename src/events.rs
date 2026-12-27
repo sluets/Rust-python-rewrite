@@ -7,6 +7,28 @@ use std::{
 };
 use wayland_client::Connection;
 
+/// Check credentials supplied by the kernel, not by the request payload.
+pub fn same_user(peer: &std::os::unix::net::UnixStream) -> io::Result<bool> {
+    let mut credentials = std::mem::MaybeUninit::<libc::ucred>::uninit();
+    let mut size = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: the stream stays borrowed, and the output buffer has room for
+    // the complete Linux SO_PEERCRED result. Read it only on full success.
+    unsafe {
+        if libc::getsockopt(
+            peer.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            credentials.as_mut_ptr().cast(),
+            &mut size,
+        ) != 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(size as usize == std::mem::size_of::<libc::ucred>()
+            && credentials.assume_init().uid == libc::geteuid())
+    }
+}
+
 /// A clipboard consumer can supply a full pipe. Never block the GUI on it.
 pub fn nonblocking(fd: &impl AsRawFd) -> io::Result<()> {
     // SAFETY: the descriptor is borrowed for both calls and these commands
@@ -104,6 +126,9 @@ pub fn wait_ipc_event(
 }
 
 pub struct SourceFds {
+    pub host: i32,
+    pub windows: i32,
+    pub catalog: i32,
     pub clipboard: i32,
     pub images: i32,
     pub desktop: i32,
@@ -298,6 +323,21 @@ impl Watch {
             },
             libc::pollfd {
                 fd: sources.desktop,
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: sources.host,
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: sources.windows,
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: sources.catalog,
                 events: libc::POLLIN,
                 revents: 0,
             },

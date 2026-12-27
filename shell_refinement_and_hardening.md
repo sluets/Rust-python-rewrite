@@ -2,7 +2,19 @@
 
 ## Current checklist · 27 December 2026 · Rev 0.2-dev16
 
-The latest shell commit, `e4b27a8`, records the plan to leave the bar running and watch for reliability issues. The current working tree includes the directory watcher, reload diagnostics, concurrent edit and gradient fixes.
+**Current scope** — Focus on refining and testing the existing shell. New features are on hold. Use the [file guide](docs/FILE_GUIDE.md) to trace a problem from the affected view to its settings, action handler and service.
+
+### Home single-process handoff
+
+The home PC is running `--app live-shell` as PID 224469. The bar, notifications and seven desktop utilities share a Wayland event loop and renderer. Music remains independent. The working tree is based on `1004353` and includes uncommitted changes and two new files, `src/app/host.rs` and `tests/host_fixture.py`. Preserve them when resuming. The paired service build is saved at `target/pre-host-shell-lab`. The earlier binary from before the playback and tray fixes is `target/pre-resident-rebuild-shell-lab`.
+
+- [x] Rebuild the two services, verify ownership, then build and exercise the combined host privately and switch the home desktop to it. [Results](FEATURES.md#home-resident-shell--27-december-2026)
+- [x] Read back the user's home window rules and check Hyprland configuration errors. [Window rules](README.md#hyprland-window-rules)
+- [ ] Verify placement and focus when opening and reopening each utility, including switching away from Calculator, Timer and Theme.
+- [ ] Run the home endurance test on the combined host. Record the initial and final ownership, reservations, thread and descriptor counts, RSS/PSS and CPU ticks, plus any errors and recovery times. Exercise overlapping utility windows and ordinary desktop use. A fresh login, physical hotplug, suspend and resume are separate checks.
+- [ ] Verify prolonged tray and audio recovery, concurrent picker interaction and editor changes, including the one outstanding two-output timeout. Repeat the single-process checks on the laptop when available.
+
+For a fresh build use `./restart.sh --stop`, the locked offline build with repository-local Cargo, temporary and cache directories, `./run.sh --check-config` and `./restart.sh host`. Use `./restart.sh separate` for the two-service fallback. The isolated test copy is under `target/local-tmp/host-test`. Run `python3 -IB tests/host_fixture.py --live` from the main checkout to keep Unix socket paths short. It uses a private bus and visible, non-reserving test surfaces. Do not change Hyprland configuration.
 
 - [x] Audit the 13 main TOML files and 37 presets. Verify last-good reload on two simulated bars and a simulated notification under AMD Hyprland. [Audit and evidence](docs/CONFIGURATION_AUDIT.md#evidence-and-remaining-checks)
 - [x] Match the preview to the bar glyphs and four button states. Add independent active and hover effects, color source labels, preset restoration and draft height validation. The user approved compact tray spacing and hover expansion. [Editor and tray checks](FEATURES.md#theme-draft-validation--26-december-2026)
@@ -18,10 +30,10 @@ The latest shell commit, `e4b27a8`, records the plan to leave the bar running an
 - [ ] **Deferred on the work laptop** — Check launcher behavior when the user returns. If the delay recurs, compare login and post-inactivity startup with ten warm starts. [Profiling procedure](docs/LAUNCHER.md#startup-profiling)
 - [x] Add launcher copy and paste, including URL entry. Verify keyboard mapping, query editing and transfers on a private Wayland peer. [Results](FEATURES.md#launcher-clipboard--26-december-2026)
 - [x] Verify desktop copy and paste with targeted shortcuts on DP-1. The selection cleared on launcher exit. [Desktop results](FEATURES.md#desktop-launcher-clipboard--27-december-2026)
-- [ ] Verify the physical keyboard shortcuts. [Launcher guide](docs/LAUNCHER.md#clipboard)
+- [x] The user confirmed launcher copy and paste with the physical keyboard on the home desktop. [Launcher guide](docs/LAUNCHER.md#clipboard)
 - [x] Review home startup, loaded bindings, service ownership, applet registration and reservations. Verify repeat startup and tiled window bounds on both monitors. [Home results](FEATURES.md#home-startup-and-service-ownership--26-december-2026)
 - [x] Accept temporary Dunst activation when the Rust daemon is down. The user plans to remove Dunst later.
-- [ ] Verify fresh home login and interactive bindings.
+- [ ] Verify fresh home login and the remaining interactive bindings.
 - [ ] Retest laptop startup after the 21 December output registry failure and verify physical hotplug.
 - [x] Verify seek, elapsed time and player loss during a drag in an isolated Spotify panel. Check live audio discovery. [Results](FEATURES.md#media-seeking-and-player-recovery--26-december-2026)
 - [x] Hold the requested position through seek release in both timelines. Verify a delayed position update on AMD and a paused timeout in the view tests. [Frame trace](FEATURES.md#seek-slider-after-release--27-december-2026)
@@ -30,16 +42,20 @@ The latest shell commit, `e4b27a8`, records the plan to leave the bar running an
 - [x] Exercise a short MPRIS burst and a delayed Position request. Verify both bars reload during the delay and recover afterward. [Results](FEATURES.md#mpris-burst-and-delayed-player--27-december-2026)
 - [x] Exercise a stalled tray menu, malformed replies and owner replacement with an open popup. Verify both bars still render and the new item receives clicks. [Results](FEATURES.md#tray-menu-faults-and-owner-replacement--27-december-2026)
 - [x] Exercise the installed tray menus on both home displays, the Topping output slider, one-shot alarm delivery and a small live Spotify seek. [Desktop results](FEATURES.md#home-desktop-controls-and-spotify-timing--27-december-2026)
-- [ ] Check a larger Spotify seek with physical pointer input and follow up on the 1.924-second timing gap during sustained playback. Repeat the installed tray, audio and alarm checks on the laptop.
+- [x] Check Spotify seeking with the physical mouse and follow up on the timing gap. Align the progress redraw with the playback clock. [Timing results](FEATURES.md#home-playback-and-launcher-follow-up--27-december-2026)
+- [ ] Repeat the installed tray, audio and alarm checks on the laptop.
 - [x] Run the five-minute AMD notification workload and private bus recovery. Verify close counts, layer cleanup, idle CPU and resource samples. [Results](FEATURES.md#notification-stress-and-service-recovery--27-december-2026)
 - [x] Verify private bar and daemon relaunch after forced exits, including layer cleanup, tray watcher ownership and the existing per-output bar toggle. [Recovery results](FEATURES.md#isolated-shell-process-recovery--27-december-2026)
-- [ ] Establish comparable laptop and desktop baselines. Exercise remaining service faults, sustained traffic and endurance. The home sample covers one point after 8 hours 16 minutes. [Earlier reliability evidence](FEATURES.md#reliability-round-3--helper-and-worker-failures--18-december-2026)
+- [x] Exercise media owner loss during a delayed request, oversized notification hints, sender loss and replacements during a theme reload. [Home checks](FEATURES.md#home-playback-and-launcher-follow-up--27-december-2026)
+- [x] Run the 30-minute home notification stress test and compare tray retry memory before and after cleanup. [Home results](FEATURES.md#home-playback-and-launcher-follow-up--27-december-2026)
+- [ ] Repeat sustained bar tests during longer service outages and compare with an idle run. Investigate the intermittent two-output frame timeout.
+- [ ] Establish comparable laptop and desktop baselines. Exercise remaining service faults and endurance. [Earlier reliability evidence](FEATURES.md#reliability-round-3--helper-and-worker-failures--18-december-2026)
 
 ## Purpose and scope
 
 The existing shell is functionally sufficient. The bar is reported to run well on both the laptop and desktop. Freeze major feature expansion; prioritize visual consistency, customization, responsiveness, reliability and data integrity. The original goal is a cohesive desktop whose shell applications, including the file manager, can be styled from one theme editor.
 
-Use this checklist for current shell work, the [changelog](CHANGELOG.md) for changes and the [verification ledger](FEATURES.md) for results. The [release plan](RELEASE_1.0_PLAN.md) describes proposed work. File-manager development and process consolidation are deferred. Audit the current Git revision before implementing changes.
+Use this checklist for current shell work, the [changelog](CHANGELOG.md) for changes and the [verification ledger](FEATURES.md) for results. The [release plan](RELEASE_1.0_PLAN.md) describes proposed work. File-manager development remains deferred. The home desktop now uses the combined shell. Audit the current Git revision before implementing changes.
 
 ## 1. Non-negotiable Hyprland ownership boundary
 
@@ -149,7 +165,7 @@ Acceptance criteria: no unexpected crashes or UI hangs during agreed tests; no u
 
 ## 7. Remaining implementation order
 
-1. Verify physical keyboard shortcuts, fresh login and interactive bindings. Resume laptop profiling when available.
+1. Exercise the combined home host through normal use and endurance testing. Verify fresh login and remaining interactive bindings. Resume laptop profiling when available.
 2. Capture comparable baselines and test bar and notification recovery. Fix measured failures incrementally.
 3. Review the audit findings and perform approved cleanup or migration while preserving current appearance.
 4. Run regression and endurance tests on both machines and review results before further changes.

@@ -2,6 +2,7 @@
 mod actions;
 mod clipboard;
 mod dismiss;
+mod host;
 mod input;
 mod instance;
 mod runtime;
@@ -10,6 +11,7 @@ mod timer;
 mod tooltip;
 mod wayland;
 
+pub(crate) use host::forward as forward_utility;
 pub(crate) use runtime::run;
 
 use crate::Id;
@@ -53,6 +55,7 @@ type Q = QueueHandle<App>;
 const WALL: Id = PREVIEW + 1;
 const PREVIEW: Id = u32::MAX - 9;
 const TOOLTIP: Id = PREVIEW - 1;
+const WINDOWS: Id = TOOLTIP - 1;
 enum Role {
     Overlay(layer::ZwlrLayerSurfaceV1),
     Lab(xdg_surface::XdgSurface, xdg_toplevel::XdgToplevel),
@@ -173,6 +176,10 @@ struct Globals {
     seat: Option<(u32, wl_seat::WlSeat)>,
 }
 struct App {
+    host: Option<host::Host>,
+    window_model: Option<MockProvider>,
+    close_launcher: bool,
+    close_switcher: bool,
     profile_startup: bool,
     surfaces: HashMap<Id, Surface>,
     globals: Globals,
@@ -230,6 +237,7 @@ fn surface_kind(id: Id) -> SurfaceKind {
     match id {
         0 => SurfaceKind::Lab,
         TOOLTIP => SurfaceKind::Tooltip,
+        WINDOWS => SurfaceKind::Preview(0),
         PREVIEW.. => SurfaceKind::Preview((id - PREVIEW) as usize),
         _ => SurfaceKind::Bar,
     }

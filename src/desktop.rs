@@ -432,12 +432,14 @@ impl Catalog {
                     return gio::launch_url(url).map(|()| self.state.visited(url.clone()));
                 }
                 if let Some(mode) = entry.builtin {
-                    let mut command = Command::new(std::env::current_exe()?);
-                    command.args(["--app", if mode == "timer" { "live-timer" } else { mode }]);
-                    if allow_software {
-                        command.arg("--allow-software");
+                    if !crate::app::forward_utility(mode)? {
+                        let mut command = Command::new(std::env::current_exe()?);
+                        command.args(["--app", if mode == "timer" { "live-timer" } else { mode }]);
+                        if allow_software {
+                            command.arg("--allow-software");
+                        }
+                        command.spawn()?;
                     }
-                    command.spawn()?;
                 } else if !gio::reuse_open_window(entry)? {
                     gio::launch(entry)?;
                     eprintln!("Desktop launch accepted");

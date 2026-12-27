@@ -75,9 +75,23 @@ def idle_sample(label, seconds=2):
 
 
 def layers():
-    entries = subprocess.check_output(["hyprctl", "layers"], text=True)
+    entries = subprocess.check_output(["hyprctl", "layers"], text=True, timeout=2)
     return [line.strip() for line in entries.splitlines()
             if f"namespace: {NAMESPACE}," in line and f"pid: {PID}" in line]
+
+
+def expect_layers(count):
+    # A cold first frame can take longer than a burst of D-Bus requests.
+    start = time.monotonic()
+    while True:
+        observed = layers()
+        elapsed = time.monotonic() - start
+        if len(observed) == count:
+            print(f"Layers={count} after {elapsed:.3f}s", flush=True)
+            return observed
+        if len(observed) > 1 or elapsed >= 2:
+            raise AssertionError(f"Expected {count} layers after {elapsed:.3f}s, got {observed}")
+        time.sleep(.025)
 
 
 def pixel_hint(index, alpha=True):
@@ -131,9 +145,7 @@ try:
                 expected[previous, 4] += 1
             previous = id_
         await_closed(expected)
-        time.sleep(.12)
-        observed = layers()
-        assert len(observed) == 1, observed
+        observed = expect_layers(1)
         print("Single live overlay:", observed[0], flush=True)
         close(previous)
         expected[previous, 3] += 1
@@ -159,8 +171,7 @@ try:
         print("Replacement preserved single overlay:", observed[0], flush=True)
         close(id_)
         expected[id_, 3] += 1
-        time.sleep(.1)
-        assert not layers(), "Closed layer still present"
+        expect_layers(0)
         memory(f"round {round_} complete")
 
     print("EXPIRY: 30 individually expiring notifications", flush=True)
@@ -168,9 +179,8 @@ try:
         id_ = notify(f"Expiry {index + 1}/30", timeout=45)
         close(id_, 1)
         expected[id_, 1] += 1
-    time.sleep(.1)
+    expect_layers(0)
     drain()
-    assert not layers(), layers()
     for id_ in [*list(ids)[:4], 0]:
         try:
             client.CloseNotification(dbus.UInt32(id_), timeout=2)
