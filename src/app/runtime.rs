@@ -270,7 +270,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         model.launcher_status("Loading applications…".into());
     }
     let wallpaper_picker = if live_wallpaper {
-        let (picker, status) = crate::wallpaper::Picker::open()?;
+        let (picker, status) = crate::wallpaper::Picker::open(None)?;
         eprintln!("Wallpaper picker: {status}");
         model.set_wallpapers(picker.previews(), status);
         Some(picker)
@@ -373,6 +373,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         desktop_launcher: None,
         catalog_startup,
         wallpaper_picker,
+        wallpaper_recovery: None,
         power_feed,
         debug,
         menu_anchors: [None; 10],
@@ -410,6 +411,9 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("Notification daemon listening on org.freedesktop.Notifications");
     }
     if combined {
+        app.wallpaper_recovery = Some(crate::wallpaper::Recovery::start(
+            &app.globals.output_names,
+        )?);
         app.host = Some(host::Host::start()?);
         eprintln!("Resident shell ready");
     }

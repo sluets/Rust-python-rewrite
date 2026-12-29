@@ -22,9 +22,10 @@ pub enum Control {
     Size,
     Opacity,
     Role(usize),
-    BarPanel,
+    Tab(EditorTab),
     BarEffect(bool),
     ClearEffects,
+    ClearPressed,
     NoHoverFill,
     Palette,
     PalettePage(usize),
@@ -37,7 +38,15 @@ pub enum Control {
     Restore,
     Close,
 }
-const ROLES: [&str; 14] = [
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum EditorTab {
+    ThemeColors,
+    BarEffects,
+}
+
+const PRESSED_COLOR: usize = 14;
+const ROLES: [&str; 15] = [
     "background",
     "panel",
     "foreground",
@@ -52,6 +61,24 @@ const ROLES: [&str; 14] = [
     "hover_text",
     "hover_color",
     "hover_background",
+    "pressed_color",
+];
+const ROLE_LABELS: [&str; ROLES.len()] = [
+    "Background",
+    "Panel",
+    "Foreground",
+    "Accent",
+    "Secondary",
+    "Border 1",
+    "Border 2",
+    "Hover",
+    "Selected",
+    "Active text",
+    "Active accent",
+    "Hover text",
+    "Hover accent",
+    "Hover background",
+    "Pressed color",
 ];
 const EFFECTS: [(&str, &str); 13] = [
     ("inherit", "Bar default"),
@@ -90,7 +117,7 @@ pub struct ThemeEditor {
     selected: usize,
     target: Option<usize>,
     copied_color: Option<[u8; 4]>,
-    bar_panel: bool,
+    tab: EditorTab,
     fonts: Vec<String>,
     options: Vec<String>,
     cursor: usize,
@@ -148,11 +175,11 @@ impl ThemeEditor {
     }
     fn bar_color(&self, i: usize) -> crate::config::ResolvedColor {
         let (theme, bar) = &self.preview;
-        let (text, accent) = bar.resolved_colors(theme, i >= 11);
         match i {
-            9 | 11 => text,
             13 => bar.resolved_background(theme),
-            _ => accent,
+            PRESSED_COLOR => bar.resolved_pressed(theme),
+            9 | 11 => bar.resolved_colors(theme, i == 11).0,
+            _ => bar.resolved_colors(theme, i == 12).1,
         }
     }
     fn role_color(&self, i: usize) -> [u8; 4] {
@@ -197,7 +224,12 @@ impl ThemeEditor {
     fn group(&self, key: &str) -> &'static [&'static str] {
         if matches!(
             key,
-            "active_text" | "active_color" | "hover_text" | "hover_color" | "hover_background"
+            "active_text"
+                | "active_color"
+                | "hover_text"
+                | "hover_color"
+                | "hover_background"
+                | "pressed_color"
         ) {
             &["bar_effects"]
         } else if matches!(key, "start" | "end") {
@@ -391,7 +423,13 @@ impl ThemeEditor {
             self.message = e;
         } else if matches!(
             id,
-            Swatch(_) | Channel(..) | PasteColor | Restore | ClearEffects | NoHoverFill
+            Swatch(_)
+                | Channel(..)
+                | PasteColor
+                | Restore
+                | ClearEffects
+                | ClearPressed
+                | NoHoverFill
         ) {
             self.refresh_preview();
         }
@@ -426,13 +464,14 @@ impl ThemeEditor {
                 let next = (ix + step).rem_euclid(self.names.len() as i32) as usize;
                 self.load_preset(&self.names[next].clone())?;
             }
-            BarPanel => {
-                self.bar_panel = !self.bar_panel;
-                self.target = None;
-                self.message = if self.bar_panel {
-                    "Choose a style or select a color to edit"
-                } else {
-                    "Editing palette · linked colors follow changes"
+            Tab(tab) => {
+                if self.tab != tab {
+                    self.tab = tab;
+                    self.target = None;
+                }
+                self.message = match tab {
+                    EditorTab::ThemeColors => "Choose a theme color or edit the palette",
+                    EditorTab::BarEffects => "Choose a style or select a color to edit",
                 }
                 .into();
             }
@@ -440,6 +479,20 @@ impl ThemeEditor {
                 self.global.remove("bar_effects");
                 self.target = None;
                 self.message = "Using bar defaults".into();
+            }
+            ClearPressed => {
+                if let Some(effects) = self
+                    .global
+                    .get_mut("bar_effects")
+                    .and_then(Item::as_table_like_mut)
+                {
+                    effects.remove(ROLES[PRESSED_COLOR]);
+                    if effects.is_empty() {
+                        self.global.remove("bar_effects");
+                    }
+                }
+                self.target = Some(PRESSED_COLOR);
+                self.message = "Using the default pressed color".into();
             }
             NoHoverFill => {
                 self.target = Some(13);
@@ -506,6 +559,20 @@ impl ThemeEditor {
                     .iter()
                     .try_fold(doc.as_item(), |item, name| item.get(*name))
                     .and_then(|table| table.get(key));
+                // A reset may remove the last override and its table. Restore only
+                // the requested color, retaining the table's original formatting.
+                if group == ["bar_effects"]
+                    && let Some(item) = original
+                    && self.global.get("bar_effects").is_none()
+                {
+                    let mut effects = doc["bar_effects"].clone();
+                    if let Some(table) = effects.as_table_like_mut() {
+                        table.clear();
+                        table.insert(key, item.clone());
+                    }
+                    self.global["bar_effects"] = effects;
+                    return Ok(());
+                }
                 let Some(current) = group
                     .iter()
                     .try_fold(self.global.as_item_mut(), |item, name| item.get_mut(*name))
@@ -513,7 +580,21 @@ impl ThemeEditor {
                     return Ok(());
                 };
                 if let Some(item) = original {
+                    let was_removed = current.get(key).is_none();
                     current[key] = item.clone();
+                    if was_removed
+                        && group == ["bar_effects"]
+                        && let Some(table) = current.as_table_mut()
+                        && let Some(saved) = doc["bar_effects"].as_table()
+                    {
+                        // Restoring a removed entry should not leave a false dirty flag.
+                        let order = |name: &str| saved.iter().position(|(k, _)| k == name);
+                        table.sort_values_by(|a, _, b, _| {
+                            order(a.get())
+                                .unwrap_or(usize::MAX)
+                                .cmp(&order(b.get()).unwrap_or(usize::MAX))
+                        });
+                    }
                 } else if let Some(table) = current.as_table_like_mut() {
                     table.remove(key);
                     if group == ["bar_effects"] && table.is_empty() {
@@ -547,8 +628,13 @@ impl ThemeEditor {
                 self.message =
                     if i == 7 && (bar.effects.hover_text.is_some() || bar.hover.text.is_some()) {
                         "Shell hover text · The bar uses Bar effects → Hover text".into()
+                    } else if i >= 9 {
+                        format!("Editing {} · {}", ROLE_LABELS[i], self.bar_color(i).source)
                     } else {
-                        format!("Editing {} · choose a swatch or adjust RGBA", ROLES[i])
+                        format!(
+                            "Editing {} · choose a swatch or adjust RGBA",
+                            ROLE_LABELS[i]
+                        )
                     };
             }
             Apply => self.save(id, "")?,
@@ -604,7 +690,7 @@ mod tests {
             assert_eq!(scene.hit(670., 340.), Some(Action::Theme(Role(5))));
             assert_eq!(scene.hit(460., 380.), Some(Action::Theme(Role(6))));
             assert!(scene.paint.iter().any(
-                |paint| matches!(paint, Paint::Label(_, label, ..) if label == "border 1 $red")
+                |paint| matches!(paint, Paint::LeftLabel(_, label, ..) if label == "Border 1")
             ));
             editor.click(Role(5));
             editor.click(Channel(0, 55));
@@ -733,7 +819,7 @@ mod tests {
             );
             e.click(Role(0));
             e.click(CopyColor);
-            e.click(BarPanel);
+            e.click(Tab(EditorTab::BarEffects));
             e.click(Role(13));
             e.click(PasteColor);
             assert_eq!(e.role_color(13), e.role_color(0));
@@ -779,7 +865,7 @@ mod tests {
             e.click(Channel(3, 42));
             e.click(CopyColor);
             e.click(Restore);
-            e.click(BarPanel);
+            e.click(Tab(EditorTab::BarEffects));
             e.click(Role(11));
             e.click(PasteColor);
             assert_eq!(e.role_color(11)[3], 42);
@@ -793,11 +879,119 @@ mod tests {
         });
     }
     #[test]
+    fn pressed_color_uses_theme_override_then_bar_then_secondary() {
+        fixture("pressed-color", |e| {
+            let path = e.root.join("bar.toml");
+            e.click(Tab(EditorTab::BarEffects));
+            e.click(Role(PRESSED_COLOR));
+            assert_eq!(e.current_color(), e.color("blue"));
+            let bar = fs::read_to_string(&path)
+                .unwrap()
+                .replace("[hover]", "[hover]\npressed = \"#12345678\"");
+            fs::write(&path, &bar).unwrap();
+            e.reload_bar();
+            assert_eq!(e.field_text(Hex), "#12345678");
+            e.click(Swatch(e.selected));
+            assert_eq!(e.current_color(), e.color("yellow"));
+            e.click(Channel(3, 128));
+            assert_eq!(e.role(PRESSED_COLOR), "#fabd2f80");
+            e.click(Restore);
+            assert!(!e.dirty());
+            assert_eq!(e.field_text(Hex), "#12345678");
+            e.click(Swatch(e.selected));
+            e.click(Apply);
+            e.click(ClearPressed);
+            assert!(e.global.get("bar_effects").is_none());
+            e.click(Restore);
+            assert!(!e.dirty());
+            e.click(NoHoverFill);
+            e.click(Apply);
+            let mut reopened = ThemeEditor::open(&e.root, None).unwrap();
+            assert_eq!(reopened.role(PRESSED_COLOR), "$yellow");
+            reopened.click(Tab(EditorTab::BarEffects));
+            reopened.click(ClearPressed);
+            assert_eq!(reopened.field_text(Hex), "#12345678");
+            assert_eq!(reopened.role(13), "#00000000");
+            reopened.click(Restore);
+            assert!(!reopened.dirty());
+            assert_eq!(fs::read_to_string(path).unwrap(), bar);
+        });
+    }
+    #[test]
     fn bar_effects_round_trip_independently_and_cancel_without_writing() {
+        use crate::{state::Action, widgets::Paint};
         fixture("effects", |e| {
             let bar_path = e.root.join("bar.toml");
             let bar = fs::read_to_string(&bar_path).unwrap();
-            e.click(BarPanel);
+            let scene = |editor: &ThemeEditor| {
+                editor.scene(
+                    (880., 668.),
+                    None,
+                    None,
+                    &editor.preview.0,
+                    |_, size, _, _| size,
+                )
+            };
+            let colors = Tab(EditorTab::ThemeColors);
+            let effects = Tab(EditorTab::BarEffects);
+            assert_eq!(e.tab, EditorTab::ThemeColors);
+            assert_eq!(scene(e).hit(550., 230.), Some(Action::Theme(colors)));
+            assert_eq!(scene(e).hit(755., 230.), Some(Action::Theme(effects)));
+            e.click(effects);
+            assert_eq!(scene(e).hit(550., 230.), Some(Action::Theme(colors)));
+            assert_eq!(scene(e).hit(755., 230.), Some(Action::Theme(effects)));
+            let grid = scene(e);
+            for (row, controls) in [
+                [None, Some(BarEffect(false))],
+                [Some(Role(9)), Some(Role(10))],
+                [None, Some(BarEffect(true))],
+                [Some(Role(11)), Some(Role(12))],
+                [Some(Role(13)), Some(NoHoverFill)],
+                [Some(Role(PRESSED_COLOR)), Some(ClearPressed)],
+                [Some(ClearEffects), Some(Palette)],
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                for (column, control) in controls.into_iter().enumerate() {
+                    let Some(control) = control else { continue };
+                    let bounds = crate::layout::Rect(
+                        452. + column as f32 * 206.,
+                        248. + row as f32 * 41.,
+                        198.,
+                        35.,
+                    );
+                    assert!(grid.hits.contains(&(bounds, Action::Theme(control))));
+                }
+            }
+            assert!(scene(e).paint.iter().any(
+                |paint| matches!(paint, Paint::LeftLabel(_, label, ..) if label == "Hover text")
+            ));
+            for (hover, button_y) in [(false, 248.), (true, 330.)] {
+                let trigger = BarEffect(hover);
+                e.click(trigger);
+                let menu = scene(e);
+                assert_eq!(menu.hit(755., button_y + 19.), Some(Action::Theme(trigger)));
+                assert_eq!(menu.hit(755., button_y + 56.), Some(Action::Theme(Pick(0))));
+                assert_eq!(
+                    menu.hit(600., button_y + 56.),
+                    grid.hit(600., button_y + 56.)
+                );
+                assert_eq!(
+                    menu.hit(850., button_y + 216.),
+                    Some(Action::Theme(Page(7)))
+                );
+                e.click(Page(7));
+                assert_eq!(e.cursor, 7);
+                e.key(Key::End);
+                assert_eq!(
+                    scene(e).hit(755., button_y + 214.),
+                    Some(Action::Theme(Pick(12)))
+                );
+                e.click(trigger);
+                assert!(!e.in_menu());
+                assert!(!e.dirty());
+            }
             e.click(BarEffect(false));
             e.key(Key::Down);
             e.key(Key::Escape);
@@ -818,6 +1012,12 @@ mod tests {
             }
             e.key(Key::Enter);
             assert_eq!(e.role(10), "$yellow");
+            assert_eq!(e.role_color(11), [170, 187, 204, 128]);
+            e.click(effects);
+            assert_eq!(e.target, Some(11));
+            e.click(colors);
+            assert_eq!(e.tab, EditorTab::ThemeColors);
+            assert_eq!(e.target, None);
             assert_eq!(e.role_color(11), [170, 187, 204, 128]);
             assert_eq!(
                 fs::read_to_string(e.root.join("theme.toml")).unwrap(),
@@ -1158,7 +1358,7 @@ mod tests {
                 e.key(Key::Text(ch));
             }
             e.key(Key::Enter);
-            e.click(BarPanel);
+            e.click(Tab(EditorTab::BarEffects));
             e.click(NoHoverFill);
             e.click(Apply);
             let saved = e.base.clone();

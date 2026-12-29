@@ -231,7 +231,7 @@ impl<'a> BarStyle<'a> {
             return;
         }
         let top = if pressed {
-            hover.pressed.unwrap_or(self.theme.secondary)
+            self.bar.resolved_pressed(self.theme).value
         } else {
             bg
         };
@@ -267,7 +267,7 @@ impl<'a> BarStyle<'a> {
                     0.
                 };
                 let top = if pressed {
-                    self.bar.hover.pressed.unwrap_or(self.theme.secondary)
+                    self.bar.resolved_pressed(self.theme).value
                 } else {
                     accent
                 };
@@ -275,7 +275,7 @@ impl<'a> BarStyle<'a> {
             }
             Effect::Outline => {
                 let bg = if pressed {
-                    self.bar.hover.pressed.unwrap_or(self.theme.secondary)
+                    self.bar.resolved_pressed(self.theme).value
                 } else if hot {
                     self.bar.effects.hover_background.unwrap_or([0.; 4])
                 } else {
@@ -1025,6 +1025,8 @@ fn preview_matches_live_utility_paint_in_all_four_states() {
     config.bar.hover.utility_size = Some(23);
     config.bar.hover.bold = Some(true);
     config.bar.hover.pressed = Some([1., 0., 0., 1.]);
+    let pressed_color = [0.2, 0.3, 0.4, 0.5];
+    config.bar.effects.pressed_color = Some(pressed_color);
     config.bar.hover.border = Some([0., 1., 0., 1.]);
     let measure =
         |text: &str, size: f32, _: &str, _: bool| text.chars().count() as f32 * size * 0.5;
@@ -1093,6 +1095,10 @@ fn preview_matches_live_utility_paint_in_all_four_states() {
             })
         };
         assert_eq!(fill(&preview, sample), fill(&live, target));
+        assert_eq!(
+            fill(&live, target).is_some_and(|(top, ..)| top == pressed_color),
+            i == 3
+        );
     }
 }
 

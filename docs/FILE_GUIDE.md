@@ -145,6 +145,7 @@ Paths below are relative to [src/](../src/). For a misplaced button, start with 
 | [tools/timer.rs](../src/tools/timer.rs) | Tracks countdowns, stopwatch laps, alarms and editing state. |
 | [power.rs](../src/power.rs) | Runs power actions on a worker and schedules delayed display blanking through Hyprland. |
 | [wallpaper.rs](../src/wallpaper.rs) | Scans the gallery, pairs originals with thumbnails and sends selections to awww. |
+| [wallpaper/recovery.rs](../src/wallpaper/recovery.rs) | Checks awww after Wayland output announcements and requests a cached restore for a black output. |
 | [audio.rs](../src/audio.rs) | Holds output state, volume icons and requests for system and music stream controls. |
 | [audio/pulse.rs](../src/audio/pulse.rs) | Subscribes to PulseAudio-compatible events and handles volume, mute and output changes. |
 | [tray.rs](../src/tray.rs) | Defines tray items, menus and requests shared between the GUI and worker. |

@@ -201,6 +201,7 @@ struct App {
     workspace_feed: Option<crate::hyprland::workspaces::Feed>,
     window_switcher: Option<crate::hyprland::windows::Switcher>,
     wallpaper_picker: Option<crate::wallpaper::Picker>,
+    wallpaper_recovery: Option<crate::wallpaper::Recovery>,
     power_feed: Option<crate::power::Feed>,
     desktop_launcher: Option<crate::desktop::Catalog>,
     catalog_startup: Option<crate::desktop::CatalogStartup>,

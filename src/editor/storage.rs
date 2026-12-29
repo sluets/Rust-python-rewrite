@@ -221,7 +221,7 @@ impl ThemeEditor {
             selected,
             target: None,
             copied_color: None,
-            bar_panel: false,
+            tab: EditorTab::ThemeColors,
             fonts: vec![],
             options: vec![],
             cursor: 0,
@@ -239,7 +239,7 @@ impl ThemeEditor {
         }
         next.message = "Preset preview · Apply to use this theme".into();
         next.fonts = std::mem::take(&mut self.fonts);
-        next.bar_panel = self.bar_panel;
+        next.tab = self.tab;
         next.copied_color = self.copied_color;
         *self = next;
         Ok(())

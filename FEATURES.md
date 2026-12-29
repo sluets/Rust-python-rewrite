@@ -1,5 +1,31 @@
 # Verification ledger
 
+## Wallpaper recovery · 29 December 2026
+
+**Live desktop** — On the AMD home PC, awww 0.12.1 reported black on DP-2 and Hyprland listed no background layer there. DP-1 displayed the stripes PNG. The shell's cache held the JPEG for both outputs, while the daemon's default cache held the stripes PNG. A manual restore using the shell cache and `--outputs DP-2` returned the JPEG and its 2560×1440 layer. After restarting the rebuilt host, both images and both bars were present. PID 90879 owned notifications and the StatusNotifier watcher. The physical power cycle remains open.
+
+**Build and simulated tests** — Locked offline release build, formatting and active configuration checks passed. Six wallpaper tests passed with local Unix socket access. The fake client accepted exactly one DP-2 restore while DP-1 displayed a different image. The separate surfaceless GLES test retained 72 previews. The restricted sandbox interrupted worker communication in the picker and renderer tests. Both passed with local socket access.
+
+## Home overnight run · 27–28 December 2026
+
+**Live desktop** — The eight-hour observation ran from 23:19:16 to 07:19:16 Eastern on AMD with Hyprland 0.57.2. The checkout was dirty at `d9b01e2`. The running binary's SHA-256 was `3a809a007d429a18988c5de9e36919b5285d875a2127b622081a65febde62415`. PID 867 owned notifications and the StatusNotifier watcher at both endpoints and at the morning follow-up. DP-1 and DP-2 each had one bar reserving 51 px at all three checks.
+
+The local report `target/overnight-20261227.jsonl` contained 481 samples with a maximum gap of 60.062 seconds, zero diagnostic keyword matches and no recorded owner changes. RSS rose from 76,224 to 79,940 KiB and peaked at 80,084 KiB. PSS fell from 41,284 to 40,976 KiB after peaking at 47,310 KiB. Threads went from 21 to 20 and descriptors from 46 to 45. CPU rose from 31 to 73 ticks at 100 Hz, equivalent to 0.42 seconds during the run.
+
+Hyprland reported four monitor removals and three additions. Both bars were present at the end. The event records lacked output identities and layer owners, so individual recovery times remain unknown. System-wide AMD utilization had a median of 0% and reached 98% during the morning period when the user reported playing a game. The eight-hour check covered idle time and ordinary desktop use. Longer endurance and synthetic stress remain open.
+
+## Theme editor tabs · 27 December 2026
+
+**Build checks** — Rust 1.90.0 formatting, locked all-target checks, strict Clippy, release build and configuration validation passed.
+
+**Simulated checks** — 210 ordinary tests and four AMD offscreen checks passed. Editor tests covered direct tab selection, repeated clicks, draft preservation, gradient labels, color round trips and the bounds of all twelve Bar effects controls in the default layout. Inspected both tabs in the 880 × 668 render with the default fixture and a copy of the active Nord draft. The Nord run used the fixture’s outer window styling. After aligning Bar effects in two columns, the Theme colors render matched the prior pixels exactly. Verified each dropdown opens below its own trigger, with seven visible rows, paging, keyboard navigation and dismissal without changing the draft. Compared both open menus against the closed render. The preview remained pixel-identical and the closed panels, font and preset menus matched the preceding build.
+
+**Pressed color** — Verified palette links, alpha, precedence, Apply, Use default and Restore. The first run exposed a false unsaved flag when restoring a removed override. Corrected entry order and restoration of a removed table. The final run passed. Two Nord renders confirmed that the default preview matched the previous build and assigning red changed only the Pressed column within the preview. The live-bar scene fixture matched the preview.
+
+**Home desktop** — Restarted the combined host with the new binary. PID 293786 owned the tray watcher and notification service with two active outputs. The isolated standalone Theme editor opened at 880 × 668, floating and centered within half a logical pixel of the usable area. The initial Calculator focus check timed out. On retry Calculator gained focus and both windows reopened at their original addresses. The editor accepted and reverted a pressed fallback change in its copied bar.toml.
+
+A separate combined host with a private bus and non-reserving bars mapped Theme, Calculator and Timer as floating windows. Reopening each on the same workspace restored focus to its existing window. Both display reservations and the original focus matched after cleanup. Other utility placements and cross-workspace reopening remain open.
+
 ## File manager checkout verification · 27 December 2026
 
 The standalone file manager now uses its own Cargo cache. Its local commit `2f57781` records the script updates, offline builds, 71 copy cases, 71 journal audits, five tree cases and four moved tree read-backs. These checks ran in the file-manager checkout. See the [home handoff](switch-home.txt).

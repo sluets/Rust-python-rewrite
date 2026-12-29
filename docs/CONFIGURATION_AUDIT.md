@@ -53,9 +53,9 @@ The launch scripts run from the checkout. The Rust process reads paths relative 
 | style.border, animation_ms | Required 0–6 px and 0–2000 ms. A zero border suppresses the frame stroke. Animation duration controls playground motion and burst behavior. Live media, music and notification title changes use a nonzero setting to enable their own timing. |
 | border_gradient or style.border_gradient | Optional. enabled, start and end required for a complete table. angle defaults to 0 degrees. A disabled or absent gradient uses the accent stroke. |
 | bar_effects.active, hover | Optional, default inherit. Choices are square, round, curly, angle, bars, no_brackets, underline, overline, outline, fill, pill and text_only. The active effect targets workspaces. Explicit bracket styles override brackets.enabled. Hover wins while the pointer is over the active workspace. |
-| bar_effects.active_text, active_color, hover_text, hover_color, hover_background | Optional palette links or literal colors. These override individual bar defaults. See the table below. |
+| bar_effects.active_text, active_color, hover_text, hover_color, hover_background, pressed_color | Optional palette links or literal colors. These override individual bar defaults. See the table below. |
 
-The editor exposes palette entries, the seven shared color roles, gradient endpoints when a shared table exists, font, size, opacity and bar effects. It preserves other validated fields when saving. It does not expose border width, gradient angle or enablement, radii or animation duration. Editing accent or secondary can materialize the previous inherited selected or hover value to preserve its appearance. Copy captures RGBA, while selecting a palette swatch links a role. The editor uses fixed design sizes for its control text and a preview with fixed sample columns. It cannot show every application-specific override. [Editor actions](../src/editor.rs#L197)
+The editor opens on **Theme colors** with the seven shared color roles, gradient endpoints when a shared table exists, font, size and opacity. **Bar effects** exposes the active and hover overrides and the pressed color. Both tabs show labeled swatches. The palette and hex editor stay available across tabs. It preserves other validated fields when saving. It does not expose border width, gradient angle or enablement, radii or animation duration. Editing accent or secondary can materialize the previous inherited selected or hover value to preserve its appearance. Copy captures RGBA, while selecting a palette swatch links a role. The editor uses fixed design sizes for its control text and a preview with fixed sample columns. It cannot show every application-specific override. [Editor actions](../src/editor.rs#L197)
 
 ## Bar inventory and precedence
 
@@ -85,6 +85,7 @@ The editor exposes palette entries, the seven shared color roles, gradient endpo
 | Hover text | bar_effects.hover_text → hover.text in bar.toml → resolved style.hover → secondary |
 | Hover marks | bar_effects.hover_color → hover.brackets in bar.toml → hover text |
 | Hover background | bar_effects.hover_background → hover.background in bar.toml → panel |
+| Pressed color | bar_effects.pressed_color → hover.pressed in bar.toml → resolved secondary |
 
 The current working Nord copy sets hover_color to #81a1c1 and hover_background to #00000000. The bar therefore displays aqua text, blue marks and no fill with the inherited bracket style. The bundled Nord preset has no bar_effects table. Resetting to it restores the local yellow marks and bg1 fill after Apply. A zero-alpha background can still have a configured border. Fill and pill use the accent for their fill. Text only suppresses decoration. Line and outline styles use an explicit theme hover background when supplied. The pressed state can add its own feedback.
 
@@ -110,7 +111,7 @@ Window mode delegates placement to the compositor. Overlay modes use center or a
 | timer.toml | 444×324 window, 1 | 320×260 | Time tools use item dimensions and gap. The live timer may open through the resident bar. |
 | playground.toml | 780×700 window, 1 | 140×140 | Window required. switch_height 32–130 required. Optional editor_scale and music_scale inherit scale. Editor and music use their own base dimensions. Playground ignores show_close. |
 
-[Wallpaper settings](../src/wallpaper.rs#L27) default to transition_type random, transition_duration 2 seconds, transition_fps 60, transition_step omitted, transition_angle 45, transition_pos center, transition_bezier 0.54,0,0.34,0.99, transition_wave 20,20, invert_y false, resize crop, crop_gravity center, fill_color 000000ff and filter Lanczos3. The current file selects wipe. The loader checks allowed transition, resize, gravity and filter names, finite numeric values, positive FPS and optional step, and the required numeric list lengths. The client owns the actual transition.
+[Wallpaper settings](../src/wallpaper.rs#L29) default to transition_type random, transition_duration 2 seconds, transition_fps 60, transition_step omitted, transition_angle 45, transition_pos center, transition_bezier 0.54,0,0.34,0.99, transition_wave 20,20, invert_y false, resize crop, crop_gravity center, fill_color 000000ff and filter Lanczos3. The current file selects wipe. The loader checks allowed transition, resize, gravity and filter names, finite numeric values, positive FPS and optional step, and the required numeric list lengths. The client owns the actual transition.
 
 ## Reload and failure behavior
 

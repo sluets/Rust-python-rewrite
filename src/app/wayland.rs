@@ -93,6 +93,9 @@ handler!(wl_registry, WlRegistry, (), |a, r, e, _id, q| {
             if let Some(out) = g.outputs.remove(&name) {
                 a.notification_suspended = false;
                 g.output_names.remove(&name);
+                if let Some(recovery) = &mut a.wallpaper_recovery {
+                    recovery.remove(name);
+                }
                 a.surfaces.remove(&name);
                 a.dismiss.remove(name);
                 g.closed.remove(&name);
@@ -112,6 +115,9 @@ handler!(wl_registry, WlRegistry, (), |a, r, e, _id, q| {
 handler!(wl_output, WlOutput, Id, |a, _o, e, id, _q| {
     match e {
         wl_output::Event::Name { name } => {
+            if let Some(recovery) = &mut a.wallpaper_recovery {
+                recovery.add(*id, &name);
+            }
             a.globals.output_names.insert(*id, name);
             if a.live_workspaces.is_some()
                 && let Some(surface) = a.surfaces.get_mut(id)

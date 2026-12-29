@@ -368,9 +368,9 @@ fn pixels() {
     let mut editor =
         crate::editor::ThemeEditor::open(std::path::Path::new("tests/theme"), None).unwrap();
     renderer.load_editor_fonts(&mut editor);
-    editor.click(crate::editor::Control::BarPanel);
-    editor.click(crate::editor::Control::BarEffect(false));
-    editor.key(crate::input::Key::End);
+    editor.click(crate::editor::Control::Tab(
+        crate::editor::EditorTab::BarEffects,
+    ));
     let effects_scene = editor.scene(
         (880., 668.),
         None,
@@ -378,8 +378,28 @@ fn pixels() {
         &cfg.theme,
         |text, size, font, bold| renderer.measure(text, size, font, bold),
     );
+    editor.click(crate::editor::Control::BarEffect(false));
+    let effects_menu = editor.scene(
+        (880., 668.),
+        None,
+        None,
+        &cfg.theme,
+        |text, size, font, bold| renderer.measure(text, size, font, bold),
+    );
     editor.key(crate::input::Key::Escape);
-    editor.click(crate::editor::Control::BarPanel);
+    editor.click(crate::editor::Control::BarEffect(true));
+    editor.key(crate::input::Key::End);
+    let hover_menu = editor.scene(
+        (880., 668.),
+        None,
+        None,
+        &cfg.theme,
+        |text, size, font, bold| renderer.measure(text, size, font, bold),
+    );
+    editor.key(crate::input::Key::Escape);
+    editor.click(crate::editor::Control::Tab(
+        crate::editor::EditorTab::ThemeColors,
+    ));
     editor.click(crate::editor::Control::Role(3));
     let selected_scene = editor.scene(
         (880., 668.),
@@ -428,6 +448,8 @@ fn pixels() {
         ),
         ("theme-presets", 880, 668, presets_scene),
         ("theme-bar-effects", 880, 668, effects_scene),
+        ("theme-bar-effects-menu", 880, 668, effects_menu),
+        ("theme-hover-menu", 880, 668, hover_menu),
         ("theme-selected", 880, 668, selected_scene),
         ("theme-fonts", 880, 668, fonts_scene),
         ("lab", 780, 700, view.lab(780., 700.)),

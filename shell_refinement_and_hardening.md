@@ -1,6 +1,6 @@
 # Rust Shell — Refinement, Theming and Hardening
 
-## Current checklist · 27 December 2026 · Rev 0.2-dev16
+## Current checklist · 29 December 2026 · Rev 0.2-dev16
 
 **Current scope** — Focus on refining and testing the existing shell. New features are on hold. Use the [file guide](docs/FILE_GUIDE.md) to trace a problem from the affected view to its settings, action handler and service.
 
@@ -12,14 +12,19 @@ The file manager has its own local repository at `~/Rust-file-manager/`. The [ho
 
 - [x] Rebuild the two services, verify ownership, then build and exercise the combined host privately and switch the home desktop to it. [Results](FEATURES.md#home-resident-shell--27-december-2026)
 - [x] Read back the user's home window rules and check Hyprland configuration errors. [Window rules](README.md#hyprland-window-rules)
-- [ ] Verify placement and focus when opening and reopening each utility, including switching away from Calculator, Timer and Theme.
-- [ ] Run the home endurance test on the combined host. Record the initial and final ownership, reservations, thread and descriptor counts, RSS/PSS and CPU ticks, plus any errors and recovery times. Exercise overlapping utility windows and ordinary desktop use. A fresh login, physical hotplug, suspend and resume are separate checks.
+- [x] Verify floating placement and same-workspace reopening for Theme, Calculator and Timer on an isolated combined host. [Results](FEATURES.md#theme-editor-tabs--27-december-2026)
+- [ ] Verify placement and reopening for the other utilities and check cross-workspace focus.
+- [x] Complete the [eight-hour home observation](FEATURES.md#home-overnight-run--2728-december-2026) and review ownership, reservations, resource trends and diagnostic counts.
+- [x] Restore DP-2 manually from the picker cache and verify separate images after a host restart. Exercise targeted recovery with a fake client. [Results](FEATURES.md#wallpaper-recovery--29-december-2026)
+- [ ] Select a different image for each output and verify the displayed image and background layer after a physical DP-2 power cycle.
+- [ ] Run the longer home endurance test on the combined host. Exercise overlapping utility windows and ordinary desktop use. Record errors and recovery times. A fresh login, physical hotplug, suspend and resume are separate checks.
 - [ ] Verify prolonged tray and audio recovery, concurrent picker interaction and editor changes, including the one outstanding two-output timeout. Repeat the single-process checks on the laptop when available.
 
 For a fresh build use `./restart.sh --stop`, the locked offline build with repository-local Cargo, temporary and cache directories, `./run.sh --check-config` and `./restart.sh host`. Use `./restart.sh separate` for the two-service fallback. The isolated test copy is under `target/local-tmp/host-test`. Run `python3 -IB tests/host_fixture.py --live` from the main checkout to keep Unix socket paths short. It uses a private bus and visible, non-reserving test surfaces. Do not change Hyprland configuration.
 
 - [x] Audit the 13 main TOML files and 37 presets. Verify last-good reload on two simulated bars and a simulated notification under AMD Hyprland. [Audit and evidence](docs/CONFIGURATION_AUDIT.md#evidence-and-remaining-checks)
-- [x] Match the preview to the bar glyphs and four button states. Add independent active and hover effects, color source labels, preset restoration and draft height validation. The user approved compact tray spacing and hover expansion. [Editor and tray checks](FEATURES.md#theme-draft-validation--26-december-2026)
+- [x] Keep Theme colors and Bar effects in fixed tabs. Verify direct selection, preserved drafts, labeled swatches, the two-column Bar effects grid and dropdowns anchored to their own buttons. Verify the pressed color override, fallback and restoration. [Results](FEATURES.md#theme-editor-tabs--27-december-2026)
+- [x] Match the preview to the bar glyphs and four button states. Add independent active and hover effects, color source reporting, preset restoration and draft height validation. The user approved compact tray spacing and hover expansion. [Editor and tray checks](FEATURES.md#theme-draft-validation--26-december-2026)
 - [x] Apply the shared theme to music before bar overrides. Verify the background change and restoration on an isolated player. [Music checks](FEATURES.md#shared-music-theme-and-bar-color-sources--26-december-2026)
 - [x] Verify single-instance reopening across regular workspaces and repeated service starts on AMD. Timer and the live power menu reuse bar-owned windows. Music stays independent. [Window and playback checks](FEATURES.md#single-instance-shell-utilities--26-december-2026)
 - [x] Handle Spotify duration, seek IDs, cover art and duplicate notices. Verify the artwork card on AMD and fallback timing in fixtures. [Spotify checks](FEATURES.md#spotify-notification-follow-up--26-december-2026)
@@ -106,7 +111,7 @@ The [bar preview](src/ui/bar.rs#L335) uses the shared utility glyphs and styling
 
 ### Additional active and hover effects
 
-The editor stores independent active and hover overrides in `[bar_effects]`. It offers five bracket pairs, no brackets, underline, overline, outline, fill, pill and text only. Hover takes precedence over active styling. Pressed feedback can apply on top. [Color and style precedence](docs/CONFIGURATION_AUDIT.md#bar-inventory-and-precedence)
+The editor stores independent active and hover overrides in `[bar_effects]`. It offers five bracket pairs, no brackets, underline, overline, outline, fill, pill and text only. Hover takes precedence over active styling. Pressed color overrides the gradient top or outline fill through `bar_effects.pressed_color`. **Use default** clears this single override. [Color and style precedence](docs/CONFIGURATION_AUDIT.md#bar-inventory-and-precedence)
 
 Proposals include custom bracket characters, side accents and additional font, size, thickness, offset and radius controls. Preserve workspace and utility behavior and check layout stability and idle rendering.
 

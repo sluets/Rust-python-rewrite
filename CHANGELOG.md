@@ -1,5 +1,17 @@
 # Changelog
 
+## Wallpaper recovery · 29 December 2026
+
+Use the same repository-local awww cache for standalone and resident wallpaper requests. Check newly announced Wayland outputs on the resident worker and restore only the named output when awww reports black. Cancel pending recovery on removal and serialize it with picker submissions. [Verification](FEATURES.md#wallpaper-recovery--29-december-2026)
+
+## Home overnight observation · 28 December 2026
+
+Completed the eight-hour check on the resident combined shell. Both service owners and both bar reservations matched at the start and finish. Recorded 481 samples and the morning gaming session in [FEATURES.md](FEATURES.md#home-overnight-run--2728-december-2026).
+
+## Theme editor tabs · 27 December 2026
+
+The theme editor now opens on **Theme colors**. **Bar effects** stays beside it under the preview. Both tabs use named swatches with a visible outline and a transparency marker. Bar effects aligns the dropdowns, color buttons and actions in two equal columns with seven evenly spaced rows. The two effect menus now open directly beneath their buttons, with seven visible choices and a scroll indicator. The **Pressed color** swatch saves a theme override for pressed feedback. **Use default** clears that override alone. The hex field stays beside the sliders. Selecting a bar color shows its source in the status line. Checked same-workspace focus and reopening for Theme, Calculator and Timer on an isolated host.
+
 ## File manager checkout verification · 27 December 2026
 
 The standalone file manager now uses its own Cargo cache. Its local commit `2f57781` records the script updates, offline builds, 71 copy cases, 71 journal audits, five tree cases and four moved tree read-backs. These checks ran in the file-manager checkout. See the [home handoff](switch-home.txt).

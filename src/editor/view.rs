@@ -24,6 +24,15 @@ impl Canvas<'_> {
         let k = self.scale;
         Rect(self.left + x * k, self.top + y * k, w * k, h * k)
     }
+    fn panel_column(&self, column: usize, y: f32, height: f32) -> Rect {
+        self.rect(452. + column as f32 * 206., y, 198., height)
+    }
+    fn panel_cell(&self, column: usize, row: usize) -> Rect {
+        self.panel_column(column, 248. + row as f32 * 41., 35.)
+    }
+    fn effect_button(&self, hover: bool) -> Rect {
+        self.panel_cell(1, if hover { 2 } else { 0 })
+    }
     fn text(&mut self, r: Rect, text: &str, size: f32, color: Color) {
         self.s.begin_clip(r);
         self.s.label(r, text, size * self.scale, color);
@@ -34,6 +43,7 @@ impl Canvas<'_> {
         let t = self.t;
         let focus = self.e.field == Some(id) && !self.e.in_menu();
         let accent = self.e.field == Some(id)
+            || id == Tab(self.e.tab)
             || self.hot == Some(a)
             || id == self.e.target.map_or(Swatch(self.e.selected), Role);
         let bg = if self.pressed == Some(a) {
@@ -63,46 +73,133 @@ impl Canvas<'_> {
                 input.all,
             ));
             self.s.end_clip();
+        } else if let Role(index) = id {
+            let k = self.scale;
+            let size = 20. * k;
+            let swatch = Rect(r.0 + 8. * k, r.1 + (r.3 - size) / 2., size, size);
+            let color = normalized(self.e.role_color(index));
+            let mut edge = t.foreground;
+            edge[3] *= 0.45;
+            // Keep transparent colors and the panel color visible against the button.
+            if color[3] < 1. {
+                let half = size / 2.;
+                self.chip(Rect(swatch.0, swatch.1, half, half), edge);
+                self.chip(Rect(swatch.0 + half, swatch.1 + half, half, half), edge);
+            }
+            self.s
+                .paint
+                .push(Paint::Box(swatch, color, color, 4., k, edge));
+            self.s.paint.push(Paint::LeftLabel(
+                Rect(r.0 + 40. * k, r.1, r.2 - 48. * k, r.3),
+                ROLE_LABELS[index].into(),
+                14. * k,
+                if accent { t.accent } else { t.foreground },
+            ));
         } else {
-            self.text(
-                r,
-                label,
-                14.,
-                if accent || id == Apply {
-                    t.accent
-                } else {
-                    t.foreground
-                },
-            )
+            let ink = if accent || id == Apply {
+                t.accent
+            } else {
+                t.foreground
+            };
+            self.text(r, label, 14., ink);
         }
     }
     fn chip(&mut self, r: Rect, c: Color) {
         self.s.shape(r, c, c, 4.);
     }
+    fn menu_frame(&mut self, panel: Rect) {
+        let mut background = self.t.background;
+        background[3] = 1.;
+        self.s.paint.push(Paint::Box(
+            panel,
+            background,
+            background,
+            8.,
+            1.,
+            self.t.secondary,
+        ));
+        self.s.hits.push((panel, Action::Theme(Dismiss)));
+    }
+    fn menu_item(&mut self, r: Rect, index: usize) -> Color {
+        self.button(r, Pick(index), "");
+        if self.e.cursor == index {
+            self.chip(Rect(r.0, r.1, 3. * self.scale, r.3), self.t.accent);
+            self.t.accent
+        } else {
+            self.t.foreground
+        }
+    }
+    fn effect_dropdown(&mut self, hover: bool) {
+        let trigger = self.effect_button(hover);
+        let k = self.scale;
+        let inset = 4. * k;
+        let row_height = 24. * k;
+        let gap = 4. * k;
+        let start = self.e.offset();
+        let total = self.e.options.len();
+        let visible = total.min(menu::ROWS);
+        let height = visible as f32 * (row_height + gap) - gap;
+        let panel = Rect(
+            trigger.0,
+            trigger.1 + trigger.3 + inset,
+            trigger.2,
+            height + 2. * inset,
+        );
+        self.menu_frame(panel);
+        let top = panel.1 + inset;
+        for (index, label) in self.e.options.iter().enumerate().skip(start).take(visible) {
+            let row = Rect(
+                panel.0 + inset,
+                top + (index - start) as f32 * (row_height + gap),
+                panel.2 - 16. * k,
+                row_height,
+            );
+            let ink = self.menu_item(row, index);
+            self.text(row, label, 14., ink);
+        }
+        // The thumb tracks the visible rows. Clicking either side pages the list.
+        let unit = height / total as f32;
+        let thumb = Rect(
+            panel.0 + panel.2 - 8. * k,
+            top + start as f32 * unit,
+            4. * k,
+            visible as f32 * unit,
+        );
+        self.chip(thumb, self.t.secondary);
+        let track = panel.0 + panel.2 - 12. * k;
+        self.s.hits.push((
+            Rect(track, thumb.1, 12. * k, thumb.3),
+            Action::Theme(Page(0)),
+        ));
+        for (y, length, direction) in [
+            (top, thumb.1 - top, -1),
+            (thumb.1 + thumb.3, top + height - thumb.1 - thumb.3, 1),
+        ] {
+            if length > 0. {
+                self.s.hits.push((
+                    Rect(track, y, 12. * k, length),
+                    Action::Theme(Page(direction * menu::ROWS as isize)),
+                ));
+            }
+        }
+    }
     fn dropdown(&mut self) {
         let e = self.e;
         let t = self.t;
+        if let Some(BarEffect(hover)) = e.field {
+            self.effect_dropdown(hover);
+            return;
+        }
         let font = e.field == Some(Font);
         let presets = e.field == Some(Presets);
-        let y = if presets {
-            57.
-        } else if matches!(e.field, Some(BarEffect(_))) {
-            243.
-        } else {
-            191.
-        };
+        let y = if presets { 57. } else { 191. };
         let (x, width) = match e.field {
-            Some(Font | Presets | BarEffect(_)) => (452., 404.),
+            Some(Font | Presets) => (452., 404.),
             Some(Size) => (617., 147.),
             _ => (709., 147.),
         };
         let panel = self.rect(x, y, width, 293.);
-        let mut menu_bg = t.background;
-        menu_bg[3] = 1.;
-        self.s
-            .paint
-            .push(Paint::Box(panel, menu_bg, menu_bg, 8., 1., t.secondary));
-        self.s.hits.push((panel, Action::Theme(Dismiss)));
+        self.menu_frame(panel);
         let start = e.offset();
         let total = e.options.len();
         self.button(self.rect(x + 6., y + 6., 32., 32.), Page(-7), "<");
@@ -137,17 +234,12 @@ impl Canvas<'_> {
                 width - 12.,
                 32.,
             );
-            self.button(r, Pick(index), "");
-            let active = e.cursor == index;
+            let ink = self.menu_item(r, index);
             let text = if e.field == Some(Opacity) {
                 format!("{label}%")
             } else {
                 label.clone()
             };
-            if active {
-                self.chip(Rect(r.0, r.1, 3. * self.scale, r.3), t.accent);
-            }
-            let ink = if active { t.accent } else { t.foreground };
             if font {
                 // Keep the family name legible even for symbol and display fonts.
                 let sample_width = 100. * self.scale;
@@ -168,52 +260,19 @@ impl Canvas<'_> {
             }
         }
     }
-    fn effect_color(&mut self, bounds: Rect, index: usize, label: &str) {
-        let resolved = self.e.bar_color(index);
-        let color = self.e.role_color(index);
-        self.button(bounds, Role(index), "");
-        let k = self.scale;
-        self.chip(
-            Rect(bounds.0 + 8. * k, bounds.1 + 9. * k, 20. * k, 20. * k),
-            normalized(color),
-        );
-        self.text(
-            Rect(
-                bounds.0 + 30. * k,
-                bounds.1 + k,
-                bounds.2 - 32. * k,
-                19. * k,
-            ),
-            &format!("{label} {}", encode(color)),
-            13.,
-            self.t.foreground,
-        );
-        self.text(
-            Rect(
-                bounds.0 + 30. * k,
-                bounds.1 + 19. * k,
-                bounds.2 - 32. * k,
-                17. * k,
-            ),
-            resolved.source,
-            11.,
-            self.t.secondary,
-        );
-    }
     fn effects(&mut self) {
-        for (hover, y, title, first) in [
-            (false, 248., "Active workspace", 9),
-            (true, 340., "Hover", 11),
-        ] {
+        for (hover, row, title, first) in
+            [(false, 0, "Active workspace", 9), (true, 2, "Hover", 11)]
+        {
             let id = BarEffect(hover);
-            self.text(self.rect(452., y, 180., 38.), title, 15., self.t.foreground);
+            self.text(self.panel_cell(0, row), title, 15., self.t.foreground);
             self.button(
-                self.rect(640., y, 216., 38.),
+                self.effect_button(hover),
                 id,
                 &format!("{} ▾", self.e.field_text(id)),
             );
-            for (x, index, label) in [(452., first, "Text"), (658., first + 1, "Accent")] {
-                self.effect_color(self.rect(x, y + 43., 198., 38.), index, label);
+            for column in 0..2 {
+                self.button(self.panel_cell(column, row + 1), Role(first + column), "");
             }
         }
         if matches!(
@@ -223,32 +282,32 @@ impl Canvas<'_> {
                 | crate::config::Effect::TextOnly
         ) {
             let note = if self.e.preview.1.effects.hover == crate::config::Effect::TextOnly {
-                "Text only has no background"
+                "Text only hides hover and pressed backgrounds"
             } else {
                 "Accent sets the fill color"
             };
             self.text(
-                self.rect(452., 426., 404., 38.),
+                self.rect(452., 412., 404., 35.),
                 note,
                 14.,
                 self.t.secondary,
             );
         } else {
-            self.effect_color(self.rect(452., 426., 270., 38.), 13, "Background");
-            self.button(self.rect(730., 426., 126., 38.), NoHoverFill, "No fill");
+            self.button(self.panel_cell(0, 4), Role(13), "");
+            self.button(self.panel_cell(1, 4), NoHoverFill, "No fill");
         }
-        self.button(
-            self.rect(452., 488., 198., 38.),
-            ClearEffects,
-            "Use bar defaults",
-        );
-        self.button(self.rect(658., 488., 198., 38.), Palette, "Edit palette");
-        self.text(
-            self.rect(452., 531., 404., 29.),
-            "Hover takes priority over the active workspace",
-            13.,
-            self.t.secondary,
-        );
+        self.button(self.panel_cell(0, 5), Role(PRESSED_COLOR), "");
+        self.button(self.panel_cell(1, 5), ClearPressed, "Use default");
+        self.button(self.panel_cell(0, 6), ClearEffects, "Use bar defaults");
+        self.button(self.panel_cell(1, 6), Palette, "Edit palette");
+        if self.e.field != Some(BarEffect(true)) {
+            self.text(
+                self.rect(452., 531., 404., 29.),
+                "Hover takes priority over the active workspace",
+                13.,
+                self.t.secondary,
+            );
+        }
     }
 
     fn preview(&mut self, measure: impl FnMut(&str, f32, &str, bool) -> f32) {
@@ -323,25 +382,12 @@ impl ThemeEditor {
             c.text(c.rect(x, y, 404., 27.), title, 13., t.secondary);
         }
         c.preview(measure);
-        c.text(
-            c.rect(452., 217., 228., 27.),
-            if self.bar_panel {
-                "BAR EFFECTS"
-            } else {
-                "COLOR ASSIGNMENTS"
-            },
-            13.,
-            t.secondary,
-        );
-        c.button(
-            c.rect(684., 216., 172., 28.),
-            BarPanel,
-            if self.bar_panel {
-                "Theme colors"
-            } else {
-                "Bar effects"
-            },
-        );
+        for (column, tab, label) in [
+            (0, EditorTab::ThemeColors, "Theme colors"),
+            (1, EditorTab::BarEffects, "Bar effects"),
+        ] {
+            c.button(c.panel_column(column, 216., 28.), Tab(tab), label);
+        }
         let page = self.selected / 12 * 12;
         for (i, k) in self.keys.iter().enumerate().skip(page).take(12) {
             let x = 24. + (i % 2) as f32 * 206.;
@@ -375,17 +421,7 @@ impl ThemeEditor {
         }
         c.text(
             c.rect(24., 375., 117., 36.),
-            &self.target.map_or_else(
-                || format!("${}", self.token()),
-                |i| match i {
-                    9 => "Active text".into(),
-                    10 => "Active accent".into(),
-                    11 => "Hover text".into(),
-                    12 => "Hover accent".into(),
-                    13 => "Hover fill".into(),
-                    _ => ROLES[i].into(),
-                },
-            ),
+            self.target.map_or_else(|| self.token(), |i| ROLE_LABELS[i]),
             15.,
             t.accent,
         );
@@ -448,7 +484,7 @@ impl ThemeEditor {
                 t.foreground,
             );
         }
-        if self.bar_panel {
+        if self.tab == EditorTab::BarEffects {
             c.effects();
         } else {
             c.text(
@@ -457,40 +493,18 @@ impl ThemeEditor {
                 13.,
                 t.secondary,
             );
-            for (i, label) in ROLES.iter().take(9).enumerate() {
-                let x = 452. + (i % 2) as f32 * 206.;
-                let y = 248. + (i / 2) as f32 * 41.;
+            for i in 0..9 {
+                let bounds = c.panel_cell(i % 2, i / 2);
                 if matches!(i, 5 | 6) && !self.has_gradient() {
                     if i == 5 {
-                        c.text(
-                            c.rect(x, y, 198., 35.),
-                            "No border gradient",
-                            13.,
-                            t.secondary,
-                        );
+                        c.text(bounds, "No border gradient", 13., t.secondary);
                     }
                     continue;
                 }
-                let v = self.role(i);
-                let color = self.role_color(i);
-                c.button(c.rect(x, y, 198., 35.), Role(i), "");
-                c.chip(c.rect(x + 6., y + 8., 19., 19.), normalized(color));
-                c.text(
-                    c.rect(x + 27., y, 169., 35.),
-                    &format!(
-                        "{} {v}",
-                        match *label {
-                            "start" => "border 1",
-                            "end" => "border 2",
-                            name => name,
-                        }
-                    ),
-                    13.,
-                    t.foreground,
-                );
+                c.button(bounds, Role(i), "");
             }
             c.button(
-                c.rect(658., 412., 198., 35.),
+                c.panel_cell(1, 4),
                 Palette,
                 if self.target.is_some() {
                     "Edit palette"

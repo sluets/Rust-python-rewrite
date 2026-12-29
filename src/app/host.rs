@@ -316,7 +316,8 @@ impl App {
                 )?);
             }
             Request::Wallpapers if self.wallpaper_picker.is_none() => {
-                let (picker, status) = crate::wallpaper::Picker::open()?;
+                let (picker, status) =
+                    crate::wallpaper::Picker::open(self.wallpaper_recovery.as_ref())?;
                 self.model.set_wallpapers(picker.previews(), status);
                 self.wallpaper_picker = Some(picker);
                 if let Some(renderer) = &mut self.renderer {

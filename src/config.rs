@@ -91,6 +91,19 @@ impl ResolvedColor {
 }
 
 impl Bar {
+    pub fn resolved_pressed(&self, theme: &Theme) -> ResolvedColor {
+        ResolvedColor {
+            value: theme.secondary,
+            source: if theme.local_colors.secondary {
+                "bar.toml · style.secondary"
+            } else {
+                "theme.toml · secondary"
+            },
+        }
+        .or(self.hover.pressed, "bar.toml · hover.pressed")
+        .or(self.effects.pressed_color, "bar_effects · pressed_color")
+    }
+
     pub fn resolved_background(&self, theme: &Theme) -> ResolvedColor {
         ResolvedColor {
             value: theme.panel,
@@ -224,6 +237,8 @@ pub struct BarEffects {
     pub hover_color: Option<Color>,
     #[serde(default, deserialize_with = "optional_color")]
     pub hover_background: Option<Color>,
+    #[serde(default, deserialize_with = "optional_color")]
+    pub pressed_color: Option<Color>,
 }
 
 #[derive(Deserialize)]
@@ -634,6 +649,7 @@ fn shared_style(read: &impl Fn(&str) -> Result<String, String>) -> Result<Shared
                     "hover_text",
                     "hover_color",
                     "hover_background",
+                    "pressed_color",
                 ],
             )?;
             data.try_into()
@@ -806,6 +822,7 @@ fn theme_effects_validate_names_and_palette_references() {
     for value in [
         "active = \"unknown\"",
         "hover_color = \"$missing\"",
+        "pressed_color = \"$missing\"",
         "hover_text = \"#abcd\"",
     ] {
         assert!(draft_bar(&format!("{base}\n[bar_effects]\n{value}"), bar).is_err());

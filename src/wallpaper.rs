@@ -1,5 +1,7 @@
-//! Read-only wallpaper catalog and on-demand awww commands.
+//! Read-only wallpaper catalog, awww submissions and output recovery.
 #![forbid(unsafe_code)]
+mod recovery;
+pub use recovery::Recovery;
 use std::{
     collections::HashMap,
     fs, io,
@@ -11,7 +13,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
         mpsc,
     },
@@ -273,8 +275,17 @@ pub struct ResultUpdate {
     pub close: bool,
 }
 
-fn command(program: &Path, request: &Request) -> Command {
+fn client(program: &Path) -> Command {
     let mut command = Command::new(program);
+    // Standalone and resident pickers must use the same per-output cache.
+    if let Ok(root) = std::env::current_dir() {
+        command.env("XDG_CACHE_HOME", root.join("target/runtime-cache"));
+    }
+    command
+}
+
+fn command(program: &Path, request: &Request) -> Command {
+    let mut command = client(program);
     command.arg("img");
     request.settings.arguments(&mut command);
     if let Some(output) = &request.output {
@@ -293,18 +304,48 @@ fn run_helper(
     request: &Request,
     stopped: &AtomicBool,
     timeout: Duration,
+    client_lock: &Mutex<()>,
 ) -> Result<(), String> {
+    let deadline = Instant::now() + timeout;
+    let _guard = loop {
+        if stopped.load(Ordering::Acquire) {
+            return Err("Wallpaper request cancelled".into());
+        }
+        if let Ok(guard) = client_lock.try_lock() {
+            break guard;
+        }
+        if Instant::now() >= deadline {
+            return Err("awww timed out".into());
+        }
+        std::thread::park_timeout(Duration::from_millis(20));
+    };
+    run_client(command(program, request), stopped, deadline, false).map(|_| ())
+}
+
+fn run_client(
+    mut command: Command,
+    stopped: &AtomicBool,
+    deadline: Instant,
+    capture: bool,
+) -> Result<Vec<u8>, String> {
     let (mut errors, stderr) = UnixStream::pair().map_err(|error| error.to_string())?;
     errors
         .set_nonblocking(true)
         .map_err(|error| error.to_string())?;
-    let mut child = command(program, request)
+    let stdout = if capture {
+        Stdio::from(OwnedFd::from(
+            stderr.try_clone().map_err(|error| error.to_string())?,
+        ))
+    } else {
+        Stdio::null()
+    };
+    let mut child = command
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(stdout)
         .stderr(Stdio::from(OwnedFd::from(stderr)))
         .spawn()
         .map_err(|error| format!("Could not run awww: {error}"))?;
-    let deadline = Instant::now() + timeout;
+    let limit: usize = if capture { 64 * 1024 } else { 4096 };
     let mut detail = Vec::new();
     loop {
         let status = child.try_wait();
@@ -315,13 +356,13 @@ fn run_helper(
             match errors.read(&mut buffer) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
-                    let keep = n.min(4096usize.saturating_sub(detail.len()));
+                    let keep = n.min(limit.saturating_sub(detail.len()));
                     detail.extend_from_slice(&buffer[..keep]);
                 }
             }
         }
         match status {
-            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(status)) if status.success() => return Ok(detail),
             Ok(Some(status)) => {
                 let message = String::from_utf8_lossy(&detail);
                 return Err(format!(
@@ -355,11 +396,16 @@ fn run_helper(
     }
 }
 
-fn apply(program: &Path, request: Request, stopped: &AtomicBool) -> ResultUpdate {
+fn apply(
+    program: &Path,
+    request: Request,
+    stopped: &AtomicBool,
+    client_lock: &Mutex<()>,
+) -> ResultUpdate {
     let result = if !request.original.is_file() {
         Err("Wallpaper file is unavailable".to_owned())
     } else {
-        run_helper(program, &request, stopped, APPLY_TIMEOUT)
+        run_helper(program, &request, stopped, APPLY_TIMEOUT, client_lock)
     };
     match result {
         Ok(()) => ResultUpdate {
@@ -386,7 +432,7 @@ pub struct Picker {
 }
 
 impl Picker {
-    pub fn open() -> io::Result<(Self, String)> {
+    pub fn open(recovery: Option<&Recovery>) -> io::Result<(Self, String)> {
         let root = std::env::var_os("HOME")
             .map(PathBuf::from)
             .ok_or_else(|| io::Error::other("HOME is unset"))?
@@ -396,10 +442,20 @@ impl Picker {
             Ok(entries) => (entries, String::new()),
             Err(error) => (Vec::new(), format!("Cannot read wallpaper folder: {error}")),
         };
-        Ok((Self::start(entries, PathBuf::from("awww"))?, status))
+        Ok((
+            Self::start(entries, PathBuf::from("awww"), recovery)?,
+            status,
+        ))
     }
 
-    fn start(entries: Vec<Entry>, program: PathBuf) -> io::Result<Self> {
+    fn start(
+        entries: Vec<Entry>,
+        program: PathBuf,
+        recovery: Option<&Recovery>,
+    ) -> io::Result<Self> {
+        let client_lock = recovery
+            .map(|worker| worker.client_lock.clone())
+            .unwrap_or_default();
         let (wake, mut notify) = UnixStream::pair()?;
         wake.set_nonblocking(true)?;
         let (requests, incoming) = mpsc::sync_channel(1);
@@ -414,7 +470,7 @@ impl Picker {
                         break;
                     }
                     if outgoing
-                        .send(apply(&program, request, &cancellation))
+                        .send(apply(&program, request, &cancellation, &client_lock))
                         .is_err()
                         || notify.write_all(&[1]).is_err()
                     {
@@ -517,7 +573,7 @@ fn thumbnail_matching_and_original_fallback() {
     let fake = root.join("fake-awww");
     fs::write(&fake, "#!/bin/sh\nfor last; do :; done\ncase \"$last\" in *b.jpg) exit 0;; *) echo Invalid image >&2; exit 1;; esac\n").unwrap();
     fs::set_permissions(&fake, fs::Permissions::from_mode(0o700)).unwrap();
-    let mut picker = Picker::start(entries, fake).unwrap();
+    let mut picker = Picker::start(entries, fake, None).unwrap();
     for (index, close, expected) in [(1, false, false), (1, true, true), (0, true, false)] {
         assert!(picker.request(index, None, close, Settings::default()));
         crate::events::wait_ipc_event(
@@ -654,7 +710,8 @@ fn stalled_helper_times_out_and_picker_cancels() {
             &helper,
             &request,
             &AtomicBool::new(false),
-            Duration::from_millis(200)
+            Duration::from_millis(200),
+            &Mutex::new(())
         ),
         Err("awww timed out".into())
     );
@@ -669,6 +726,7 @@ fn stalled_helper_times_out_and_picker_cancels() {
             preview: image,
         }],
         helper,
+        None,
     )
     .unwrap();
     assert!(picker.request(0, None, true, Settings::default()));
